@@ -1,0 +1,170 @@
+package rootservice
+
+import (
+	"os"
+	"os/user"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+const (
+	missingName  = "nosuchname"
+	missingGroup = "nosuchgroup"
+)
+
+func currentUserAndGroup(t *testing.T) (username, groupName string) {
+	t.Helper()
+	current, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := user.LookupGroupId(current.Gid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return current.Username, group.Name
+}
+
+func TestHostUserExists(t *testing.T) {
+	username, _ := currentUserAndGroup(t)
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{username, true},
+		{"root", true},
+		{missingName, false},
+	}
+	for _, test := range tests {
+		exists, err := Host{}.UserExists(test.name)
+		if err != nil || exists != test.want {
+			t.Errorf("UserExists(%q) = %v, %v; want %v", test.name, exists, err, test.want)
+		}
+	}
+}
+
+func TestHostGroupExists(t *testing.T) {
+	_, groupName := currentUserAndGroup(t)
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{groupName, true},
+		{"root", true},
+		{missingGroup, false},
+	}
+	for _, test := range tests {
+		exists, err := Host{}.GroupExists(test.name)
+		if err != nil || exists != test.want {
+			t.Errorf("GroupExists(%q) = %v, %v; want %v", test.name, exists, err, test.want)
+		}
+	}
+}
+
+func TestHostUserInGroup(t *testing.T) {
+	username, groupName := currentUserAndGroup(t)
+
+	if isMember, err := (Host{}).UserInGroup(username, groupName); err != nil || !isMember {
+		t.Errorf("UserInGroup(%q, %q) = %v, %v; want true", username, groupName, isMember, err)
+	}
+	// Nobody is put into the group "daemon" on Ubuntu, so the user running the tests is not in it.
+	if isMember, err := (Host{}).UserInGroup(username, "daemon"); err != nil || isMember {
+		t.Errorf("UserInGroup(%q, daemon) = %v, %v; want false", username, isMember, err)
+	}
+	if _, err := (Host{}).UserInGroup(username, missingGroup); err == nil {
+		t.Error("UserInGroup with a missing group: got no error, want one")
+	}
+	if _, err := (Host{}).UserInGroup(missingName, groupName); err == nil {
+		t.Error("UserInGroup with a missing user: got no error, want one")
+	}
+}
+
+func TestHostPathExists(t *testing.T) {
+	folder := t.TempDir()
+	danglingLink := filepath.Join(folder, "link")
+	if err := os.Symlink(filepath.Join(folder, "missing"), danglingLink); err != nil {
+		t.Fatal(err)
+	}
+	tests := []struct {
+		path string
+		want bool
+	}{
+		{folder, true},
+		{danglingLink, true},
+		{filepath.Join(folder, "missing"), false},
+	}
+	for _, test := range tests {
+		exists, err := Host{}.PathExists(test.path)
+		if err != nil || exists != test.want {
+			t.Errorf("PathExists(%q) = %v, %v; want %v", test.path, exists, err, test.want)
+		}
+	}
+	if _, err := (Host{}).PathExists(filepath.Join(folder, "name\x00with-nul")); err == nil {
+		t.Error("PathExists of a path that cannot be looked at: got no error, want one")
+	}
+}
+
+func TestHostRunSucceeds(t *testing.T) {
+	if err := (Host{}).Run("/usr/bin/env"); err != nil {
+		t.Errorf("got error %v, want none", err)
+	}
+}
+
+func TestHostRunFailsForAMissingProgram(t *testing.T) {
+	if err := (Host{}).Run(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Error("got no error, want one")
+	}
+}
+
+// The failing command prints its environment, which Run puts into its error.
+func TestHostRunGivesACommandOnlyTheFixedEnvironment(t *testing.T) {
+	t.Setenv("PANEL_SECRET", "must-not-leak")
+
+	err := Host{}.Run("/bin/sh", "-c", "/usr/bin/env; exit 3")
+	if err == nil {
+		t.Fatal("got no error, want the exit status")
+	}
+	text := err.Error()
+	for _, want := range []string{"exit status 3", "LANG=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("error %q does not have %q", text, want)
+		}
+	}
+	for _, unwanted := range []string{"PANEL_SECRET", "HOME="} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("error %q has %q", text, unwanted)
+		}
+	}
+}
+
+// An argument is handed over as it is: no shell is there to read meaning into it.
+func TestHostRunDoesNotUseAShell(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "made-by-a-shell")
+
+	if err := (Host{}).Run("/usr/bin/env", "--", "/usr/bin/true", "; touch "+marker, "$(touch "+marker+")"); err != nil {
+		t.Fatalf("got error %v, want none", err)
+	}
+	if _, err := os.Lstat(marker); err == nil {
+		t.Error("an argument was run as a shell command")
+	}
+}
+
+func TestHostPeerUid(t *testing.T) {
+	_, serverSide := connect(t)
+	defer serverSide.Close()
+
+	uid, err := Host{}.PeerUid(serverSide)
+	if err != nil || uid != uint32(os.Getuid()) {
+		t.Errorf("PeerUid = %d, %v; want %d", uid, err, os.Getuid())
+	}
+}
+
+func TestHostPeerUidFailsOnAClosedConnection(t *testing.T) {
+	_, serverSide := connect(t)
+	serverSide.Close()
+
+	if _, err := (Host{}).PeerUid(serverSide); err == nil {
+		t.Error("got no error, want one")
+	}
+}
