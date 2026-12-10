@@ -1,0 +1,54 @@
+# The web program of the server panel. Installed as /etc/systemd/system/panel-web.service.
+[Unit]
+Description=Server panel, web program (the pages on port 2222)
+Requires=panel-root.service
+After=panel-root.service
+
+[Service]
+ExecStart=/usr/local/bin/panel-web
+User=panel
+Group=panel
+# panel-web stops at start when it has an unfinished account to clear away and panel-root does
+# not answer yet. Five seconds between tries keeps systemd from giving up on it.
+Restart=on-failure
+RestartSec=5
+
+# /var/lib/server-panel holds the database and the setup code: for panel and root only.
+StateDirectory=server-panel
+StateDirectoryMode=0700
+UMask=0077
+
+# The rest of the machine is read-only or out of sight, and the only program it can run is itself.
+ProtectSystem=strict
+ProtectHome=yes
+NoExecPaths=/
+ExecPaths=/usr/local/bin/panel-web
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+PrivateUsers=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+
+# No rights of root at all, and of the kernel only what a web server with a database file asks:
+# the network for the pages, Unix sockets for panel-root.
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+
+[Install]
+WantedBy=multi-user.target

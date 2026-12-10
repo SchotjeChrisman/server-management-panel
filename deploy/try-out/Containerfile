@@ -1,0 +1,20 @@
+# An Ubuntu 26.04 machine with systemd to try the panel in.
+# Build it from the deploy folder: try-out/start.sh does that.
+FROM docker.io/library/ubuntu:26.04
+
+RUN apt-get update \
+    && apt-get install --yes --no-install-recommends systemd systemd-sysv \
+    && rm -rf /var/lib/apt/lists/*
+
+# From here on the panel is installed the way README.md installs it on a real server.
+COPY --chmod=0755 build/panel-root build/panel-web /usr/local/bin/
+COPY --chmod=0644 server-panel.conf /etc/sysusers.d/
+COPY --chmod=0644 panel-root.service panel-web.service /etc/systemd/system/
+RUN systemd-sysusers /etc/sysusers.d/server-panel.conf \
+    && systemctl enable panel-root.service panel-web.service
+
+# For the try-out only: reachable from outside the container.
+COPY --chmod=0644 try-out/listen-on-all-addresses.conf /etc/systemd/system/panel-web.service.d/
+
+STOPSIGNAL SIGRTMIN+3
+CMD ["/sbin/init"]

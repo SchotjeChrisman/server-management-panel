@@ -1,0 +1,57 @@
+# The root service of the server panel. Installed as /etc/systemd/system/panel-root.service.
+#
+# Everything below "Restart" narrows what this root program can do to what useradd and userdel need.
+# The list was found by running both under it in the try-out container (see README.md); take a
+# line away or add one only after trying a create and a delete there.
+[Unit]
+Description=Server panel, root service (creates and deletes the system users of accounts)
+
+[Service]
+ExecStart=/usr/local/bin/panel-root
+Restart=on-failure
+
+# /run/server-panel belongs to root and the group panel with mode 0750: panel-web reaches the
+# socket in it through the group and nobody but root can put files there.
+Group=panel
+RuntimeDirectory=server-panel
+RuntimeDirectoryMode=0750
+
+# useradd and userdel write the user and group files in /etc and the home folders in /home, and
+# userdel removes the mailbox of a user from /var/mail. Everything else on the machine is
+# read-only or out of sight, and nothing in the three writable places can be run as a program.
+ProtectSystem=strict
+ReadWritePaths=/etc /home /var/mail
+NoExecPaths=/
+ExecPaths=/usr
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateIPC=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProcSubset=pid
+
+# Root with four rights only. Without CAP_CHOWN useradd cannot write /etc/passwd, without
+# CAP_FOWNER a new home folder stays readable for everyone, without CAP_DAC_OVERRIDE userdel
+# cannot empty a home folder. CAP_SYS_PTRACE lets userdel see the processes of other users, so
+# that it still refuses to delete a user that has one running; the ptrace call itself is not
+# among the system calls allowed below.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SYS_PTRACE
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallFilter=@chown
+
+[Install]
+WantedBy=multi-user.target
