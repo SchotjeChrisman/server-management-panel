@@ -1,0 +1,10 @@
+#!/bin/sh
+# Runs the project's own Go toolchain with every cache inside the project, so nothing lands in the home folder.
+project="$(cd "$(dirname "$0")/.." && pwd)"
+export GOROOT="$project/.toolchain/go"
+export GOPATH="$project/.toolchain/gopath"
+export GOCACHE="$project/.toolchain/cache"
+export GOTOOLCHAIN=local
+export XDG_CONFIG_HOME="$project/.toolchain/config"
+export GOFLAGS=-buildvcs=false
+exec "$GOROOT/bin/go" "$@"
