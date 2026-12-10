@@ -1,0 +1,7 @@
+{{/* A list whose rows can be ticked. Takes a Page whose Content is a TickedList. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{template "toolbar" .Content.Toolbar}}
+{{template "table" .Content.Table}}
+{{template "confirm-dialog" .Content.Confirm}}
+{{end}}

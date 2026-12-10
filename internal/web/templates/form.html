@@ -1,0 +1,102 @@
+{{/* "form" takes a Form. */}}
+{{define "form"}}
+<form class="pf-v6-c-form pf-m-limit-width panel-form panel-columns-{{.Columns}}" method="post" action="{{.Action}}">
+  {{if .Error}}<div class="pf-v6-c-form__alert">{{template "alert" .ErrorAlert}}</div>{{end}}
+  <div class="panel-fields">
+    {{range .Fields}}{{template "field" .}}{{end}}
+  </div>
+  <div class="pf-v6-c-form__group pf-m-action">
+    <div class="pf-v6-c-form__group-control">
+      <div class="pf-v6-c-action-list">
+        <div class="pf-v6-c-action-list__group">
+          <div class="pf-v6-c-action-list__item">
+            <button class="pf-v6-c-button pf-m-primary" type="submit">
+              <span class="pf-v6-c-button__text">{{.Submit}}</span>
+            </button>
+          </div>
+          {{if .CancelPath}}
+          <div class="pf-v6-c-action-list__item">
+            <a class="pf-v6-c-button pf-m-link" href="{{.CancelPath}}">
+              <span class="pf-v6-c-button__text">Cancel</span>
+            </a>
+          </div>
+          {{end}}
+        </div>
+      </div>
+    </div>
+  </div>
+</form>
+{{end}}
+
+{{/* "field" takes a Field. */}}
+{{define "field"}}
+{{if eq .Kind "checkboxes"}}
+<div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}" role="group" aria-labelledby="field-{{.Name}}-label">
+  <div class="pf-v6-c-form__group-label" id="field-{{.Name}}-label">
+    <span class="pf-v6-c-form__label">
+      <span class="pf-v6-c-form__label-text">{{.Label}}</span>
+    </span>
+  </div>
+  <div class="pf-v6-c-form__group-control pf-m-stack">
+    {{range .Ticks}}
+    <div class="pf-v6-c-check">
+      <input class="pf-v6-c-check__input" type="checkbox" id="field-{{.Name}}" name="{{.Name}}"{{if .Checked}} checked{{end}}>
+      <label class="pf-v6-c-check__label" for="field-{{.Name}}">{{.Label}}</label>
+    </div>
+    {{end}}
+    {{template "field-help" .}}
+  </div>
+</div>
+{{else}}
+<div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}">
+  <div class="pf-v6-c-form__group-label">
+    <label class="pf-v6-c-form__label" for="field-{{.Name}}">
+      <span class="pf-v6-c-form__label-text">{{.Label}}</span>{{if .Required}}&nbsp;<span class="pf-v6-c-form__label-required" aria-hidden="true">&#42;</span>{{end}}
+    </label>
+  </div>
+  <div class="pf-v6-c-form__group-control">
+    <span class="pf-v6-c-form-control{{if .Required}} pf-m-required{{end}}{{if .Error}} pf-m-error{{end}}">
+      {{if eq .Kind "select"}}
+      <select id="field-{{.Name}}" name="{{.Name}}"{{template "field-attributes" .}}>
+        {{range .Options}}<option value="{{.Value}}"{{if eq .Value $.Value}} selected{{end}}>{{.Label}}</option>{{end}}
+      </select>
+      {{else}}
+      <input type="{{.Kind}}" id="field-{{.Name}}" name="{{.Name}}"{{if ne .Kind "password"}} value="{{.Value}}"{{end}}{{if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}{{template "field-attributes" .}}>
+      {{end}}
+      {{if or .Error (eq .Kind "select")}}
+      <span class="pf-v6-c-form-control__utilities">
+        {{if .Error}}<span class="pf-v6-c-form-control__icon pf-m-status">{{template "icon-failure"}}</span>{{end}}
+        {{if eq .Kind "select"}}<span class="pf-v6-c-form-control__toggle-icon">{{template "icon-select-caret"}}</span>{{end}}
+      </span>
+      {{end}}
+    </span>
+    {{template "field-help" .}}
+  </div>
+</div>
+{{end}}
+{{end}}
+
+{{/* The attributes a text box and a select share. Takes a Field. */}}
+{{define "field-attributes"}}{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if or .Error .Help}} aria-describedby="field-{{.Name}}-help"{{end}}{{end}}
+
+{{/* The line under a control: the error if there is one, else the helper text. Takes a Field. */}}
+{{define "field-help"}}
+{{if .Error}}
+<div class="pf-v6-c-form__helper-text" aria-live="polite">
+  <div class="pf-v6-c-helper-text">
+    <div class="pf-v6-c-helper-text__item pf-m-error" id="field-{{.Name}}-help">
+      <span class="pf-v6-c-helper-text__item-icon">{{template "icon-failure"}}</span>
+      <span class="pf-v6-c-helper-text__item-text"><span class="pf-v6-screen-reader">Error:</span> {{.Error}}</span>
+    </div>
+  </div>
+</div>
+{{else if .Help}}
+<div class="pf-v6-c-form__helper-text" aria-live="polite">
+  <div class="pf-v6-c-helper-text">
+    <div class="pf-v6-c-helper-text__item" id="field-{{.Name}}-help">
+      <span class="pf-v6-c-helper-text__item-text">{{.Help}}</span>
+    </div>
+  </div>
+</div>
+{{end}}
+{{end}}

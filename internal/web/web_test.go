@@ -1,0 +1,517 @@
+package web
+
+import (
+	"bytes"
+	"html/template"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// markup is what a person could type to try to get their own HTML into a page.
+const (
+	markup        = `<script>alert("x")</script>`
+	markupEscaped = "&lt;script&gt;"
+)
+
+func renderPage(t *testing.T, name string, data any) string {
+	t.Helper()
+	var html bytes.Buffer
+	if err := Render(&html, name, data); err != nil {
+		t.Fatalf("Render(%q): %v", name, err)
+	}
+	return html.String()
+}
+
+func renderPart(t *testing.T, name string, data any) string {
+	t.Helper()
+	var html bytes.Buffer
+	if err := shared.ExecuteTemplate(&html, name, data); err != nil {
+		t.Fatalf("template %q: %v", name, err)
+	}
+	return html.String()
+}
+
+// renderFrame renders a page inside the frame the way a page file does: its
+// "content" here only prints Page.Content.
+func renderFrame(t *testing.T, page Page) string {
+	t.Helper()
+	withContent := template.Must(template.Must(shared.Clone()).Parse(`{{define "content"}}<p id="content">{{.Content}}</p>{{end}}`))
+	var html bytes.Buffer
+	if err := withContent.ExecuteTemplate(&html, "frame", page); err != nil {
+		t.Fatalf("frame: %v", err)
+	}
+	return html.String()
+}
+
+func wantAll(t *testing.T, html string, wanted ...string) {
+	t.Helper()
+	for _, piece := range wanted {
+		if !strings.Contains(html, piece) {
+			t.Errorf("missing %q in:\n%s", piece, html)
+		}
+	}
+}
+
+func wantNone(t *testing.T, html string, unwanted ...string) {
+	t.Helper()
+	for _, piece := range unwanted {
+		if strings.Contains(html, piece) {
+			t.Errorf("unexpected %q in:\n%s", piece, html)
+		}
+	}
+}
+
+func TestRenderUnknownPageWritesNothing(t *testing.T) {
+	var html bytes.Buffer
+	err := Render(&html, "no-such-page", nil)
+	if err == nil {
+		t.Fatal("no error for a page that does not exist")
+	}
+	if html.Len() != 0 {
+		t.Errorf("wrote %q for a page that does not exist", html.String())
+	}
+}
+
+func TestRenderFailureWritesNothing(t *testing.T) {
+	var html bytes.Buffer
+	err := Render(&html, "sign-in", "not a SignIn")
+	if err == nil {
+		t.Fatal("no error for data the page cannot read")
+	}
+	if html.Len() != 0 {
+		t.Errorf("wrote %q before failing", html.String())
+	}
+}
+
+func TestSignInPage(t *testing.T) {
+	html := renderPage(t, "sign-in", SignIn{})
+	wantAll(t, html,
+		"<title>Sign in - Server Panel</title>",
+		`method="post" action="/sign-in"`,
+		`name="username"`,
+		`type="password" id="field-password" name="password"`,
+		`autocomplete="current-password"`,
+		"Sign in</span>",
+	)
+	wantNone(t, html, "pf-v6-c-alert", "pf-v6-c-masthead")
+}
+
+func TestSignInPageAfterFailure(t *testing.T) {
+	html := renderPage(t, "sign-in", SignIn{Username: "chris", Error: "Wrong username or password."})
+	wantAll(t, html, `name="username" value="chris"`, "pf-v6-c-alert pf-m-danger", "Wrong username or password.")
+}
+
+func TestFirstRunPage(t *testing.T) {
+	html := renderPage(t, "first-run", FirstRun{SetupCodePath: "/var/lib/server-panel/setup-code", Username: "chris", Email: "chris@example.net", SetupCode: "abc123"})
+	wantAll(t, html,
+		"<title>Create the first account - Server Panel</title>",
+		`method="post" action="/first-run"`,
+		`name="username" value="chris"`,
+		`name="email" value="chris@example.net"`,
+		`type="password" id="field-password" name="password"`,
+		`type="password" id="field-password_repeat" name="password_repeat"`,
+		`name="setup_code" value="abc123"`,
+		"At least 12 characters.",
+		"/var/lib/server-panel/setup-code",
+		"Create account</span>",
+	)
+	wantNone(t, html, "pf-m-error", "pf-v6-c-alert")
+}
+
+func TestFirstRunPageShowsEachError(t *testing.T) {
+	html := renderPage(t, "first-run", FirstRun{
+		UsernameError:       "username is wrong",
+		EmailError:          "e-mail is wrong",
+		PasswordError:       "password is wrong",
+		PasswordRepeatError: "repeat is wrong",
+		SetupCodeError:      "code is wrong",
+		Error:               "nothing was saved",
+	})
+	wantAll(t, html,
+		"username is wrong", "e-mail is wrong", "password is wrong", "repeat is wrong", "code is wrong",
+		"pf-v6-c-alert pf-m-danger", "nothing was saved",
+	)
+	wantNone(t, html, "At least 12 characters.")
+}
+
+func TestSignedOutPage(t *testing.T) {
+	html := renderPage(t, "signed-out", nil)
+	wantAll(t, html, "<title>You are signed out - Server Panel</title>", `href="/sign-in"`, "Sign in again")
+}
+
+func TestBarePagesEscapeWhatWasTyped(t *testing.T) {
+	signIn := renderPage(t, "sign-in", SignIn{Username: markup, Error: markup})
+	firstRun := renderPage(t, "first-run", FirstRun{
+		Username: markup, Email: markup, SetupCode: markup,
+		UsernameError: markup, EmailError: markup, PasswordError: markup,
+		PasswordRepeatError: markup, SetupCodeError: markup, Error: markup,
+	})
+	for _, html := range []string{signIn, firstRun} {
+		wantAll(t, html, markupEscaped)
+		wantNone(t, html, markup)
+	}
+}
+
+func TestFrameTopBar(t *testing.T) {
+	html := renderFrame(t, Page{
+		Title:    "Admin level",
+		Username: "chris",
+		Levels:   []Link{AdminLevel, ResellerLevel, UserLevel},
+		Level:    ResellerLevel,
+		Content:  "the content",
+	})
+	wantAll(t, html,
+		"<title>Admin level - Server Panel</title>",
+		">Server Panel</a>",
+		`<a href="/admin" class="pf-v6-c-nav__link">`,
+		`<a href="/reseller" class="pf-v6-c-nav__link pf-m-current" aria-current="page">`,
+		`<a href="/user" class="pf-v6-c-nav__link">`,
+		`<span class="pf-v6-c-menu-toggle__text">chris</span>`,
+		`<form id="sign-out" method="post" action="/sign-out"></form>`,
+		`type="submit" form="sign-out"`,
+		`<h1 class="pf-v6-c-title pf-m-2xl" id="page-title">Admin level</h1>`,
+		`<p id="content">the content</p>`,
+	)
+	if marked := strings.Count(html, "pf-m-current"); marked != 1 {
+		t.Errorf("%d levels marked as current, want 1", marked)
+	}
+}
+
+func TestFrameShowsOnlyTheLevelsGiven(t *testing.T) {
+	html := renderFrame(t, Page{Levels: []Link{UserLevel}, Level: UserLevel})
+	wantAll(t, html, `href="/user"`)
+	wantNone(t, html, `href="/admin"`, `href="/reseller"`)
+}
+
+func TestFrameOptionalParts(t *testing.T) {
+	bare := renderFrame(t, Page{Title: "Admin level"})
+	wantNone(t, bare, "pf-v6-c-breadcrumb", "pf-v6-c-action-list", "panel-description", "pf-v6-c-alert")
+
+	full := renderFrame(t, Page{
+		Title:       "hostco",
+		Description: "A reseller.",
+		Breadcrumb:  []Link{AdminLevel, {Name: "List / modify resellers", Path: "/admin/resellers"}},
+		Actions:     []Link{{Name: "Modify", Path: "/admin/resellers/hostco/modify"}, {Name: "Other", Path: "/other"}},
+		Message:     Alert{Kind: Success, Title: "Reseller hostco created", Text: "Its home folder exists."},
+	})
+	wantAll(t, full,
+		`<a href="/admin" class="pf-v6-c-breadcrumb__link">Admin level</a>`,
+		`<a href="/admin/resellers" class="pf-v6-c-breadcrumb__link">List / modify resellers</a>`,
+		`<a class="pf-v6-c-breadcrumb__link pf-m-current" aria-current="page">hostco</a>`,
+		`<a class="pf-v6-c-button pf-m-primary" href="/admin/resellers/hostco/modify">`,
+		`<a class="pf-v6-c-button pf-m-secondary" href="/other">`,
+		`<p class="pf-v6-c-content--p panel-description">A reseller.</p>`,
+		"pf-v6-c-alert-group pf-m-toast",
+		"pf-v6-c-alert pf-m-success",
+		"Reseller hostco created",
+		"Its home folder exists.",
+		`<form class="pf-v6-c-alert__action" method="dialog">`,
+	)
+}
+
+func TestFrameEscapesWhatWasTyped(t *testing.T) {
+	typed := Link{Name: markup, Path: "/" + markup}
+	html := renderFrame(t, Page{
+		Title: markup, Description: markup, Username: markup,
+		Levels: []Link{typed}, Level: typed,
+		Breadcrumb: []Link{typed}, Actions: []Link{typed},
+		Message: Alert{Kind: Failure, Title: markup, Text: markup},
+		Content: markup,
+	})
+	wantAll(t, html, markupEscaped)
+	wantNone(t, html, markup, "<script>alert")
+}
+
+func TestFormError(t *testing.T) {
+	alert := Form{Error: "It failed."}.ErrorAlert()
+	if alert != (Alert{Kind: Failure, Title: "It failed."}) {
+		t.Errorf("ErrorAlert() = %+v", alert)
+	}
+	wantNone(t, renderPart(t, "form", Form{Action: "/admin/admins/new", Submit: "Create"}), "pf-v6-c-alert")
+	wantAll(t, renderPart(t, "form", Form{Error: "It failed."}), "pf-v6-c-form__alert", "pf-v6-c-alert pf-m-danger pf-m-inline", "It failed.")
+}
+
+func TestFormActions(t *testing.T) {
+	withoutCancel := renderPart(t, "form", Form{Action: "/admin/admins/new", Submit: "Create"})
+	wantAll(t, withoutCancel, `method="post" action="/admin/admins/new"`, "panel-columns-0", `<button class="pf-v6-c-button pf-m-primary" type="submit">`, "Create</span>")
+	wantNone(t, withoutCancel, "Cancel")
+
+	withCancel := renderPart(t, "form", Form{Columns: 2, Submit: "Save", CancelPath: "/admin/admins"})
+	wantAll(t, withCancel, "panel-columns-2", `<a class="pf-v6-c-button pf-m-link" href="/admin/admins">`, "Cancel")
+}
+
+func TestTextField(t *testing.T) {
+	plain := renderPart(t, "field", Field{Kind: Text, Name: "email", Label: "E-mail", Value: "sam@example.net"})
+	wantAll(t, plain, `<label class="pf-v6-c-form__label" for="field-email">`, "E-mail", `<input type="text" id="field-email" name="email" value="sam@example.net">`)
+	wantNone(t, plain, "required", "pf-m-error", "aria-invalid", "aria-describedby", "panel-field-wide", "autocomplete", "pf-v6-c-form__helper-text")
+
+	full := renderPart(t, "field", Field{Kind: Text, Name: "email", Label: "E-mail", Help: "Where notices go.", Required: true, Wide: true, Autocomplete: "email"})
+	wantAll(t, full,
+		"panel-field-wide", "pf-v6-c-form__label-required", "pf-m-required",
+		`autocomplete="email" required aria-describedby="field-email-help">`,
+		`<div class="pf-v6-c-helper-text__item" id="field-email-help">`, "Where notices go.",
+	)
+}
+
+func TestFieldErrorReplacesHelp(t *testing.T) {
+	html := renderPart(t, "field", Field{Kind: Text, Name: "username", Label: "Username", Value: "Sam", Help: "Lower case.", Error: "Too short."})
+	wantAll(t, html,
+		"pf-v6-c-form-control pf-m-error", `aria-invalid="true" aria-describedby="field-username-help"`,
+		`<div class="pf-v6-c-helper-text__item pf-m-error" id="field-username-help">`, "Too short.", "pf-m-status",
+	)
+	wantNone(t, html, "Lower case.")
+}
+
+func TestPasswordFieldNeverShowsItsValue(t *testing.T) {
+	html := renderPart(t, "field", Field{Kind: Password, Name: "password", Label: "Password", Value: "correct horse battery"})
+	wantAll(t, html, `<input type="password" id="field-password" name="password">`)
+	wantNone(t, html, "correct horse battery", "value=")
+}
+
+func TestSelectField(t *testing.T) {
+	html := renderPart(t, "field", Field{
+		Kind: Select, Name: "package", Label: "Package", Value: "Reseller_100",
+		Options: []Option{{Value: "Reseller_100", Label: "Reseller 100"}, {Value: "Unlimited", Label: "No limits"}},
+	})
+	wantAll(t, html,
+		`<select id="field-package" name="package">`,
+		`<option value="Reseller_100" selected>Reseller 100</option>`,
+		`<option value="Unlimited">No limits</option>`,
+		"pf-v6-c-form-control__toggle-icon",
+	)
+	wantNone(t, html, "<input", "pf-m-status")
+
+	withError := renderPart(t, "field", Field{Kind: Select, Name: "package", Label: "Package", Required: true, Error: "Choose one."})
+	wantAll(t, withError, `name="package" required aria-invalid="true"`, "pf-m-status", "pf-v6-c-form-control__toggle-icon", "Choose one.")
+}
+
+func TestCheckboxesField(t *testing.T) {
+	html := renderPart(t, "field", Field{
+		Kind: Checkboxes, Name: "allowed", Label: "Allowed", Help: "What users may use.", Wide: true,
+		Ticks: []Tick{{Name: "ssh", Label: "SSH access", Checked: true}, {Name: "cgi", Label: "CGI access"}},
+	})
+	wantAll(t, html,
+		`class="pf-v6-c-form__group panel-field-wide" role="group" aria-labelledby="field-allowed-label"`,
+		`<input class="pf-v6-c-check__input" type="checkbox" id="field-ssh" name="ssh" checked>`,
+		`<label class="pf-v6-c-check__label" for="field-ssh">SSH access</label>`,
+		`<input class="pf-v6-c-check__input" type="checkbox" id="field-cgi" name="cgi">`,
+		"What users may use.",
+	)
+	notWide := renderPart(t, "field", Field{Kind: Checkboxes, Name: "allowed", Label: "Allowed", Error: "Tick one."})
+	wantAll(t, notWide, "Tick one.", "pf-m-error")
+	wantNone(t, notWide, "panel-field-wide")
+}
+
+func TestFormEscapesWhatWasTyped(t *testing.T) {
+	everyKind := []Field{
+		{Kind: Text, Name: markup, Label: markup, Value: markup, Help: markup, Autocomplete: markup},
+		{Kind: Text, Name: "b", Error: markup},
+		{Kind: Select, Name: "c", Value: markup, Options: []Option{{Value: markup, Label: markup}}},
+		{Kind: Checkboxes, Name: "d", Label: markup, Ticks: []Tick{{Name: markup, Label: markup}}},
+	}
+	html := renderPart(t, "form", Form{Action: "/" + markup, Fields: everyKind, Error: markup, Submit: markup, CancelPath: "/" + markup})
+	wantAll(t, html, markupEscaped)
+	wantNone(t, html, markup, "<script>alert")
+}
+
+func TestToolbarButtonKinds(t *testing.T) {
+	html := renderPart(t, "toolbar", Toolbar{Form: "resellers", Buttons: []ToolbarButton{
+		{Label: "Create reseller", Path: "/admin/resellers/new"},
+		{Label: "Suspend / unsuspend", PostsTo: "/admin/resellers/suspend"},
+		{Label: "Delete", Opens: "delete-resellers"},
+	}, Links: []Link{{Name: "Edit passwords", Path: "/admin/passwords"}}})
+	wantAll(t, html,
+		`<a class="pf-v6-c-button pf-m-primary" href="/admin/resellers/new">`,
+		`<a class="pf-v6-c-button pf-m-link" href="/admin/passwords">`, "Edit passwords",
+		`<button class="pf-v6-c-button pf-m-secondary" type="submit" form="resellers" formaction="/admin/resellers/suspend">`,
+		`<button class="pf-v6-c-button pf-m-danger pf-m-secondary" type="button" command="show-modal" commandfor="delete-resellers">`,
+		"Create reseller", "Suspend / unsuspend", "Delete",
+	)
+}
+
+func TestTableWithTickColumn(t *testing.T) {
+	html := renderPart(t, "table", Table{
+		Label: "Resellers", Form: "resellers", Columns: []string{"Reseller", "Package", "Status"},
+		Rows: []Row{
+			{Key: "hostco", Cells: []Cell{{Text: "hostco", Path: "/admin/resellers/hostco"}, {Text: "Reseller_500"}, {Status: Active}}},
+			{Key: "studio9", Ticked: true, Cells: []Cell{{Text: "studio9"}, {Text: "Unlimited"}, {Status: Suspended}}},
+		},
+	})
+	wantAll(t, html,
+		`<form id="resellers" method="post"></form>`,
+		`aria-label="Resellers"`,
+		"data-tick-all",
+		`form="resellers" name="`+TickedField+`" value="hostco" aria-label="Select hostco">`,
+		`form="resellers" name="`+TickedField+`" value="studio9" aria-label="Select studio9" checked>`,
+		`scope="col">Package</th>`,
+		`data-label="Reseller"><a href="/admin/resellers/hostco">hostco</a></td>`,
+		`data-label="Package">Reseller_500</td>`,
+		`data-label="Status"><span class="pf-v6-c-label pf-m-filled pf-m-green">`,
+	)
+}
+
+func TestTableWithoutTickColumn(t *testing.T) {
+	html := renderPart(t, "table", Table{Label: "Users", Columns: []string{"User"}, Rows: []Row{{Key: "anna", Cells: []Cell{{Text: "anna"}}}}})
+	wantAll(t, html, `data-label="User">anna</td>`)
+	wantNone(t, html, "<form", "checkbox", "data-tick-all")
+}
+
+func TestStatusLabelColours(t *testing.T) {
+	colours := map[Status]string{Active: "pf-m-green", Suspended: "pf-m-yellow", NotFinished: "pf-m-red"}
+	for status, colour := range colours {
+		html := renderPart(t, "status-label", status)
+		wantAll(t, html, `class="pf-v6-c-label pf-m-filled `+colour+`"`, ">"+string(status)+"</span>")
+	}
+}
+
+func TestConfirmDialog(t *testing.T) {
+	html := renderPart(t, "confirm-dialog", ConfirmDialog{
+		ID: "delete-resellers", Title: "Delete the ticked resellers?", Text: "This cannot be undone.",
+		Confirm: "Delete resellers", Form: "resellers", PostsTo: "/admin/resellers/delete",
+	})
+	wantAll(t, html,
+		`<dialog class="pf-v6-c-modal-box pf-m-sm" id="delete-resellers"`,
+		`<form class="pf-v6-c-modal-box__close" id="delete-resellers-close" method="dialog">`,
+		`id="delete-resellers-title">Delete the ticked resellers?</h2>`,
+		`id="delete-resellers-text">This cannot be undone.</div>`,
+		`<button class="pf-v6-c-button pf-m-danger" type="submit" form="resellers" formaction="/admin/resellers/delete">`,
+		"Delete resellers",
+		`<button class="pf-v6-c-button pf-m-link" type="submit" form="delete-resellers-close">`,
+	)
+	wantNone(t, html, "<dialog open", " open")
+}
+
+func TestListPartsEscapeWhatWasTyped(t *testing.T) {
+	toolbar := renderPart(t, "toolbar", Toolbar{Form: markup, Buttons: []ToolbarButton{
+		{Label: markup, Path: "/" + markup}, {Label: markup, PostsTo: "/" + markup}, {Label: markup, Opens: markup},
+	}})
+	table := renderPart(t, "table", Table{
+		Label: markup, Form: markup, Columns: []string{markup, "Link", "Status"},
+		Rows: []Row{{Key: markup, Cells: []Cell{{Text: markup}, {Text: markup, Path: "/" + markup}, {Status: Status(markup)}}}},
+	})
+	dialog := renderPart(t, "confirm-dialog", ConfirmDialog{ID: markup, Title: markup, Text: markup, Confirm: markup, Form: markup, PostsTo: "/" + markup})
+	for _, html := range []string{toolbar, table, dialog} {
+		wantAll(t, html, markupEscaped)
+		wantNone(t, html, markup, "<script>alert")
+	}
+}
+
+func TestAlertKinds(t *testing.T) {
+	for _, kind := range []string{Success, Warning, Failure} {
+		html := renderPart(t, "alert", Alert{Kind: kind, Title: "The title"})
+		wantAll(t, html, "pf-v6-c-alert pf-m-"+kind+" pf-m-inline", kind+" alert:</span> The title")
+		wantNone(t, html, "pf-v6-c-alert__description")
+	}
+	withText := renderPart(t, "alert", Alert{Kind: Warning, Title: "The title", Text: "More words."})
+	wantAll(t, withText, `<div class="pf-v6-c-alert__description"><p>More words.</p></div>`)
+}
+
+func TestAlertIconFollowsItsKind(t *testing.T) {
+	icons := map[string]string{}
+	for _, kind := range []string{Success, Warning, Failure} {
+		icons[renderPart(t, "alert-title", Alert{Kind: kind})] = kind
+	}
+	if len(icons) != 3 {
+		t.Errorf("%d different icons for 3 kinds of alert", len(icons))
+	}
+}
+
+func TestAlertEscapesWhatWasTyped(t *testing.T) {
+	for _, part := range []string{"alert", "message"} {
+		html := renderPart(t, part, Alert{Kind: Failure, Title: markup, Text: markup})
+		wantAll(t, html, markupEscaped)
+		wantNone(t, html, markup)
+	}
+}
+
+func TestDescriptionList(t *testing.T) {
+	html := renderPart(t, "description-list", []Detail{
+		{Term: "Package", Value: Cell{Text: "Reseller_500"}},
+		{Term: "Created by", Value: Cell{Text: "chris", Path: "/admin/admins/chris"}},
+		{Term: "Status", Value: Cell{Status: NotFinished}},
+		{Term: markup, Value: Cell{Text: markup}},
+	})
+	wantAll(t, html,
+		`<span class="pf-v6-c-description-list__text">Package</span>`,
+		`<div class="pf-v6-c-description-list__text">Reseller_500</div>`,
+		`<a href="/admin/admins/chris">chris</a>`,
+		"pf-m-red", "Not finished",
+		markupEscaped,
+	)
+	wantNone(t, html, markup)
+}
+
+func TestCard(t *testing.T) {
+	html := renderPart(t, "card-start", markup) + "the body" + renderPart(t, "card-end", nil)
+	wantAll(t, html, `<div class="pf-v6-c-card">`, `<h2 class="pf-v6-c-card__title-text">`+markupEscaped, "the body")
+	wantNone(t, html, markup)
+	if opened, closed := strings.Count(html, "<div"), strings.Count(html, "</div>"); opened != closed {
+		t.Errorf("card opens %d div elements and closes %d", opened, closed)
+	}
+}
+
+func TestHome(t *testing.T) {
+	html := renderPart(t, "home", Home{
+		Groups: []LinkGroup{
+			{Title: "Accounts", Links: []Link{{Name: "Create reseller", Path: "/admin/resellers/new"}, {Name: "Show all users", Path: "/admin/users"}}},
+			{Title: markup, Links: []Link{{Name: markup, Path: "/" + markup}}},
+		},
+		PanelTitle: "This server",
+		Figures:    []Detail{{Term: "Resellers", Value: Cell{Text: "3"}}},
+	})
+	wantAll(t, html,
+		`class="panel-home"`,
+		`<h2 class="pf-v6-c-card__title-text">Accounts</h2>`,
+		`<a href="/admin/resellers/new">Create reseller</a>`,
+		`<a href="/admin/users">Show all users</a>`,
+		`<h2 class="pf-v6-c-card__title-text">This server</h2>`,
+		`<span class="pf-v6-c-description-list__text">Resellers</span>`,
+		`<div class="pf-v6-c-description-list__text">3</div>`,
+		markupEscaped,
+	)
+	wantNone(t, html, markup)
+}
+
+func TestStaticFiles(t *testing.T) {
+	server := http.NewServeMux()
+	server.Handle("GET /static/", StaticFiles())
+	found := []string{"/static/panel.css", "/static/panel.js", "/static/patternfly/patternfly.css"}
+	for _, path := range found {
+		answer := httptest.NewRecorder()
+		server.ServeHTTP(answer, httptest.NewRequest(http.MethodGet, path, nil))
+		if answer.Code != http.StatusOK || answer.Body.Len() == 0 {
+			t.Errorf("GET %s: status %d, %d bytes", path, answer.Code, answer.Body.Len())
+		}
+	}
+	answer := httptest.NewRecorder()
+	server.ServeHTTP(answer, httptest.NewRequest(http.MethodGet, "/static/no-such-file.css", nil))
+	if answer.Code != http.StatusNotFound {
+		t.Errorf("GET of a file that does not exist: status %d, want 404", answer.Code)
+	}
+}
+
+func TestStaticFilesDoNotListFolders(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("GET /static/", StaticFiles())
+	// A real server and client, because a folder asked for without its "/" is sent on to the path
+	// with it and the client follows.
+	server := httptest.NewServer(mux)
+	defer server.Close()
+	for _, path := range []string{"/static/", "/static", "/static/patternfly/", "/static/patternfly", "/static/patternfly/assets/"} {
+		answer, err := http.Get(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(answer.Body)
+		answer.Body.Close()
+		if answer.StatusCode != http.StatusNotFound {
+			t.Errorf("GET %s: status %d, want 404", path, answer.StatusCode)
+		}
+		if strings.Contains(string(body), "<a href") {
+			t.Errorf("GET %s lists files: %s", path, body)
+		}
+	}
+}

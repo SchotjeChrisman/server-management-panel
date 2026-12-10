@@ -1,0 +1,9 @@
+{{/* Takes no data. */}}
+{{template "bare" .}}
+{{define "title"}}You are signed out{{end}}
+{{define "description"}}Signing out ends the session on this device only.{{end}}
+{{define "content"}}
+<a class="pf-v6-c-button pf-m-primary" href="/sign-in">
+  <span class="pf-v6-c-button__text">Sign in again</span>
+</a>
+{{end}}

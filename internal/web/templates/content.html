@@ -1,0 +1,53 @@
+{{/* "card-start" takes the card's title; whatever follows is the card's
+     body, until "card-end". */}}
+{{define "card-start"}}
+<div class="pf-v6-c-card">
+  <div class="pf-v6-c-card__title">
+    <h2 class="pf-v6-c-card__title-text">{{.}}</h2>
+  </div>
+  <div class="pf-v6-c-card__body">
+{{end}}
+
+{{define "card-end"}}
+  </div>
+</div>
+{{end}}
+
+{{/* "description-list" takes a list of Detail. */}}
+{{define "description-list"}}
+<dl class="pf-v6-c-description-list pf-m-horizontal">
+  {{range .}}
+  <div class="pf-v6-c-description-list__group">
+    <dt class="pf-v6-c-description-list__term">
+      <span class="pf-v6-c-description-list__text">{{.Term}}</span>
+    </dt>
+    <dd class="pf-v6-c-description-list__description">
+      <div class="pf-v6-c-description-list__text">{{template "cell" .Value}}</div>
+    </dd>
+  </div>
+  {{end}}
+</dl>
+{{end}}
+
+{{/* "home" takes a Home: the groups of links of a level, and beside them
+     the panel with figures. */}}
+{{define "home"}}
+<div class="panel-home">
+  <div class="pf-v6-l-stack pf-m-gutter">
+    {{range .Groups}}
+    <div class="pf-v6-l-stack__item">
+      {{template "card-start" .Title}}
+      <ul class="pf-v6-l-grid pf-m-all-4-col pf-m-gutter" role="list">
+        {{range .Links}}<li class="pf-v6-l-grid__item"><a href="{{.Path}}">{{.Name}}</a></li>{{end}}
+      </ul>
+      {{template "card-end"}}
+    </div>
+    {{end}}
+  </div>
+  <div>
+    {{template "card-start" .PanelTitle}}
+    {{template "description-list" .Figures}}
+    {{template "card-end"}}
+  </div>
+</div>
+{{end}}

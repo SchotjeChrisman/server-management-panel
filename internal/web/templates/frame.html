@@ -1,0 +1,127 @@
+{{/* "frame" takes a Page. The page that uses it defines "content". */}}
+{{define "frame"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>{{.Title}} - Server Panel</title>
+  {{template "head"}}
+</head>
+<body>
+<div class="pf-v6-c-page pf-m-no-sidebar panel-page">
+  <div class="pf-v6-c-skip-to-content">
+    <a class="pf-v6-c-button pf-m-primary" href="#main">
+      <span class="pf-v6-c-button__text">Skip to content</span>
+    </a>
+  </div>
+  <header class="pf-v6-c-masthead pf-m-display-inline">
+    <div class="pf-v6-c-masthead__main">
+      <div class="pf-v6-c-masthead__brand">
+        <a class="panel-brand" href="/">Server Panel</a>
+      </div>
+    </div>
+    <div class="pf-v6-c-masthead__content">
+      <div class="pf-v6-c-toolbar pf-m-static">
+        <div class="pf-v6-c-toolbar__content">
+          <div class="pf-v6-c-toolbar__content-section">
+            <div class="pf-v6-c-toolbar__item pf-m-overflow-container">
+              <nav class="pf-v6-c-nav pf-m-horizontal" aria-label="Levels">
+                <ul class="pf-v6-c-nav__list" role="list">
+                  {{range .Levels}}
+                  <li class="pf-v6-c-nav__item">
+                    <a href="{{.Path}}" class="pf-v6-c-nav__link{{if eq .Path $.Level.Path}} pf-m-current{{end}}"{{if eq .Path $.Level.Path}} aria-current="page"{{end}}>
+                      <span class="pf-v6-c-nav__link-text">{{.Name}}</span>
+                    </a>
+                  </li>
+                  {{end}}
+                </ul>
+              </nav>
+            </div>
+            <div class="pf-v6-c-toolbar__item pf-m-align-end">
+              <button class="pf-v6-c-menu-toggle pf-m-text pf-m-plain" type="button" popovertarget="user-menu">
+                <span class="pf-v6-c-menu-toggle__text">{{.Username}}</span>
+                <span class="pf-v6-c-menu-toggle__controls">
+                  <span class="pf-v6-c-menu-toggle__toggle-icon">{{template "icon-caret-down"}}</span>
+                </span>
+              </button>
+              <div class="pf-v6-c-menu panel-user-menu" id="user-menu" popover>
+                <div class="pf-v6-c-menu__content">
+                  <ul class="pf-v6-c-menu__list" role="menu">
+                    <li class="pf-v6-c-menu__list-item" role="none">
+                      <button class="pf-v6-c-menu__item" type="submit" form="sign-out" role="menuitem">
+                        <span class="pf-v6-c-menu__item-main">
+                          <span class="pf-v6-c-menu__item-text">Sign out</span>
+                        </span>
+                      </button>
+                    </li>
+                  </ul>
+                </div>
+              </div>
+              <form id="sign-out" method="post" action="/sign-out"></form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+  <div class="pf-v6-c-page__main-container pf-m-fill" tabindex="-1">
+    <main class="pf-v6-c-page__main" tabindex="-1" id="main">
+      {{if .Breadcrumb}}
+      <section class="pf-v6-c-page__main-breadcrumb">
+        <div class="pf-v6-c-page__main-body">
+          <nav class="pf-v6-c-breadcrumb" aria-label="Breadcrumb">
+            <ol class="pf-v6-c-breadcrumb__list" role="list">
+              {{range $position, $link := .Breadcrumb}}
+              <li class="pf-v6-c-breadcrumb__item">
+                {{if $position}}<span class="pf-v6-c-breadcrumb__item-divider">{{template "icon-angle-right"}}</span>{{end}}
+                <a href="{{$link.Path}}" class="pf-v6-c-breadcrumb__link">{{$link.Name}}</a>
+              </li>
+              {{end}}
+              <li class="pf-v6-c-breadcrumb__item">
+                <span class="pf-v6-c-breadcrumb__item-divider">{{template "icon-angle-right"}}</span>
+                <a class="pf-v6-c-breadcrumb__link pf-m-current" aria-current="page">{{.Title}}</a>
+              </li>
+            </ol>
+          </nav>
+        </div>
+      </section>
+      {{end}}
+      <section class="pf-v6-c-page__main-section" aria-labelledby="page-title">
+        <div class="pf-v6-c-page__main-body pf-v6-l-stack pf-m-gutter">
+          <div class="pf-v6-l-level pf-m-gutter">
+            <h1 class="pf-v6-c-title pf-m-2xl" id="page-title">{{.Title}}</h1>
+            {{if .Actions}}
+            <div class="pf-v6-c-action-list">
+              <div class="pf-v6-c-action-list__group">
+                {{range $position, $action := .Actions}}
+                <div class="pf-v6-c-action-list__item">
+                  <a class="pf-v6-c-button {{if $position}}pf-m-secondary{{else}}pf-m-primary{{end}}" href="{{$action.Path}}">
+                    <span class="pf-v6-c-button__text">{{$action.Name}}</span>
+                  </a>
+                </div>
+                {{end}}
+              </div>
+            </div>
+            {{end}}
+          </div>
+          {{if .Description}}<p class="pf-v6-c-content--p panel-description">{{.Description}}</p>{{end}}
+        </div>
+      </section>
+      <section class="pf-v6-c-page__main-section">
+        <div class="pf-v6-c-page__main-body">
+          {{template "content" .}}
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+{{if .Message.Title}}{{template "message" .Message}}{{end}}
+</body>
+</html>
+{{end}}
+
+{{define "head"}}
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="/static/patternfly/patternfly.css">
+  <link rel="stylesheet" href="/static/panel.css">
+  <script src="/static/panel.js" defer></script>
+{{end}}

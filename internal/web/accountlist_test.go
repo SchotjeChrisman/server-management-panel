@@ -1,0 +1,290 @@
+package web
+
+import (
+	"net/http"
+	"net/url"
+	"regexp"
+	"strings"
+	"testing"
+
+	"serverpanel/internal/accounts"
+)
+
+// rowOf is how a list marks the row of this key, with its tick box.
+func rowOf(key string) string {
+	return `name="ticked" value="` + key + `"`
+}
+
+func TestAccountLists(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	tests := []struct {
+		session string
+		path    string
+		listed  []string
+		wanted  []string
+		absent  []string
+	}{
+		{
+			"boss", "/admin/admins", []string{"boss", "second"},
+			[]string{"boss@example.com", `href="/admin/admins/create"`, "Create admin", ">Admin</th>", ">E-mail</th>"},
+			[]string{`href="/admin/admins/boss"`},
+		},
+		{
+			"second", "/admin/resellers", []string{"hostco", "webhaus"},
+			[]string{`<a href="/admin/resellers/hostco">hostco</a>`, resellerPackage, ">Reseller</th>", ">Package</th>"},
+			[]string{"Create reseller"},
+		},
+		{
+			"boss", "/admin/users", []string{"alice", "bobby", "carol"},
+			[]string{">hostco</td>", ">webhaus</td>", ">boss</td>", ">User</th>", ">Reseller</th>"},
+			[]string{`href="/admin/users/alice"`, `href="/reseller/users/alice"`},
+		},
+		{
+			"hostco", "/reseller/users", []string{"alice"},
+			[]string{`<a href="/reseller/users/alice">alice</a>`, userPackage, `<a class="pf-v6-c-button pf-m-link" href="/reseller/passwords">`},
+			nil,
+		},
+		{"webhaus", "/reseller/users", []string{"bobby"}, []string{webhausPackage}, nil},
+		{"boss", "/reseller/users", []string{"carol"}, []string{bossUserPackage}, nil},
+		{"second", "/reseller/users", nil, nil, nil},
+	}
+	everyAccount := []string{"boss", "second", "hostco", "webhaus", "alice", "bobby", "carol"}
+	for _, test := range tests {
+		html := panel.visitorAs(test.session).get(test.path).Body.String()
+		for _, username := range everyAccount {
+			if strings.Contains(html, rowOf(username)) != contains(test.listed, username) {
+				t.Errorf("%s as %s: the row of %s is there or missing by mistake", test.path, test.session, username)
+			}
+		}
+		wantAll(t, html, test.wanted...)
+		wantAll(t, html,
+			`formaction="`+test.path+`/suspend"`, "Suspend / unsuspend",
+			`<button class="pf-v6-c-button pf-m-danger" type="submit" form="ticked-rows" formaction="`+test.path+`/delete">`,
+			`command="show-modal" commandfor="confirm-delete"`, `<dialog class="pf-v6-c-modal-box pf-m-sm" id="confirm-delete"`,
+			`<form id="ticked-rows" method="post">`, ">Status</th>",
+		)
+		wantNone(t, html, test.absent...)
+	}
+}
+
+// The three states a list shows, and that an account that was not finished can be deleted there.
+func TestListShowsTheStateOfAnAccount(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	asBoss := panel.visitorAs("boss")
+	wantRedirect(t, asBoss.post("/admin/users/suspend", url.Values{"ticked": {"alice"}}), "/admin/users")
+	// What a stop of the panel in the middle of creating bobby would leave behind.
+	if _, err := panel.database.Exec("UPDATE accounts SET not_finished = 1 WHERE username = 'bobby'"); err != nil {
+		t.Fatal(err)
+	}
+
+	html := asBoss.get("/admin/users").Body.String()
+	statusOfRow := regexp.MustCompile(`(?s)value="(\w+)" aria-label.*?data-label="Status">.*?__text">([^<]+)<`)
+	shown := map[string]string{}
+	for _, match := range statusOfRow.FindAllStringSubmatch(html, -1) {
+		shown[match[1]] = match[2]
+	}
+	want := map[string]string{"alice": "Suspended", "bobby": "Not finished", "carol": "Active"}
+	for username, status := range want {
+		if shown[username] != status {
+			t.Errorf("%s is shown as %q, want %q", username, shown[username], status)
+		}
+	}
+
+	wantRedirect(t, asBoss.post("/admin/users/delete", url.Values{"ticked": {"bobby"}}), "/admin/users")
+	if panel.hasAccount("bobby") {
+		t.Error("the account that was not finished is still there")
+	}
+	if asked := panel.rootService.requests(); asked != "delete bobby" {
+		t.Errorf("the root service was asked %q, want the system user of bobby removed", asked)
+	}
+}
+
+func TestSuspendTurnsTheMarkAround(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	asBoss, asHostco, asAlice := panel.visitorAs("boss"), panel.visitorAs("hostco"), panel.visitorAs("alice")
+	suspended := func(username string) bool { return panel.account(username).Suspended }
+
+	// hostco suspends its own user; then boss suspends hostco and webhaus in one request.
+	wantRedirect(t, asHostco.post("/reseller/users/suspend", url.Values{"ticked": {"alice"}}), "/reseller/users")
+	wantRedirect(t, asAlice.get("/user"), "/sign-in")
+	wantRedirect(t, asBoss.post("/admin/resellers/suspend", url.Values{"ticked": {"hostco", "webhaus"}}), "/admin/resellers")
+	if !suspended("alice") || !suspended("hostco") || !suspended("webhaus") || suspended("bobby") {
+		t.Fatal("suspending did not mark exactly alice, hostco and webhaus")
+	}
+	wantRedirect(t, asHostco.get("/reseller"), "/sign-in")
+	wantRedirect(t, asHostco.post("/reseller/users/suspend", url.Values{"ticked": {"alice"}}), "/sign-in")
+	if panel.canSignIn("hostco") || panel.canSignIn("bobby") {
+		t.Error("a suspended reseller, or a user of one, can sign in")
+	}
+
+	// The same button on the same row takes the mark away again. alice was suspended on its
+	// own and stays out.
+	wantRedirect(t, asBoss.post("/admin/resellers/suspend", url.Values{"ticked": {"hostco"}}), "/admin/resellers")
+	if suspended("hostco") || !suspended("webhaus") || !suspended("alice") {
+		t.Fatal("unsuspending hostco did not take the mark from hostco alone")
+	}
+	if !panel.canSignIn("hostco") || panel.canSignIn("alice") {
+		t.Error("after unsuspending hostco: hostco must get in, alice must not")
+	}
+
+	// A name ticked twice counts once, and no ticked row at all is no error.
+	wantRedirect(t, asBoss.post("/admin/users/suspend", url.Values{"ticked": {"carol", "carol"}}), "/admin/users")
+	if !suspended("carol") {
+		t.Error("a row ticked twice was turned around twice")
+	}
+	before := panel.state()
+	wantRedirect(t, asBoss.post("/admin/users/suspend", nil), "/admin/users")
+	wantRedirect(t, asBoss.post("/admin/users/delete", nil), "/admin/users")
+	if panel.state() != before {
+		t.Error("a request without ticked rows changed what is stored")
+	}
+	if asked := panel.rootService.requests(); asked != "" {
+		t.Errorf("suspending reached the root service: %s", asked)
+	}
+}
+
+func TestDeleteAccounts(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	asBoss, asWebhaus, asAlice := panel.visitorAs("boss"), panel.visitorAs("webhaus"), panel.visitorAs("alice")
+
+	// A reseller goes with its users, each system user before the row; its packages go too.
+	wantRedirect(t, asBoss.post("/admin/resellers/delete", url.Values{"ticked": {"hostco"}}), "/admin/resellers")
+	if panel.hasAccount("hostco") || panel.hasAccount("alice") {
+		t.Error("deleting hostco left hostco or its user alice")
+	}
+	if asked := panel.rootService.requests(); asked != "delete alice, delete hostco" {
+		t.Errorf("the root service was asked %q, want alice removed and then hostco", asked)
+	}
+	wantRedirect(t, asAlice.get("/user"), "/sign-in")
+	if strings.Contains(panel.rowsOf("packages"), "hostco") {
+		t.Error("the packages of the deleted reseller are still there")
+	}
+
+	wantRedirect(t, asWebhaus.post("/reseller/users/delete", url.Values{"ticked": {"bobby"}}), "/reseller/users")
+	wantRedirect(t, asBoss.post("/admin/admins/delete", url.Values{"ticked": {"second"}}), "/admin/admins")
+	wantRedirect(t, asBoss.post("/admin/users/delete", url.Values{"ticked": {"carol"}}), "/admin/users")
+	for _, username := range []string{"bobby", "second", "carol"} {
+		if panel.hasAccount(username) {
+			t.Errorf("%s was not deleted", username)
+		}
+	}
+	if !panel.hasAccount("boss") || !panel.hasAccount("webhaus") {
+		t.Error("an account nobody ticked is gone")
+	}
+	if asked := panel.rootService.requests(); asked != "delete alice, delete hostco, delete bobby, delete second, delete carol" {
+		t.Errorf("the root service was asked %q", asked)
+	}
+}
+
+// Rules 9 and 10: one name the session may not touch refuses the whole request.
+func TestMixedSelectionChangesNothing(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	before := panel.state()
+	tests := []struct {
+		session string
+		path    string
+		ticked  []string
+	}{
+		{"boss", "/admin/admins/suspend", []string{"second", "boss"}},
+		{"boss", "/admin/admins/delete", []string{"second", "boss"}},
+		{"boss", "/admin/admins/delete", []string{"boss", "second"}},
+		{"boss", "/admin/resellers/suspend", []string{"hostco", "nosuch"}},
+		{"boss", "/admin/resellers/delete", []string{"hostco", "webhaus", "boss"}},
+		{"boss", "/admin/users/suspend", []string{"alice", ""}},
+		{"boss", "/admin/users/delete", []string{"alice", "bobby", "Alice"}},
+		{"second", "/admin/resellers/delete", []string{"hostco", "second"}},
+		{"hostco", "/reseller/users/suspend", []string{"alice", "bobby"}},
+		{"hostco", "/reseller/users/suspend", []string{"bobby", "alice"}},
+		{"hostco", "/reseller/users/delete", []string{"alice", "bobby"}},
+		{"hostco", "/reseller/users/delete", []string{"alice", "carol"}},
+		{"hostco", "/reseller/users/delete", []string{"alice", "hostco"}},
+		{"hostco", "/reseller/users/delete", []string{"alice", "webhaus"}},
+		{"hostco", "/reseller/users/delete", []string{"alice", "boss"}},
+		{"hostco", "/reseller/users/delete", []string{"alice", "nosuch"}},
+		{"hostco", "/reseller/users/delete", []string{"alice", "alice "}},
+		{"hostco", "/reseller/users/suspend", []string{"alice", ""}},
+		// At Reseller level an admin reaches the users it created itself, and no others.
+		{"boss", "/reseller/users/suspend", []string{"carol", "alice"}},
+		{"boss", "/reseller/users/delete", []string{"carol", "alice"}},
+		{"second", "/reseller/users/delete", []string{"carol"}},
+	}
+	visitors := map[string]*visitor{}
+	for _, session := range []string{"boss", "second", "hostco"} {
+		visitors[session] = panel.visitorAs(session)
+	}
+	for _, test := range tests {
+		answer := visitors[test.session].post(test.path, url.Values{"ticked": test.ticked})
+		if answer.Code != http.StatusForbidden {
+			t.Errorf("%s as %s with %q: status %d, want 403", test.path, test.session, test.ticked, answer.Code)
+		}
+		if panel.state() != before {
+			t.Fatalf("%s as %s with %q changed what is stored", test.path, test.session, test.ticked)
+		}
+	}
+	if asked := panel.rootService.requests(); asked != "" {
+		t.Errorf("a refused request reached the root service: %s", asked)
+	}
+}
+
+// A refusal the person can do something about comes back as the list, with the reason in a
+// message and the ticked rows still ticked.
+func TestRefusedListRequestShowsWhy(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	before := panel.state()
+
+	// boss still has accounts under it. second may delete admins, but not this one yet.
+	answer := panel.visitorAs("second").post("/admin/admins/delete", url.Values{"ticked": {"boss"}})
+	wantStatus(t, answer, statusRefusedForm)
+	html := answer.Body.String()
+	wantAll(t, html, failureMessageMark, "boss cannot be deleted", rowOf("boss")+` aria-label="Select boss" checked>`, "Create / modify admins")
+	wantNone(t, html, rowOf("second")+` aria-label="Select second" checked>`)
+	if panel.state() != before {
+		t.Error("the refused delete changed what is stored")
+	}
+	if asked := panel.rootService.requests(); asked != "" {
+		t.Errorf("the refused delete reached the root service: %s", asked)
+	}
+}
+
+func TestStatusOf(t *testing.T) {
+	tests := []struct {
+		account accounts.Account
+		want    Status
+	}{
+		{accounts.Account{}, Active},
+		{accounts.Account{Suspended: true}, Suspended},
+		{accounts.Account{NotFinished: true}, NotFinished},
+		{accounts.Account{NotFinished: true, Suspended: true}, NotFinished},
+	}
+	for _, test := range tests {
+		if got := statusOf(test.account); got != test.want {
+			t.Errorf("statusOf(%+v) = %q, want %q", test.account, got, test.want)
+		}
+	}
+}
+
+func TestColumnText(t *testing.T) {
+	onPackage := accounts.Account{Email: "alice@example.com", Creator: "hostco", PackageName: "Standard"}
+	byHand := accounts.Account{Creator: "hostco"}
+	tests := []struct {
+		column  string
+		account accounts.Account
+		want    string
+	}{
+		{columnEmail, onPackage, "alice@example.com"},
+		{columnPackage, onPackage, "Standard"},
+		{columnPackage, byHand, handSetLimits},
+		{columnCreator, onPackage, "hostco"},
+	}
+	for _, test := range tests {
+		if got := columnText(test.column, test.account); got != test.want {
+			t.Errorf("columnText(%q) = %q, want %q", test.column, got, test.want)
+		}
+	}
+}

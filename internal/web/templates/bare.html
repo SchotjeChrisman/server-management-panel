@@ -1,0 +1,28 @@
+{{/* "bare" is the frame of the pages without a level: one centred card.
+     The page that uses it defines "title", "description" and "content". */}}
+{{define "bare"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <title>{{template "title" .}} - Server Panel</title>
+  {{template "head"}}
+</head>
+<body>
+<div class="pf-v6-c-login panel-bare">
+  <div class="panel-bare-column">
+    <header class="pf-v6-c-login__header">
+      <p class="panel-brand">Server Panel</p>
+    </header>
+    <main class="pf-v6-c-login__main">
+      <div class="pf-v6-c-login__main-header">
+        <h1 class="pf-v6-c-title pf-m-2xl">{{template "title" .}}</h1>
+        <p class="pf-v6-c-login__main-header-desc">{{template "description" .}}</p>
+      </div>
+      <div class="pf-v6-c-login__main-body">
+        {{template "content" .}}
+      </div>
+    </main>
+  </div>
+</div>
+</body>
+</html>
+{{end}}

@@ -1,0 +1,9 @@
+{{/* Takes a Problem. */}}
+{{template "bare" .}}
+{{define "title"}}{{.Title}}{{end}}
+{{define "description"}}{{.Text}}{{end}}
+{{define "content"}}
+<a class="pf-v6-c-button pf-m-primary" href="/">
+  <span class="pf-v6-c-button__text">Back to the panel</span>
+</a>
+{{end}}

@@ -1,0 +1,37 @@
+{{/* "alert" takes an Alert: a message inside the page. */}}
+{{define "alert"}}
+<div class="pf-v6-c-alert pf-m-{{.Kind}} pf-m-inline">
+  {{template "alert-title" .}}
+  {{template "alert-text" .}}
+</div>
+{{end}}
+
+{{/* "message" takes an Alert: the outcome of the last action, in the corner
+     of the page. The dialog element is what lets its close button work
+     without a script: a form with method="dialog" closes it. */}}
+{{define "message"}}
+<ul class="pf-v6-c-alert-group pf-m-toast" role="list">
+  <li class="pf-v6-c-alert-group__item">
+    <dialog class="panel-message" open aria-label="Message">
+      <div class="pf-v6-c-alert pf-m-{{.Kind}}">
+        {{template "alert-title" .}}
+        <form class="pf-v6-c-alert__action" method="dialog">
+          <button class="pf-v6-c-button pf-m-plain" type="submit" aria-label="Close message">
+            <span class="pf-v6-c-button__icon">{{template "icon-close"}}</span>
+          </button>
+        </form>
+        {{template "alert-text" .}}
+      </div>
+    </dialog>
+  </li>
+</ul>
+{{end}}
+
+{{define "alert-title"}}
+<div class="pf-v6-c-alert__icon">{{if eq .Kind "success"}}{{template "icon-success"}}{{else if eq .Kind "warning"}}{{template "icon-warning"}}{{else}}{{template "icon-failure"}}{{end}}</div>
+<p class="pf-v6-c-alert__title"><span class="pf-v6-screen-reader">{{.Kind}} alert:</span> {{.Title}}</p>
+{{end}}
+
+{{define "alert-text"}}
+{{if .Text}}<div class="pf-v6-c-alert__description"><p>{{.Text}}</p></div>{{end}}
+{{end}}

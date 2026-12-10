@@ -1,0 +1,16 @@
+{{/* The Modify page of one account. Takes a Page whose Content is a Modify. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Change package"}}
+    {{template "form" .Content.Package}}
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Manually change settings"}}
+    {{template "form" .Content.Limits}}
+    {{template "card-end"}}
+  </div>
+</div>
+{{end}}

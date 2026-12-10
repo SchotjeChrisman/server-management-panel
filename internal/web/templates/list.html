@@ -1,0 +1,103 @@
+{{/* "toolbar" takes a Toolbar: the buttons above a table. */}}
+{{define "toolbar"}}
+<div class="pf-v6-c-toolbar">
+  <div class="pf-v6-c-toolbar__content">
+    <div class="pf-v6-c-toolbar__content-section">
+      {{range .Buttons}}
+      <div class="pf-v6-c-toolbar__item">
+        {{if .Opens}}
+        <button class="pf-v6-c-button pf-m-danger pf-m-secondary" type="button" command="show-modal" commandfor="{{.Opens}}">
+          <span class="pf-v6-c-button__text">{{.Label}}</span>
+        </button>
+        {{else if .PostsTo}}
+        <button class="pf-v6-c-button pf-m-secondary" type="submit" form="{{$.Form}}" formaction="{{.PostsTo}}">
+          <span class="pf-v6-c-button__text">{{.Label}}</span>
+        </button>
+        {{else}}
+        <a class="pf-v6-c-button pf-m-primary" href="{{.Path}}">
+          <span class="pf-v6-c-button__text">{{.Label}}</span>
+        </a>
+        {{end}}
+      </div>
+      {{end}}
+      {{range .Links}}
+      <div class="pf-v6-c-toolbar__item">
+        <a class="pf-v6-c-button pf-m-link" href="{{.Path}}">
+          <span class="pf-v6-c-button__text">{{.Name}}</span>
+        </a>
+      </div>
+      {{end}}
+    </div>
+  </div>
+</div>
+{{end}}
+
+{{/* "table" takes a Table. With a Form it gets a tick column; the tick boxes
+     belong to an empty form of that id, which the toolbar's buttons and the
+     confirm dialog submit. */}}
+{{define "table"}}
+{{if .Form}}<form id="{{.Form}}" method="post"></form>{{end}}
+<table class="pf-v6-c-table pf-m-grid-lg" role="grid" aria-label="{{.Label}}">
+  <thead class="pf-v6-c-table__thead">
+    <tr class="pf-v6-c-table__tr" role="row">
+      {{if .Form}}
+      <th class="pf-v6-c-table__th pf-v6-c-table__check" aria-label="Row select" role="columnheader" scope="col">
+        <label class="pf-v6-c-check pf-m-standalone">
+          <input class="pf-v6-c-check__input" type="checkbox" aria-label="Select all rows" data-tick-all>
+        </label>
+      </th>
+      {{end}}
+      {{range .Columns}}<th class="pf-v6-c-table__th" role="columnheader" scope="col">{{.}}</th>{{end}}
+    </tr>
+  </thead>
+  <tbody class="pf-v6-c-table__tbody" role="rowgroup">
+    {{range .Rows}}
+    <tr class="pf-v6-c-table__tr" role="row">
+      {{if $.Form}}
+      <td class="pf-v6-c-table__td pf-v6-c-table__check">
+        <label class="pf-v6-c-check pf-m-standalone">
+          <input class="pf-v6-c-check__input" type="checkbox" form="{{$.Form}}" name="ticked" value="{{.Key}}" aria-label="Select {{.Key}}"{{if .Ticked}} checked{{end}}>
+        </label>
+      </td>
+      {{end}}
+      {{range $position, $cell := .Cells}}
+      <td class="pf-v6-c-table__td" role="cell" data-label="{{index $.Columns $position}}">{{template "cell" $cell}}</td>
+      {{end}}
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}
+
+{{/* "cell" takes a Cell. */}}
+{{define "cell"}}{{if .Status}}{{template "status-label" .Status}}{{else if .Path}}<a href="{{.Path}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}
+
+{{/* "status-label" takes a Status. */}}
+{{define "status-label"}}<span class="pf-v6-c-label pf-m-filled {{if eq . "Active"}}pf-m-green{{else if eq . "Suspended"}}pf-m-yellow{{else}}pf-m-red{{end}}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">{{.}}</span></span></span>{{end}}
+
+{{/* "confirm-dialog" takes a ConfirmDialog. It stays closed until a toolbar
+     button opens it. Close and Cancel submit the small form with
+     method="dialog", which closes a dialog without a script. */}}
+{{define "confirm-dialog"}}
+<dialog class="pf-v6-c-modal-box pf-m-sm" id="{{.ID}}" aria-labelledby="{{.ID}}-title" aria-describedby="{{.ID}}-text">
+  <form class="pf-v6-c-modal-box__close" id="{{.ID}}-close" method="dialog">
+    <button class="pf-v6-c-button pf-m-plain" type="submit" aria-label="Close">
+      <span class="pf-v6-c-button__icon">{{template "icon-close"}}</span>
+    </button>
+  </form>
+  <header class="pf-v6-c-modal-box__header">
+    <div class="pf-v6-c-modal-box__header-main">
+      <h2 class="pf-v6-c-modal-box__title" id="{{.ID}}-title">{{.Title}}</h2>
+    </div>
+  </header>
+  <div class="pf-v6-c-modal-box__body" id="{{.ID}}-text">{{.Text}}</div>
+  <footer class="pf-v6-c-modal-box__footer">
+    <button class="pf-v6-c-button pf-m-danger" type="submit" form="{{.Form}}" formaction="{{.PostsTo}}">
+      <span class="pf-v6-c-button__text">{{.Confirm}}</span>
+    </button>
+    <button class="pf-v6-c-button pf-m-link" type="submit" form="{{.ID}}-close">
+      <span class="pf-v6-c-button__text">Cancel</span>
+    </button>
+  </footer>
+</dialog>
+{{end}}

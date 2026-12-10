@@ -1,0 +1,7 @@
+{{/* The page of one account. Takes a Page whose Content is a list of Detail. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{template "card-start" "Account"}}
+{{template "description-list" .Content}}
+{{template "card-end"}}
+{{end}}

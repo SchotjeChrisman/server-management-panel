@@ -1,0 +1,123 @@
+/* What PatternFly does not give. Everything else is PatternFly's own. */
+
+/* The drawings put the top bar and the page in one centred column, 1126px
+   wide. PatternFly keeps its own inset around both, so the column is that
+   much wider. */
+.panel-page {
+  padding-inline: max(0px, (100% - 70.375rem) / 2 - var(--pf-t--global--spacer--inset--page-chrome));
+}
+
+/* PatternFly makes the name's column as wide as a side menu, to line the two
+   up. This panel has no side menu, so the levels follow the name directly. */
+.panel-page > .pf-v6-c-masthead {
+  --pf-v6-c-masthead--m-display-inline--GridTemplateColumns: max-content 1fr;
+}
+
+/* The name of the panel, in the top bar and above the card of a bare page. */
+.panel-brand {
+  font-family: var(--pf-t--global--font--family--heading);
+  font-size: var(--pf-t--global--font--size--heading--md);
+  font-weight: var(--pf-t--global--font--weight--heading--bold);
+  color: var(--pf-t--global--text--color--regular);
+  text-decoration: none;
+}
+
+.panel-description {
+  color: var(--pf-t--global--text--color--subtle);
+}
+
+/* A bare page: PatternFly's login page, but as one centred column with the
+   name of the panel above the card, as drawn. PatternFly's own container
+   would put the name beside the card on a wide window. */
+.panel-bare {
+  background-color: var(--pf-t--global--background--color--secondary--default);
+}
+
+.panel-bare-column {
+  width: min(100%, 31.25rem);
+}
+
+.panel-bare .panel-brand {
+  margin-block-end: var(--pf-t--global--spacer--lg);
+  font-size: var(--pf-t--global--font--size--heading--xl);
+  text-align: center;
+}
+
+/* A home page: the groups of links, and beside them the panel with figures. */
+.panel-home {
+  display: grid;
+  grid-template-columns: 1fr 18.75rem;
+  gap: var(--pf-t--global--spacer--md);
+  align-items: start;
+}
+
+/* PatternFly's form is one column; the drawings put short fields beside each other. */
+.panel-form {
+  --pf-v6-c-form--m-limit-width--MaxWidth: 38rem;
+}
+
+.panel-form.panel-columns-3 {
+  --pf-v6-c-form--m-limit-width--MaxWidth: 47.5rem;
+}
+
+.panel-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--pf-t--global--spacer--lg) var(--pf-t--global--spacer--md);
+}
+
+.panel-columns-2 .panel-fields {
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.panel-columns-3 .panel-fields {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.panel-field-wide {
+  grid-column: 1 / -1;
+}
+
+/* The user menu is a native popover: the browser opens it, and closes it on
+   Escape or a click elsewhere. PatternFly's display would show it before it
+   is opened. It hangs under its button, at the right edge of the page
+   column; the top bar never scrolls, so that place is fixed. */
+.panel-user-menu:not(:popover-open) {
+  display: none;
+}
+
+.panel-user-menu {
+  inset: 3.5rem max(var(--pf-t--global--spacer--inset--page-chrome), (100% - 70.375rem) / 2) auto auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+}
+
+/* The confirm dialog is a native dialog dressed as PatternFly's modal box.
+   PatternFly's display would show it before it is opened. */
+dialog.pf-v6-c-modal-box {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  border: 0;
+  padding: 0;
+}
+
+dialog.pf-v6-c-modal-box:not([open]) {
+  display: none;
+}
+
+dialog.pf-v6-c-modal-box::backdrop {
+  background: var(--pf-t--global--background--color--backdrop--default);
+}
+
+/* The message in the corner sits in a native dialog only so that its close
+   button works without a script; it must not look like a dialog. */
+.panel-message {
+  all: unset;
+  display: block;
+}
+
+.panel-message:not([open]) {
+  display: none;
+}
