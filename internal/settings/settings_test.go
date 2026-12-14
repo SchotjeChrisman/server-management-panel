@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/releaserules"
@@ -166,6 +167,7 @@ func TestFreshInstall(t *testing.T) {
 		BackupDailyKept:           14,
 		BackupWeeklyKept:          8,
 		BackupStorage:             1,
+		HeartbeatEvery:            60,
 	}
 	for key, want := range wantNumber {
 		if values.Number(key) != want {
@@ -174,7 +176,8 @@ func TestFreshInstall(t *testing.T) {
 	}
 	wantText := map[Key]string{
 		Hostname: "", NameServer1: "", NameServer2: "", PartitionCheckEvery: EveryDay, PreviousHostname: "",
-		PHPMemoryLimit: "256M", PHPUploadLimit: "64M", SSHPasswordLogins: "", ReleaseChannel: "stable",
+		PHPMemoryLimit: "256M", PHPUploadLimit: "64M", SSHPasswordLogins: "", ReleaseChannel: "stable", MonitoringSince: "",
+		HeartbeatAddress: "", SecurityUpdateSince: "",
 	}
 	for key, want := range wantText {
 		if values.Text(key) != want {
@@ -406,6 +409,54 @@ func TestSetFirewallOnIsKept(t *testing.T) {
 	}
 }
 
+// Rule: the heartbeat's address and pace are kept, and Open refuses an address with a control
+// character and a pace outside the three choices.
+func TestTheHeartbeatIsKept(t *testing.T) {
+	ctx := context.Background()
+	database := newTestDatabase(t)
+	if err := openStore(t, database).SetHeartbeat(ctx, "https://hc.example.net/ping/3f9a61c2", 300); err != nil {
+		t.Fatal(err)
+	}
+	current := openStore(t, database).Current()
+	if current.Text(HeartbeatAddress) != "https://hc.example.net/ping/3f9a61c2" || current.Number(HeartbeatEvery) != 300 {
+		t.Errorf("after a restart the heartbeat is %q every %d", current.Text(HeartbeatAddress), current.Number(HeartbeatEvery))
+	}
+	for key, stored := range map[Key]string{HeartbeatAddress: "https://hc.example.net/\nping", HeartbeatEvery: "120"} {
+		if _, err := database.ExecContext(ctx, "UPDATE settings SET value = ? WHERE key = ?", stored, string(key)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Open(ctx, database); err == nil {
+			t.Errorf("Open took %s = %q", key, stored)
+		}
+		if _, err := database.ExecContext(ctx, "DELETE FROM settings WHERE key = ?", string(key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Rule: security_update_since is set to the count's moment when security updates wait and it is
+// empty, is not moved by the next count that finds them, and is emptied by a count that finds none.
+func TestSecurityUpdateSinceMovesOnlyWhenTheUpdatesBeginOrEnd(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	first := time.Date(2026, 12, 1, 0, 10, 0, 0, time.UTC)
+	if err := store.NoteSecurityUpdates(ctx, true, first); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.NoteSecurityUpdates(ctx, true, first.AddDate(0, 0, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if since := store.Current().SecurityUpdateSince(); !since.Equal(first) {
+		t.Errorf("after two counts with updates the setting is %v, want %v", since, first)
+	}
+	if err := store.NoteSecurityUpdates(ctx, false, first.AddDate(0, 0, 2)); err != nil {
+		t.Fatal(err)
+	}
+	if since := store.Current().SecurityUpdateSince(); !since.IsZero() {
+		t.Errorf("after a count without updates the setting is %v, want empty", since)
+	}
+}
+
 // Rule: ssh_password_logins is empty on a fresh install, keeps the word it was given, and Open
 // refuses a stored word that is not empty, on or off.
 func TestSSHPasswordLoginsIsKept(t *testing.T) {
@@ -450,9 +501,35 @@ func TestTheStepOfMilestoneTenMakesAStoredZeroLogBackupAOne(t *testing.T) {
 	}
 }
 
+// Rule: the step of milestone 11 stores the moment it ran as MonitoringSince, once, and Open takes
+// it; a file without it reads the zero time.
+func TestTheStepOfMilestoneElevenStoresWhenMonitoringBegan(t *testing.T) {
+	ctx := context.Background()
+	database := newTestDatabase(t)
+	if !openStore(t, database).Current().MonitoringSince().IsZero() {
+		t.Error("a file without the step has a moment")
+	}
+	before := time.Now().Truncate(time.Second)
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, MonitoringSinceStep); err != nil {
+		t.Fatal(err)
+	}
+	since := openStore(t, database).Current().MonitoringSince()
+	if since.Before(before) || since.After(time.Now()) {
+		t.Errorf("MonitoringSince = %v, want the moment of the step, after %v", since, before)
+	}
+	if _, err := database.ExecContext(ctx, MonitoringSinceStep); err != nil {
+		t.Fatal(err)
+	}
+	if again := openStore(t, database).Current().MonitoringSince(); !again.Equal(since) {
+		t.Errorf("the statement run again moved the moment from %v to %v", since, again)
+	}
+}
+
 func TestOpenRefusesAStoredValueOutsideItsRule(t *testing.T) {
 	ctx := context.Background()
-	for key, value := range map[Key]string{SessionTimeoutMinutes: "soon", Overselling: "maybe", Hostname: "Not A Name"} {
+	for key, value := range map[Key]string{
+		SessionTimeoutMinutes: "soon", Overselling: "maybe", Hostname: "Not A Name", MonitoringSince: "-5",
+	} {
 		database := newTestDatabase(t)
 		if _, err := database.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES (?, ?)", string(key), value); err != nil {
 			t.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	"serverpanel/internal/releaserules"
 	"serverpanel/internal/siterules"
@@ -77,6 +78,23 @@ const FirewallOn Key = "firewall_on"
 // SSH server's own setting alone; otherwise it is one of rootapi's words "on" and "off".
 const SSHPasswordLogins Key = "ssh_password_logins"
 
+// MonitoringSince is on no card: milestone 11's schema step stores the moment it ran, in seconds
+// since 1970, and Service uptime (052) counts from it while it is less than 30 days ago. It is
+// empty only in a file that did not go through that step.
+const MonitoringSince Key = "monitoring_since"
+
+// The heartbeat of Alert rules (050) is on no card: its own form saves it. HeartbeatAddress is
+// the address the panel calls, empty while no call goes out, and HeartbeatEvery the seconds
+// between two calls.
+const (
+	HeartbeatAddress Key = "heartbeat_address"
+	HeartbeatEvery   Key = "heartbeat_every"
+)
+
+// SecurityUpdateSince is on no card: the count at 00:10 stores the moment it first found security
+// updates waiting, in seconds since 1970, and empties it when none wait. The rule "Updates" reads it.
+const SecurityUpdateSince Key = "security_update_since"
+
 // Card is one form of settings: one of the two of Administrator settings, or the one of PHP
 // versions. A save writes all fields of its card or none.
 type Card string
@@ -147,6 +165,10 @@ var fields = []field{
 	{key: PreviousHostname, fallback: "", check: hostnameOrNothing},
 	{key: FirewallOn, fallback: tickOff},
 	{key: SSHPasswordLogins, fallback: "", check: oneOf("", tickOn, tickOff)},
+	{key: MonitoringSince, fallback: "", check: momentOrNothing},
+	{key: HeartbeatAddress, fallback: "", check: visibleASCIIOrNothing},
+	{key: HeartbeatEvery, fallback: "60", check: oneOf("60", "300", "900")},
+	{key: SecurityUpdateSince, fallback: "", check: momentOrNothing},
 }
 
 func (field field) isTick() bool {
@@ -199,6 +221,32 @@ func hostnameOrNothing(value string) error {
 		return nil
 	}
 	return CheckHostname(value)
+}
+
+// momentOrNothing is the rule of a moment the panel stores by itself: empty, or whole seconds
+// since 1970 without sign or leading zero.
+func momentOrNothing(value string) error {
+	if value == "" {
+		return nil
+	}
+	seconds, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || seconds <= 0 || value[0] == '0' {
+		return errors.New("A moment is whole seconds since 1970.")
+	}
+	return nil
+}
+
+// maxStoredAddressBytes is the longest address the panel stores, as notify's webhook rule allows.
+const maxStoredAddressBytes = 2048
+
+// visibleASCIIOrNothing is the rule of an address the panel stores after notify checked it:
+// empty, or at most maxStoredAddressBytes of visible ASCII.
+func visibleASCIIOrNothing(value string) error {
+	isVisible := func(character rune) bool { return character > ' ' && character < 0x7F }
+	if len(value) > maxStoredAddressBytes || strings.ContainsFunc(value, func(character rune) bool { return !isVisible(character) }) {
+		return errors.New("An address is visible ASCII of at most 2048 bytes.")
+	}
+	return nil
 }
 
 func oneOf(choices ...string) func(string) error {

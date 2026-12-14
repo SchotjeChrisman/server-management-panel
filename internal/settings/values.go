@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"maps"
 	"strconv"
+	"time"
 )
 
 // Values is every setting as it stood at one moment. It does not change after it was handed out.
@@ -45,6 +46,26 @@ func (values Values) Number(key Key) int {
 		panic(fmt.Sprintf("settings: %q is not a number setting", key))
 	}
 	return number
+}
+
+// MonitoringSince is when milestone 11's schema step ran; the zero time when it is not stored.
+func (values Values) MonitoringSince() time.Time {
+	return values.moment(MonitoringSince)
+}
+
+// SecurityUpdateSince is when the count at 00:10 first found security updates waiting; the zero
+// time while none wait.
+func (values Values) SecurityUpdateSince() time.Time {
+	return values.moment(SecurityUpdateSince)
+}
+
+// moment reads a moment the panel stores by itself; the zero time when it is empty.
+func (values Values) moment(key Key) time.Time {
+	seconds, err := strconv.ParseInt(values.text[key], 10, 64)
+	if err != nil {
+		return time.Time{}
+	}
+	return time.Unix(seconds, 0)
 }
 
 // Hostnames returns the names the panel answers under beside the loopback names: the hostname

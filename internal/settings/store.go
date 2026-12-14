@@ -8,7 +8,9 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strconv"
 	"sync"
+	"time"
 )
 
 // Schema is the table of this package, for the step that brings a database file up to date.
@@ -22,6 +24,10 @@ CREATE TABLE settings (
 // LogBackupsAtLeastOneStep is a statement of milestone 10's step: "Apache log backups to keep"
 // was 0 to 99 and is 1 to 99, since logrotate throws a log away when it rotates it with 0.
 const LogBackupsAtLeastOneStep = "UPDATE settings SET value = '1' WHERE key = 'apache_log_backups' AND value = '0'"
+
+// MonitoringSinceStep is a statement of milestone 11's step: it stores the moment the step ran as
+// MonitoringSince.
+const MonitoringSinceStep = "INSERT INTO settings (key, value) VALUES ('monitoring_since', CAST(unixepoch() AS TEXT)) ON CONFLICT DO NOTHING"
 
 // FieldError is a refusal the person at the form can do something about: Field is the setting
 // that is wrong and Message a sentence to show under it.
@@ -188,6 +194,30 @@ func (store *Store) SetSSHPasswordLogins(ctx context.Context, word string) error
 	store.lock.Lock()
 	defer store.lock.Unlock()
 	return store.write(ctx, map[Key]string{SSHPasswordLogins: word})
+}
+
+// SetHeartbeat stores the heartbeat's address, empty for no calls, and its seconds between two
+// calls. Package notify checks both before.
+func (store *Store) SetHeartbeat(ctx context.Context, address string, everySeconds int) error {
+	store.lock.Lock()
+	defer store.lock.Unlock()
+	return store.write(ctx, map[Key]string{HeartbeatAddress: address, HeartbeatEvery: strconv.Itoa(everySeconds)})
+}
+
+// NoteSecurityUpdates is told by the count at 00:10 whether security updates wait. The first
+// count that finds some stores its moment, later counts leave that moment as it is, and a count
+// that finds none empties it.
+func (store *Store) NoteSecurityUpdates(ctx context.Context, areWaiting bool, moment time.Time) error {
+	store.lock.Lock()
+	defer store.lock.Unlock()
+	stored := store.current.Text(SecurityUpdateSince)
+	switch {
+	case areWaiting && stored == "":
+		return store.write(ctx, map[Key]string{SecurityUpdateSince: strconv.FormatInt(moment.Unix(), 10)})
+	case !areWaiting && stored != "":
+		return store.write(ctx, map[Key]string{SecurityUpdateSince: ""})
+	}
+	return nil
 }
 
 // HostnameReached is told the name an admin has just signed in under. When that is the hostname,
