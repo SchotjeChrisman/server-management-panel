@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+
+	"serverpanel/internal/siterules"
 )
 
 // Key names one setting: in the database, in the form of its card and in a FieldError.
@@ -36,18 +38,28 @@ const (
 	PartitionCheckEvery      Key = "partition_check_every"
 )
 
+// The card "Defaults for new sites" of PHP versions: what the PHP settings of a new domain start
+// with, and what "Reset to server defaults" gives a domain again.
+const (
+	PHPMemoryLimit Key = "php_memory_limit"
+	PHPUploadLimit Key = "php_upload_limit"
+	PHPRunSeconds  Key = "php_run_seconds"
+	PHPOPcache     Key = "php_opcache"
+)
+
 // PreviousHostname is on no card: the panel keeps it by itself. It is the name the panel answered
 // on before the hostname was changed on the page, and it is empty once an admin has signed in
 // under the new name.
 const PreviousHostname Key = "previous_hostname"
 
-// Card is one of the two forms of Administrator settings. A save writes all fields of its card
-// or none.
+// Card is one form of settings: one of the two of Administrator settings, or the one of PHP
+// versions. A save writes all fields of its card or none.
 type Card string
 
 const (
 	CardAdministrator Card = "administrator"
 	CardServer        Card = "server"
+	CardPHP           Card = "php"
 )
 
 // What a tick is stored as.
@@ -94,6 +106,11 @@ var fields = []field{
 	{key: PartitionWarningPercent, card: CardServer, fallback: "90", check: numberFrom(1, 100)},
 	{key: PartitionCheckEvery, card: CardServer, fallback: EveryDay, check: oneOf(EveryHour, EveryDay, EveryWeek)},
 
+	{key: PHPMemoryLimit, card: CardPHP, fallback: "256M", check: readBy(siterules.ParseMemoryLimit)},
+	{key: PHPUploadLimit, card: CardPHP, fallback: "64M", check: readBy(siterules.ParseUploadLimit)},
+	{key: PHPRunSeconds, card: CardPHP, fallback: "60", check: readBy(siterules.ParseRunSeconds)},
+	{key: PHPOPcache, card: CardPHP, fallback: tickOn},
+
 	{key: PreviousHostname, fallback: "", check: hostnameOrNothing},
 }
 
@@ -130,6 +147,15 @@ func numberFrom(lowest, highest int) func(string) error {
 			return fmt.Errorf("Give a whole number from %d to %d.", lowest, highest)
 		}
 		return nil
+	}
+}
+
+// readBy is the rule of a setting that a domain's PHP settings have too: a default is taken
+// when the rule of the domain's own field reads it.
+func readBy(read func(typed string) (int, error)) func(string) error {
+	return func(value string) error {
+		_, err := read(value)
+		return err
 	}
 }
 

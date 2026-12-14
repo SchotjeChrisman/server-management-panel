@@ -1,6 +1,6 @@
-// Package settings holds what Administrator settings stores: each setting with its rule and its
-// value on a fresh install, the hostname rule, and the store that keeps them in the database and
-// in memory.
+// Package settings holds what Administrator settings and the defaults of PHP versions store: each
+// setting with its rule and its value on a fresh install, the hostname rule, and the store that
+// keeps them in the database and in memory.
 package settings
 
 import (

@@ -93,6 +93,9 @@ func TestRuleOfEachSetting(t *testing.T) {
 		{FailedSignInsBeforeBlock, []string{"3", "10", "100"}, append([]string{"0", "2", "101"}, notNumbers...)},
 		{PartitionWarningPercent, []string{"1", "90", "100"}, append([]string{"0", "101"}, notNumbers...)},
 		{PartitionCheckEvery, []string{"hour", "day", "week"}, []string{"", "Day", "month", "day "}},
+		{PHPMemoryLimit, []string{"16M", "256M", "1024M"}, append([]string{"15M", "1025M", "256", "256m", "256MB", "1G"}, notNumbers...)},
+		{PHPUploadLimit, []string{"1M", "64M", "1024M"}, append([]string{"0M", "1025M", "64", "64m"}, notNumbers...)},
+		{PHPRunSeconds, []string{"1", "60", "300"}, append([]string{"0", "301", "60s", "60 seconds"}, notNumbers...)},
 	}
 	covered := make(map[Key]bool)
 	for _, test := range tests {
@@ -134,6 +137,7 @@ func TestFreshInstall(t *testing.T) {
 		UpdatePanelAutomatically:     false,
 		LostPasswordRecovery:         true,
 		NeverBlockLoopback:           false,
+		PHPOPcache:                   true,
 	}
 	for key, want := range wantOn {
 		if values.IsOn(key) != want {
@@ -148,13 +152,17 @@ func TestFreshInstall(t *testing.T) {
 		ApacheLogBackups:          3,
 		FailedSignInsBeforeBlock:  10,
 		PartitionWarningPercent:   90,
+		PHPRunSeconds:             60,
 	}
 	for key, want := range wantNumber {
 		if values.Number(key) != want {
 			t.Errorf("%s = %d, want %d", key, values.Number(key), want)
 		}
 	}
-	wantText := map[Key]string{Hostname: "", NameServer1: "", NameServer2: "", PartitionCheckEvery: EveryDay, PreviousHostname: ""}
+	wantText := map[Key]string{
+		Hostname: "", NameServer1: "", NameServer2: "", PartitionCheckEvery: EveryDay, PreviousHostname: "",
+		PHPMemoryLimit: "256M", PHPUploadLimit: "64M",
+	}
 	for key, want := range wantText {
 		if values.Text(key) != want {
 			t.Errorf("%s = %q, want %q", key, values.Text(key), want)
@@ -257,6 +265,27 @@ func TestSaveOfOneCardLeavesTheOtherAlone(t *testing.T) {
 	}
 	if values.Number(BackupMaxDiskUsagePercent) != 10 {
 		t.Error("the first card was not saved")
+	}
+}
+
+// Rule: the defaults of PHP versions are four settings of a card of their own; a save of it
+// stores them, a switch that is not sent is off, and no other card changes.
+func TestSaveOfThePHPDefaults(t *testing.T) {
+	ctx := context.Background()
+	database := newTestDatabase(t)
+	store := openStore(t, database)
+
+	typed := map[Key]string{PHPMemoryLimit: "512M", PHPUploadLimit: "128M", PHPRunSeconds: "120", TimeoutSeconds: "1"}
+	if err := store.Save(ctx, CardPHP, typed); err != nil {
+		t.Fatal(err)
+	}
+	for name, values := range map[string]Values{"after the save": store.Current(), "after a restart": openStore(t, database).Current()} {
+		if values.Text(PHPMemoryLimit) != "512M" || values.Text(PHPUploadLimit) != "128M" || values.Number(PHPRunSeconds) != 120 || values.IsOn(PHPOPcache) {
+			t.Errorf("%s the defaults are %v, want 512M, 128M, 120 and OPcache off", name, values.text)
+		}
+		if values.Number(TimeoutSeconds) != 20 {
+			t.Errorf("%s: the card of the PHP defaults changed the timeout to %d", name, values.Number(TimeoutSeconds))
+		}
 	}
 }
 
