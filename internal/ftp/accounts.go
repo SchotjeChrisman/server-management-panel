@@ -84,6 +84,21 @@ func signInName(username, domain string, account row) string {
 	return filerules.FTPSignInName(account.local, domain)
 }
 
+// IsSignInName says whether a name is the sign-in name of an FTP account of a domain. The one
+// named after the user signs in with the username, which the accounts know.
+func (service *Service) IsSignInName(ctx context.Context, signInName string) (bool, error) {
+	position := strings.LastIndex(signInName, "@")
+	if position < 0 {
+		return false, nil
+	}
+	rows, err := service.rowsOf(ctx, signInName[position+1:])
+	if err != nil {
+		return false, err
+	}
+	_, isThere := findRow(rows, signInName[:position])
+	return isThere, nil
+}
+
 // rowNamed returns the row of one FTP account of a domain; one that is not there is refused.
 func (service *Service) rowNamed(ctx context.Context, domain, local string) (row, error) {
 	rows, err := service.rowsOf(ctx, domain)

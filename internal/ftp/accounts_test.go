@@ -321,3 +321,17 @@ func TestChangesBesideARunningJobAreBusy(t *testing.T) {
 	}
 	fixture.wantAsked()
 }
+
+// Rule: a name is an FTP account's when its domain has an FTP account of that local part; a
+// username alone is not, since the accounts answer for it.
+func TestIsSignInName(t *testing.T) {
+	t.Parallel()
+	fixture := newFixture(t)
+	fixture.addRow(aliceDomain, "up", "ftp")
+	for name, want := range map[string]bool{"up@" + aliceDomain: true, "down@" + aliceDomain: false, "up@" + alanDomain: false, "alice": false} {
+		got, err := fixture.service.IsSignInName(ctx, name)
+		if err != nil || got != want {
+			t.Errorf("%s is an FTP account: %v (%v), want %v", name, got, err, want)
+		}
+	}
+}
