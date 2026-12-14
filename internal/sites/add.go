@@ -32,7 +32,8 @@ func (service *Service) checkNew(ctx context.Context, owner accounts.Account, na
 }
 
 // Add gives an account one more domain and makes it a site: its folders, its PHP pool and its
-// web server configuration, loaded, and its zone on the name server. Its PHP settings start as a copy of the defaults of PHP
+// web server configuration, loaded, its zone on the name server, and its mail, where the
+// account's own mailbox takes mail for it. Its PHP settings start as a copy of the defaults of PHP
 // versions, without extra lines. The row is written first and marked not finished; the mark
 // goes when the last step is done. When a step fails or the watcher stops the job, the domain
 // stays not finished and can only be deleted; its site and pool are taken off the server again,
@@ -90,6 +91,7 @@ func (service *Service) AddWithNameServers(ctx context.Context, owner accounts.A
 	// The zone is loaded right after it is written, so that no zone file waits untested while
 	// the other steps run.
 	list := slices.Concat([]step{service.makeFolders(domain)}, zones.jobSteps(),
-		[]step{service.writePool(domain, nil), service.reloadPHP(), writeSite, service.reloadWebServer()})
+		[]step{service.writePool(domain, nil), service.reloadPHP(), writeSite, service.reloadWebServer()},
+		mailSteps(service.mail.DomainChanged(domain)))
 	return service.runOnNotFinished(ctx, watcher, domain, finish, list...)
 }

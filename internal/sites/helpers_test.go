@@ -49,6 +49,9 @@ const (
 	// The steps the stand-in FTP accounts give.
 	removeAllFTP   = "remove-all-ftp"
 	writeFTPServer = "ftp-server"
+	// The steps the stand-in mail gives.
+	writeMail  = "mail"
+	removeMail = "remove-mail"
 )
 
 // fakeRootService stands in for the root service: it writes down what it was asked and fails
@@ -374,6 +377,43 @@ func (ftp *fakeFTP) SuspensionTurned(ctx context.Context, domain Domain) ([]step
 	return []steps.Step{ftp.ask("Write the FTP server configuration", writeFTPServer, domain.Name, fmt.Sprintf("suspended=%t", domain.Suspended))}, nil
 }
 
+// fakeMail stands in for package mail: a domain a test gave mail has it written when the domain
+// is added, its suspended mark turns or a pointer comes or goes, and removed in its delete. The
+// write names the pointers as they stand when the step runs. Every step asks the stand-in root
+// service.
+type fakeMail struct {
+	rootService *fakeRootService
+	service     *Service
+	// hasMail holds the domains with mail; one that is not in it gets no steps.
+	hasMail map[string]bool
+}
+
+func (mail *fakeMail) DomainChanged(domain Domain) []steps.Step {
+	if !mail.hasMail[domain.Name] {
+		return nil
+	}
+	return []steps.Step{{Phrase: "Write mail of " + domain.Name, Run: func(ctx context.Context) ([]string, error) {
+		pointers, err := mail.service.Pointers(ctx, domain.Name)
+		if err != nil {
+			return nil, err
+		}
+		var names []string
+		for _, pointer := range pointers {
+			names = append(names, pointer.Name)
+		}
+		return mail.rootService.answer(writeMail, domain.Name, fmt.Sprintf("suspended=%t", domain.Suspended), "pointers="+strings.Join(names, "+"))
+	}}}
+}
+
+func (mail *fakeMail) DomainRemoving(domain Domain) []steps.Step {
+	if !mail.hasMail[domain.Name] {
+		return nil
+	}
+	return []steps.Step{{Phrase: "Remove mail of " + domain.Name, Run: func(ctx context.Context) ([]string, error) {
+		return mail.rootService.answer(removeMail, domain.Name, "of", domain.Username)
+	}}}
+}
+
 // fakeDNS stands in for DNS: it knows the addresses of some names, has none for every other,
 // and counts what it was asked. Its clock stands still until a test moves it.
 type fakeDNS struct {
@@ -434,6 +474,7 @@ type fixture struct {
 	rootService *fakeRootService
 	zones       *fakeZones
 	ftp         *fakeFTP
+	mail        *fakeMail
 	dns         *fakeDNS
 	service     *Service
 }
@@ -474,6 +515,8 @@ func newFixture(t *testing.T) *fixture {
 	fixture.service.UseZones(fixture.zones)
 	fixture.ftp = &fakeFTP{rootService: fixture.rootService, hasAnonymous: map[string]bool{}}
 	fixture.service.UseFTP(fixture.ftp)
+	fixture.mail = &fakeMail{rootService: fixture.rootService, service: fixture.service, hasMail: map[string]bool{}}
+	fixture.service.UseMail(fixture.mail)
 
 	unlimited := accounts.Limit{Unlimited: true}
 	fixture.addAccount("boss", accounts.RoleAdmin, "boss", accounts.UnlimitedLimits())

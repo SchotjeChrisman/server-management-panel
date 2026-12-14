@@ -72,6 +72,16 @@ func RunSteps(ctx context.Context, watcher steps.Watcher, subject string, list .
 	return run(ctx, watcher, subject, nil, jobSteps...)
 }
 
+// withRefusal returns steps of another package as steps of a job of this package, each of which
+// the page explains with refusalMeans when the root service refuses it.
+func withRefusal(list []steps.Step, refusalMeans string) []step {
+	jobSteps := make([]step, len(list))
+	for position, operation := range list {
+		jobSteps[position] = step{Step: operation, refusalMeans: refusalMeans}
+	}
+	return jobSteps
+}
+
 // runOnNotFinished runs the job of an add or a delete, on a domain that is marked not finished
 // until finish clears the mark or removes the row. When the job fails or is stopped, the domain
 // stays not finished, and such a domain is never served: its site and pool are taken off the

@@ -39,6 +39,11 @@ type ZoneChange struct {
 	// Notice is a sentence for the page about what the zone kept that the change did not ask
 	// for; empty when there is none.
 	Notice string
+	// After are the steps that come once the name server has loaded the zones, such as the mail
+	// that follows the MX records. When one of them fails the change stays, and the page says so
+	// with AfterFailed behind the reason. Only FollowZones runs them.
+	After       []ZoneStep
+	AfterFailed string
 }
 
 // ZoneStep is one operation of the root service for the zones.
@@ -56,8 +61,12 @@ func (service *Service) UseZones(zones Zones) {
 
 // jobSteps returns the steps of the change as steps of a job of this package.
 func (change ZoneChange) jobSteps() []step {
-	list := make([]step, len(change.Steps))
-	for position, zoneStep := range change.Steps {
+	return zoneJobSteps(change.Steps)
+}
+
+func zoneJobSteps(zoneSteps []ZoneStep) []step {
+	list := make([]step, len(zoneSteps))
+	for position, zoneStep := range zoneSteps {
 		list[position] = step{Step: zoneStep.Step, refusalMeans: zoneStep.RefusalMeans}
 	}
 	return list
@@ -112,16 +121,23 @@ func (service *Service) RunAlone(ctx context.Context, job func(ctx context.Conte
 
 // FollowZones has the name server follow a change of a domain's zone rows that is a job of its
 // own, such as a record added on a zone page: ctx is that of a job RunAlone runs, and the
-// watcher is told of the steps under the domain's name. When a step fails or is stopped, the
-// rows are put back, the zones sent again when they may hold the change, and the answer is a
-// *FailedError that says nothing was changed, as for a change of a site.
+// watcher is told of the steps under the domain's name. When a step fails or is stopped before
+// the name server has loaded the zones, the rows are put back, the zones sent again when they
+// may hold the change, and the answer is a *FailedError that says nothing was changed, as for a
+// change of a site. A step of After that fails leaves the change as it is.
 func FollowZones(ctx context.Context, watcher steps.Watcher, domain Domain, change ZoneChange) error {
 	var loaded loadedParts
-	err := run(ctx, watcher, domain.Name, nil, change.notingSteps(&loaded)...)
+	err := run(ctx, watcher, domain.Name, nil, append(change.notingSteps(&loaded), zoneJobSteps(change.After)...)...)
 	if err == nil {
 		return nil
 	}
 	var failed *FailedError
+	if loaded.nameServer {
+		if errors.As(err, &failed) {
+			failed.Reason += change.AfterFailed
+		}
+		return err
+	}
 	if errors.As(err, &failed) {
 		failed.Reason += nothingChanged
 	}

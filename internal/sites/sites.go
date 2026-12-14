@@ -24,6 +24,7 @@
 //	startup.go       bringing the web server in step when the panel starts
 //	zones.go         what the domains ask of their zones on the name server, which package dns keeps
 //	ftp.go           what the domains ask of the FTP accounts, which package ftp keeps
+//	mail.go          what the domains ask of the mail, which package mail keeps
 //
 // Add, Suspend, Delete and BringInStep take a steps.Watcher, which is told of every step and
 // can stop the job between two of them. The pages hand in the one of the Activity log, so this
@@ -192,6 +193,7 @@ type Service struct {
 	rootService RootService
 	zones       Zones
 	ftp         FTP
+	mail        Mail
 	names       *nameLookup
 
 	// running holds one token while a job runs: one job at a time for the whole server.

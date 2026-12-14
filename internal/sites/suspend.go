@@ -62,29 +62,36 @@ const nothingChanged = " Nothing was changed."
 
 // turnSuspension is the way every change of a finished domain goes: the row is written, the
 // site is written again and loaded, and when the server does not take it the row is undone.
-// Once the site is loaded the FTP server follows.
+// Once the site is loaded the change stays: the mail follows it in the same job, and the FTP
+// server then follows as a job of its own, also when the mail did not.
 func (service *Service) turnSuspension(ctx context.Context, domain Domain, watcher steps.Watcher) error {
 	wasSuspended := domain.Suspended
 	domain.Suspended = !wasSuspended
 	if err := service.setSuspended(ctx, domain.Name, domain.Suspended); err != nil {
 		return err
 	}
-	err := service.load(ctx, domain, watcher)
-	if err == nil {
-		return service.followOnFTP(ctx, domain, watcher)
-	}
+	isLoaded, err := service.load(ctx, domain, watcher)
 	var failed *FailedError
+	if isLoaded {
+		if errors.As(err, &failed) {
+			failed.Reason = mailDidNotFollow
+		}
+		return errors.Join(err, service.followOnFTP(ctx, domain, watcher))
+	}
 	if errors.As(err, &failed) {
 		failed.Reason += nothingChanged
 	}
 	return errors.Join(err, service.setSuspended(ctx, domain.Name, wasSuspended))
 }
 
-// load writes the site of a domain as it stands in domain and has the web server load it.
-func (service *Service) load(ctx context.Context, domain Domain, watcher steps.Watcher) error {
+// load writes the site of a domain as it stands in domain, has the web server load it and then
+// the mail follow it. isLoaded says whether the web server loaded it.
+func (service *Service) load(ctx context.Context, domain Domain, watcher steps.Watcher) (isLoaded bool, err error) {
 	writeSite, err := service.writeSite(ctx, domain)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return run(ctx, watcher, domain.Name, nil, writeSite, service.reloadWebServer())
+	reload := notingDone(service.reloadWebServer(), &isLoaded)
+	err = run(ctx, watcher, domain.Name, nil, slices.Concat([]step{writeSite, reload}, mailSteps(service.mail.DomainChanged(domain)))...)
+	return isLoaded, err
 }

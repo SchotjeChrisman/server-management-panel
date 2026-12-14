@@ -11,9 +11,10 @@ import (
 // service does not know this package: the program hands it these two methods.
 
 // RemoveSitesOf takes every domain of an account off the server before the account is deleted:
-// the web server configuration, the PHP pools, the root service's records and the logs go, both
-// services are reloaded, the zones leave the name server, and then the rows. The folders go
-// with the home folder, which the account's system user takes along.
+// the mail leaves the mail servers, the web server configuration, the PHP pools, the root
+// service's records and the logs go, both services are reloaded, the zones leave the name
+// server, and then the rows. The folders go with the home folder, which the account's system
+// user takes along.
 func (service *Service) RemoveSitesOf(ctx context.Context, username string) error {
 	ctx, end, err := service.begin(ctx)
 	if err != nil {
@@ -26,6 +27,9 @@ func (service *Service) RemoveSitesOf(ctx context.Context, username string) erro
 		return err
 	}
 	var list []step
+	for _, domain := range domains {
+		list = append(list, mailSteps(service.mail.DomainRemoving(domain))...)
+	}
 	for _, domain := range domains {
 		list = append(list, service.removeSite(domain))
 	}

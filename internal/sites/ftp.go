@@ -36,11 +36,7 @@ func (service *Service) UseFTP(ftp FTP) {
 
 // ftpSteps returns steps of the FTP accounts as steps of a job of this package.
 func ftpSteps(list []steps.Step) []step {
-	jobSteps := make([]step, len(list))
-	for position, operation := range list {
-		jobSteps[position] = step{Step: operation, refusalMeans: ftpRefused}
-	}
-	return jobSteps
+	return withRefusal(list, ftpRefused)
 }
 
 // followOnFTP has the FTP server follow a domain whose suspension the web server has loaded, as

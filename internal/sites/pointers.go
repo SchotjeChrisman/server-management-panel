@@ -40,7 +40,8 @@ func (service *Service) PointerCounts(ctx context.Context, username string) (map
 }
 
 // AddPointer gives a finished domain of an account a pointer, which gets a zone with the
-// domain's records, and has the site written again and loaded.
+// domain's records, and has the site written again and loaded, and then the domain's mail, which
+// the pointer shares.
 func (service *Service) AddPointer(ctx context.Context, owner accounts.Account, domain string, pointer Pointer, watcher steps.Watcher) error {
 	return service.changeSite(ctx, owner, domain, watcher, func(ctx context.Context, domain Domain) (siteChange, error) {
 		if err := service.checkNewPointer(ctx, domain, pointer.Name); err != nil {
@@ -51,9 +52,11 @@ func (service *Service) AddPointer(ctx context.Context, owner accounts.Account, 
 			return siteChange{}, err
 		}
 		return siteChange{
-			write: []statement{insertPointer(domain.Name, pointer)},
-			undo:  []statement{deletePointer(domain.Name, pointer.Name)},
-			zones: zones,
+			write:       []statement{insertPointer(domain.Name, pointer)},
+			undo:        []statement{deletePointer(domain.Name, pointer.Name)},
+			zones:       zones,
+			after:       mailSteps(service.mail.DomainChanged(domain)),
+			afterFailed: " The pointer is added all the same.",
 		}, nil
 	})
 }
@@ -93,7 +96,7 @@ func (service *Service) checkNewPointer(ctx context.Context, domain Domain, name
 }
 
 // DeletePointers handles "Delete selected" of Domain pointers: names are the ticked rows. Their
-// zones go with them.
+// zones go with them, and the domain's mail is written again without them.
 func (service *Service) DeletePointers(ctx context.Context, owner accounts.Account, domain string, names []string, watcher steps.Watcher) error {
 	return service.changeSite(ctx, owner, domain, watcher, func(ctx context.Context, domain Domain) (siteChange, error) {
 		change, _, err := removal(ctx, service.pointerRows(), domain.Name, names)
@@ -101,6 +104,8 @@ func (service *Service) DeletePointers(ctx context.Context, owner accounts.Accou
 			return siteChange{}, err
 		}
 		change.zones = service.zones.PointersRemoved(domain)
+		change.after = mailSteps(service.mail.DomainChanged(domain))
+		change.afterFailed = " The pointers are deleted all the same."
 		return change, nil
 	})
 }
