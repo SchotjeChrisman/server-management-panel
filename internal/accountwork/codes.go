@@ -5,6 +5,7 @@ import (
 	"errors"
 	"syscall"
 
+	"serverpanel/internal/backuprules"
 	"serverpanel/internal/rootapi"
 )
 
@@ -27,6 +28,9 @@ func codeOf(err error) string {
 	}
 	if isOutside(err) {
 		return rootapi.CodeOutside
+	}
+	if errors.Is(err, backuprules.ErrBelowFloor) {
+		return rootapi.CodeLowSpace
 	}
 	// The root service stopped the operation; what the copy answers then reaches nobody.
 	if errors.Is(err, context.Canceled) {

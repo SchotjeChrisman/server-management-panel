@@ -75,8 +75,8 @@ func checkRunsAs(ownUid int, taskUid uint32) error {
 	return nil
 }
 
-// do runs the task. The three conversations read and write lines as they go; every other task
-// answers with one line when it is done.
+// do runs the task. The conversations read and write lines as they go; every other task answers
+// with one line when it is done.
 func do(home *os.Root, task rootapi.HomeTask, lines *rootapi.Lines, input io.Reader) error {
 	switch task.Operation {
 	case rootapi.WriteFile:
@@ -97,6 +97,33 @@ func do(home *os.Root, task rootapi.HomeTask, lines *rootapi.Lines, input io.Rea
 			return errors.Join(err, refuse(lines, rootapi.CodeFailed))
 		}
 		return listFolder(untilInputCloses(input), home, fields, lines)
+	case rootapi.CreateBackup:
+		fields, err := fieldsOf[rootapi.CreateBackupFields](task)
+		if err != nil {
+			return errors.Join(err, refuse(lines, rootapi.CodeFailed))
+		}
+		return createBackup(input, home, fields, lines)
+	case rootapi.RestoreBackup:
+		work, err := fieldsOf[rootapi.RestoreWork](task)
+		if err != nil {
+			return errors.Join(err, refuse(lines, rootapi.CodeFailed))
+		}
+		return restoreBackup(input, home, work, lines)
+	case rootapi.ExportDatabase, rootapi.ImportDatabase:
+		fields, err := fieldsOf[rootapi.DatabaseJobFields](task)
+		if err != nil {
+			return errors.Join(err, refuse(lines, rootapi.CodeFailed))
+		}
+		if task.Operation == rootapi.ExportDatabase {
+			return exportDatabase(input, home, fields, lines)
+		}
+		return importDatabase(input, home, fields, lines)
+	case rootapi.ReadBackupManifest:
+		fields, err := fieldsOf[rootapi.BackupFileFields](task)
+		if err != nil {
+			return errors.Join(err, refuse(lines, rootapi.CodeFailed))
+		}
+		return readBackupManifest(home, fields, lines)
 	}
 	result, err := doOneLineTask(untilInputCloses(input), home, task)
 	if err != nil {
