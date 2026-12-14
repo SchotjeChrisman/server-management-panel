@@ -13,8 +13,8 @@ const (
 )
 
 // Statistics / logs as drawn on 082, with what the plan keeps of it: the links to the logs
-// without Webalizer, the rows Domains, Subdomains and Domain pointers and the five On or Off
-// rows, the account without its name servers, and the account's own e-mail address.
+// without Webalizer, the rows Domains, Subdomains, MySQL databases, Domain pointers and FTP
+// accounts and the five On or Off rows, the account without its name servers, and the account's own e-mail address.
 func TestStatisticsPage(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
@@ -53,6 +53,7 @@ func TestStatisticsPage(t *testing.T) {
 		`scope="col">Setting</th>`, `scope="col">alice.example.org</th>`, `scope="col">Whole account</th>`, `scope="col">Maximum usage</th>`,
 		cellOf("Setting", "Domains"), cellOf("alice.example.org", "-"), cellOf("Whole account", "2"), cellOf("Maximum usage", "3"),
 		cellOf("Setting", "Subdomains"), cellOf("alice.example.org", "2"), cellOf("Whole account", "3"), cellOf("Maximum usage", "10"),
+		cellOf("Setting", "MySQL databases"), cellOf("alice.example.org", "-"), cellOf("Whole account", "0"),
 		cellOf("Setting", "Domain pointers"), cellOf("alice.example.org", "0"), cellOf("Whole account", "1"), cellOf("Maximum usage", "Unlimited"),
 		cellOf("Setting", "FTP accounts"), cellOf("alice.example.org", "2"), cellOf("Whole account", "2"), cellOf("Maximum usage", "Unlimited"),
 		cellOf("Setting", "Shell access (SSH)"), cellOf("alice.example.org", "-"), cellOf("Whole account", off), cellOf("Maximum usage", "-"),
@@ -74,7 +75,7 @@ func TestStatisticsPage(t *testing.T) {
 	)
 	// What the plan leaves out until its milestone, and Webalizer for good.
 	wantNone(t, page, "Webalizer", "Disk space", "Bandwidth", "E-mail accounts", "E-mail forwarders", "Mailing lists", "Autoresponders",
-		"MySQL databases", "Over the bandwidth limit", "Where warnings about this account")
+		"Over the bandwidth limit", "Where warnings about this account")
 
 	// The columns of the other domain count that domain; the account's are the same.
 	wantInOrder(t, alice.get("/user/domains/shop.example.org/statistics").Body.String(),
@@ -136,9 +137,9 @@ func TestUserHomeLeadsToPagesThatExist(t *testing.T) {
 			wantStatus(t, visitor.get(link[1]), http.StatusOK)
 		}
 	}
-	follow(panel.visitorAs("alice"), 6)
+	follow(panel.visitorAs("alice"), 7)
 	withDomain := panel.aliceWithDomains("alice.example.org")
 	// The folder of the site is there once the domain is made.
 	panel.home.put("alice", "domains/alice.example.org/public_html")
-	follow(withDomain, 15)
+	follow(withDomain, 16)
 }

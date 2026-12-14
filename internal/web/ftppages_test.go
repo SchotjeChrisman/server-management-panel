@@ -111,7 +111,7 @@ func TestCreateFTPAccount(t *testing.T) {
 	}{
 		{ftpFields("web", "ftp"), "local", "This domain has an FTP account of that name already."},
 		{ftpFields(`<script>x</script>`, "ftp"), "local", "Give 1 to 32 lower-case letters, digits, . _ and -, beginning with a letter or digit."},
-		{with(ftpFields("up", "ftp"), "password", "short"), "password", "An FTP password has 12 to 128 characters."},
+		{with(ftpFields("up", "ftp"), "password", "short"), "password", "A password has 12 to 128 characters."},
 		{ftpFields("up", "main"), "access", "Choose Domain, FTP or User."},
 	} {
 		answer := alice.post(createFTPRoute, refused.fields)

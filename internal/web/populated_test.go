@@ -127,13 +127,15 @@ func (panel *testPanel) addPackage(owner accounts.Account, kind accounts.Package
 
 // stateTables are the tables that hold what the panel has stored about accounts and packages,
 // the comments on accounts and their appearance, the messages, tickets and welcome messages, and
-// the IP addresses, the domains and their FTP accounts and anonymous FTP.
+// the IP addresses, the domains and their FTP accounts and anonymous FTP, and the databases and
+// their users.
 var stateTables = []string{
 	"accounts", "packages", "account_comments", "preferences",
 	"messages", "message_entries", "message_copies", "ticket_options", "message_copy_addresses", "welcome_messages",
 	"activity", "activity_steps", "activity_output", "api_tokens", "notification_settings", "settings",
 	"ips", "account_ips", "domains", "subdomains", "pointers", "redirects", "mime_types", "handlers",
 	"protected_directories", "directory_users", "php_extra", "ftp_accounts", "anonymous_ftp",
+	"databases", "database_users",
 }
 
 // state is everything in stateTables as a text to compare. A request that "changes nothing"

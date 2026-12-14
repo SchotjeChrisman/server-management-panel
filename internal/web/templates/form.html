@@ -172,7 +172,8 @@
     </label>
   </div>
   <div class="pf-v6-c-form__group-control">
-    {{if .After}}<div class="panel-control-with-after">{{end}}
+    {{if or .After .Before}}<div class="panel-control-with-after">{{end}}
+    {{if .Before}}<span class="panel-before-control">{{.Before}}</span>{{end}}
     <span class="pf-v6-c-form-control{{if .Required}} pf-m-required{{end}}{{if .Error}} pf-m-error{{end}}{{if eq .Kind "textarea"}} pf-m-textarea pf-m-resize-vertical{{end}}{{if .Disabled}} pf-m-disabled{{end}}">
       {{if eq .Kind "select"}}
       <select id="field-{{.Name}}" name="{{.Name}}"{{template "field-attributes" .}}>
@@ -193,7 +194,8 @@
       </span>
       {{end}}
     </span>
-    {{if .After}}<span>{{.After}}</span></div>{{end}}
+    {{if .After}}<span>{{.After}}</span>{{end}}
+    {{if or .After .Before}}</div>{{end}}
     {{template "field-help" .}}
   </div>
 </div>

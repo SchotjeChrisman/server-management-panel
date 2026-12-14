@@ -185,6 +185,12 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /user/domains/{domain}/ftp/anonymous":        {what: "Save anonymous FTP settings", when: asNoted},
 	"POST /user/ftp/main":                              {what: "Modify an FTP account", when: asNoted},
 
+	"POST /user/databases/create":                           {what: "Create a database", when: asNoted},
+	"POST /user/databases/delete":                           {what: "Delete databases", when: asNoted},
+	"POST /user/databases/{database}/users/create":          {what: "Create a database user", when: asNoted},
+	"POST /user/databases/{database}/users/{user}/password": {what: "Change the password of a database user", when: asNoted},
+	"POST /user/databases/{database}/users/delete":          {what: "Delete database users", when: asNoted},
+
 	"POST /user/messages/create":         {what: "Create a ticket", when: fromActingSession},
 	"POST /user/messages/delete":         {what: "Delete messages", when: fromActingSession},
 	"POST /user/messages/copy-address":   {what: "Save the copy address", when: fromActingSession},

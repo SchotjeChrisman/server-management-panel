@@ -65,6 +65,9 @@ type Field struct {
 	// as its Label and the words behind it as its After.
 	Inputs []Field
 	After  string // inside a Sentence, and for a Text: the words behind the control
+	// Before is, for a Text, fixed text in front of the control in letters of one width, such as
+	// the prefix of a database name, which the box does not take; empty: none.
+	Before string
 
 	// Placeholder is what an empty Text box says it takes, such as "example.org"; empty: nothing.
 	Placeholder string
@@ -99,8 +102,8 @@ type Tick struct {
 // Status is the state of an account, of a switch, of a ticket or of an API token, the priority
 // of a ticket, how an entry of the Activity log ended or how far one of its steps is, who may
 // use an IP address, the kind of a domain pointer and where it leads, whose page a site shows
-// on an error, what a version of PHP is used for, or the access of an FTP account, drawn as a
-// coloured label.
+// on an error, what a version of PHP is used for, the access of an FTP account, or a database the
+// database server lacks, drawn as a coloured label.
 type Status string
 
 const (
@@ -138,6 +141,8 @@ const (
 	UserAccess   Status = "User"
 	DomainAccess Status = "Domain"
 	FTPAccess    Status = "FTP"
+	// Missing is a database the database server does not have.
+	Missing Status = "Missing"
 )
 
 // TickedField is the name under which a table's ticked rows are posted: one

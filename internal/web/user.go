@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"strconv"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/sites"
@@ -28,6 +29,8 @@ func (site *site) addUserRoutes(mux *http.ServeMux) {
 	site.addProtectedDirectoryRoutes(mux)
 	site.addFileRoutes(mux)
 	site.addFTPRoutes(mux)
+	site.addDatabaseRoutes(mux)
+	site.addDatabaseUserRoutes(mux)
 	site.addErrorPageRoutes(mux)
 	site.addPHPSettingsRoutes(mux)
 	site.addStatisticsRoutes(mux)
@@ -55,6 +58,7 @@ func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []
 	if domain != "" {
 		own = append(own, subdomainsPage.link(domain))
 	}
+	own = append(own, databasesPage)
 	if isZoneOpen {
 		own = append(own, dnsRecordsPage.link(domain))
 	}
@@ -113,6 +117,11 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 		fail(w, err)
 		return
 	}
+	databaseCount, err := site.databases.Count(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	description := signedInAs(actor)
 	if domain != "" {
 		description += " · the pages below work on the chosen domain"
@@ -131,12 +140,21 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 				figure("Bandwidth", megabytesText(limits.BandwidthMB)),
 				figure("E-mail accounts", limitText(limits.EmailAccounts)),
 				figure("FTP accounts", usedOfLimit(ftpCounts.Whole(), limits.FTPAccounts)),
-				figure("Databases", limitText(limits.MySQLDatabases)),
+				figure("Databases", countAgainstLimit(databaseCount, limits.MySQLDatabases)),
 				figure("Subdomains", usedOfLimit(total(subdomainCounts), limits.Subdomains)),
 				figure("Domains", usedOfLimit(len(own), limits.Domains)),
 			},
 		},
 	})
+}
+
+// countAgainstLimit is how much of a limit is used, "2 of 5", and the count alone where there is
+// no number to stay under, as the plan of milestone 6 has the figure of databases.
+func countAgainstLimit(used int, limit accounts.Limit) string {
+	if limit.Unlimited {
+		return strconv.Itoa(used)
+	}
+	return usedOfLimit(used, limit)
 }
 
 // domainChoice is the list beside the title of the home page that chooses the domain its

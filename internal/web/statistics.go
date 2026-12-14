@@ -78,6 +78,11 @@ func (site *site) showStatisticsWith(w http.ResponseWriter, r *http.Request, act
 		fail(w, err)
 		return
 	}
+	databaseCount, err := site.databases.Count(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	nameServers, err := site.dns.NameServersOf(r.Context(), domain.Name)
 	if err != nil {
 		fail(w, err)
@@ -90,6 +95,7 @@ func (site *site) showStatisticsWith(w http.ResponseWriter, r *http.Request, act
 		Rows: []Row{
 			countedRow("Domains", notCounted, len(own), limits.Domains),
 			countedRow("Subdomains", strconv.Itoa(subdomains[domain.Name]), total(subdomains), limits.Subdomains),
+			countedRow("MySQL databases", notCounted, databaseCount, limits.MySQLDatabases),
 			countedRow("Domain pointers", strconv.Itoa(pointers[domain.Name]), total(pointers), limits.DomainPointers),
 			countedRow("FTP accounts", strconv.Itoa(ftpCounts.OfDomain(domain.Name)), ftpCounts.Whole(), limits.FTPAccounts),
 			switchRow("Shell access (SSH)", limits.SSH),

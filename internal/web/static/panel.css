@@ -225,6 +225,13 @@
   max-width: 16.25rem;
 }
 
+/* A name that follows a fixed prefix, such as that of a database: both in letters of one width,
+   as drawn. */
+.panel-before-control,
+.panel-before-control + .pf-v6-c-form-control input {
+  font-family: var(--pf-t--global--font--family--mono);
+}
+
 .panel-rows-delete {
   align-items: center;
 }

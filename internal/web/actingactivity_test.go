@@ -35,7 +35,7 @@ func (step actingStep) request() *http.Request {
 
 func (step actingStep) path() string {
 	_, path, _ := strings.Cut(step.pattern, " ")
-	return strings.NewReplacer("{username}", step.in, "{name}", step.in, "{number}", step.in, "{domain}", step.in, "{code}", "404", "{local}", "web").Replace(path)
+	return strings.NewReplacer("{username}", step.in, "{name}", step.in, "{number}", step.in, "{domain}", step.in, "{code}", "404", "{local}", "web", "{database}", step.in, "{user}", "alice_report").Replace(path)
 }
 
 // Rule: every POST route done from an acting session leaves an Activity entry started by
@@ -114,6 +114,13 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/domains/{domain}/ftp/delete", in: "alice.example.org", fields: url.Values{"ticked": {"web"}}, what: "Delete FTP accounts of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/ftp/anonymous", in: "alice.example.org", fields: url.Values{"welcome": {""}}, what: "Save anonymous FTP settings of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/ftp/main", fields: url.Values{"password": {ftpPassword}}, what: "Modify FTP account alice", doneFor: "alice"},
+		{pattern: "POST /user/databases/create", fields: databaseFields("shop", "shop"), what: "Create database alice_shop", doneFor: "alice"},
+		{pattern: "POST /user/databases/{database}/users/create", in: "alice_shop", fields: databaseUserFields("report"), what: "Create database user alice_report", doneFor: "alice"},
+		{pattern: "POST /user/databases/{database}/users/{user}/password", in: "alice_shop", fields: url.Values{"password": {newDatabasePassword}}, what: "Change password of database user alice_report", doneFor: "alice"},
+		{pattern: "POST /user/databases/{database}/users/delete", in: "alice_shop", fields: url.Values{"ticked": {"alice_report"}}, what: "Delete database users of alice_shop", doneFor: "alice"},
+		// Delete asks for the word first, which changes nothing and is not written down.
+		{pattern: "POST /user/databases/delete", fields: url.Values{"ticked": {"alice_shop"}}},
+		{pattern: "POST /user/databases/delete", fields: confirmedDelete("alice_shop"), what: "Delete database alice_shop", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/statistics/email", in: "alice.example.org", fields: url.Values{"email": {"alice@example.net"}}, what: "Change the own e-mail address", doneFor: "alice"},
 		// The file manager's entries name no file: a file name is text someone typed.
 		{pattern: "POST /user/files/folder", fields: url.Values{"path": {"site"}, "name": {"new"}}, what: "Create a folder", doneFor: "alice"},

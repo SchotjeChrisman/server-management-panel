@@ -12,6 +12,7 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/databases"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
 	"serverpanel/internal/ftp"
@@ -43,6 +44,7 @@ type Parts struct {
 	DNS           *dns.Service
 	Files         *files.Manager
 	FTP           *ftp.Service
+	Databases     *databases.Service
 	// SiteLogs is where the web server writes the logs of the sites, which the pages read.
 	SiteLogs sitelogs.Folder
 	// PerlModules lists the Perl modules the server has.
@@ -74,6 +76,7 @@ type site struct {
 	dns             *dns.Service
 	files           *files.Manager
 	ftp             *ftp.Service
+	databases       *databases.Service
 	siteLogs        sitelogs.Folder
 	perlModules     *perlmodules.List
 	keepCertificate func(hostnames []string) error
@@ -90,7 +93,7 @@ func NewHandler(parts Parts) http.Handler {
 	site := &site{
 		accounts: parts.Accounts, sessions: parts.Sessions, firstRun: parts.FirstRun, settings: parts.Settings,
 		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity, tokens: parts.Tokens,
-		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
+		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, databases: parts.Databases, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
 		keepCertificate: parts.KeepCertificate, now: parts.Now, setupCodePath: parts.SetupCodePath,
 	}
 	mux := http.NewServeMux()

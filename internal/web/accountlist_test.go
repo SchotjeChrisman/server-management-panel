@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/rootapi"
 )
 
 // rowOf is how a list marks the row of this key, with its tick box.
@@ -240,6 +241,49 @@ func TestMixedSelectionChangesNothing(t *testing.T) {
 	}
 	if asked := panel.rootService.requests(); asked != "" {
 		t.Errorf("a refused request reached the root service: %s", asked)
+	}
+}
+
+// Rule 12 of milestone 6: a delete that would stop at the database server is refused before the
+// first step of any account it removes, a reseller's users included.
+func TestDeleteIsRefusedBeforeItsFirstStepWhileTheDatabaseServerCannotBeAsked(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	asAlice := panel.visitorAs("alice")
+	before := panel.state()
+	panel.rootService.failCheckDatabaseLeftovers = &rootapi.RefusedError{Reason: rootapi.CodeUnreachable}
+
+	answer := panel.visitorAs("boss").post("/admin/resellers/delete", confirmedDelete("hostco"))
+
+	wantStatus(t, answer, statusRefusedForm)
+	wantAll(t, answer.Body.String(), failureMessageMark, "alice cannot be deleted while the database server cannot be reached.")
+	if panel.state() != before {
+		t.Error("the refused delete changed what is stored")
+	}
+	if asked := panel.rootService.requests(); asked != "" {
+		t.Errorf("the refused delete reached the root service: %s", asked)
+	}
+	wantStatus(t, asAlice.get("/user"), http.StatusOK)
+}
+
+// Rule 12 of milestone 6: a delete that would stop at a database the panel did not make is
+// refused with the name of that database, before the first step.
+func TestDeleteIsRefusedBeforeItsFirstStepWhileTheDatabaseServerHoldsAHandMadeDatabase(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	before := panel.state()
+	panel.rootService.failCheckDatabaseLeftovers = &rootapi.RefusedError{Reason: rootapi.CodeNotPanelMade}
+	panel.rootService.leftoversOutput = []string{"the database alice_handmade was not made by the panel"}
+
+	answer := panel.visitorAs("boss").post("/admin/resellers/delete", confirmedDelete("hostco"))
+
+	wantStatus(t, answer, statusRefusedForm)
+	wantAll(t, answer.Body.String(), failureMessageMark, "alice cannot be deleted: the database alice_handmade was not made by the panel. The server&#39;s owner has to remove or rename it first.")
+	if panel.state() != before {
+		t.Error("the refused delete changed what is stored")
+	}
+	if asked := panel.rootService.requests(); asked != "" {
+		t.Errorf("the refused delete reached the root service: %s", asked)
 	}
 }
 

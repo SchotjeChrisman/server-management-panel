@@ -99,6 +99,12 @@ const (
 	noticeFTPAccountModified = "ftp-account-modified"
 	noticeFTPAccountsDeleted = "ftp-accounts-deleted"
 	noticeAnonymousFTPSaved  = "anonymous-ftp-saved"
+
+	noticeDatabaseCreated         = "database-created"
+	noticeDatabasesDeleted        = "databases-deleted"
+	noticeDatabaseUserCreated     = "database-user-created"
+	noticeDatabasePasswordChanged = "database-password-changed"
+	noticeDatabaseUsersDeleted    = "database-users-deleted"
 )
 
 var notices = map[string]Alert{
@@ -186,6 +192,12 @@ var notices = map[string]Alert{
 	noticeFTPAccountModified: {Kind: Success, Title: "FTP account modified", Text: "It signs in with the password typed."},
 	noticeFTPAccountsDeleted: {Kind: Success, Title: "FTP accounts deleted", Text: "Their folders stay unless they were empty."},
 	noticeAnonymousFTPSaved:  {Kind: Success, Title: "Anonymous FTP settings saved"},
+
+	noticeDatabaseCreated:         {Kind: Success, Title: "Database created", Text: "Its user has every right on it and signs in from this server."},
+	noticeDatabasesDeleted:        {Kind: Success, Title: "Databases deleted", Text: "The ticked databases are gone, with their users and everything stored in them."},
+	noticeDatabaseUserCreated:     {Kind: Success, Title: "Database user created", Text: "It has every right on this database and signs in from this server."},
+	noticeDatabasePasswordChanged: {Kind: Success, Title: "Password changed", Text: "Programs that were signed in with the old one were disconnected."},
+	noticeDatabaseUsersDeleted:    {Kind: Success, Title: "Database users deleted", Text: "Programs that signed in with them stop working."},
 }
 
 // sendOnWithNotice answers a POST that worked: the browser goes on to the page at path, which

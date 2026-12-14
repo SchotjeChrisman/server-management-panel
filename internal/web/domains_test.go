@@ -350,12 +350,12 @@ func TestDeleteAccountsAsksForTheWord(t *testing.T) {
 		word   string
 		button string
 	}{
-		{"/admin/resellers", []string{"hostco"}, "Delete reseller hostco?", "Deletes the reseller, its 1 user and all their sites. This cannot be undone.", "hostco", "Delete reseller"},
-		{"/admin/resellers", []string{"webhaus", "hostco"}, "Delete 2 resellers?", "Deletes the 2 resellers, their 2 users and all their sites. This cannot be undone.", "delete", "Delete resellers"},
-		{"/admin/users", []string{"alice"}, "Delete user alice?", "Deletes the user and all its sites. This cannot be undone.", "alice", "Delete user"},
-		{"/admin/users", []string{"alice", "bobby", "carol"}, "Delete 3 users?", "Deletes the 3 users and all their sites. This cannot be undone.", "delete", "Delete users"},
-		{"/admin/admins", []string{"second"}, "Delete admin second?", "Deletes the admin and all its sites. This cannot be undone.", "second", "Delete admin"},
-		{"/reseller/users", []string{"carol"}, "Delete user carol?", "Deletes the user and all its sites. This cannot be undone.", "carol", "Delete user"},
+		{"/admin/resellers", []string{"hostco"}, "Delete reseller hostco?", "Deletes the reseller, its 1 user and all their sites and databases. This cannot be undone.", "hostco", "Delete reseller"},
+		{"/admin/resellers", []string{"webhaus", "hostco"}, "Delete 2 resellers?", "Deletes the 2 resellers, their 2 users and all their sites and databases. This cannot be undone.", "delete", "Delete resellers"},
+		{"/admin/users", []string{"alice"}, "Delete user alice?", "Deletes the user and all its sites and databases. This cannot be undone.", "alice", "Delete user"},
+		{"/admin/users", []string{"alice", "bobby", "carol"}, "Delete 3 users?", "Deletes the 3 users and all their sites and databases. This cannot be undone.", "delete", "Delete users"},
+		{"/admin/admins", []string{"second"}, "Delete admin second?", "Deletes the admin and all its sites and databases. This cannot be undone.", "second", "Delete admin"},
+		{"/reseller/users", []string{"carol"}, "Delete user carol?", "Deletes the user and all its sites and databases. This cannot be undone.", "carol", "Delete user"},
 	}
 	for _, test := range tests {
 		question := boss.post(test.path+"/delete", ticked(test.ticked...))

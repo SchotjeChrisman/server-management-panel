@@ -22,6 +22,7 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/databases"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
 	"serverpanel/internal/ftp"
@@ -71,6 +72,28 @@ type fakeRootService struct {
 	// write_ftp_server does; nil: done.
 	failFTP       error
 	failFTPServer error
+	// failCreateDatabase is what create_database answers, failRemoveDatabase what
+	// remove_database does and failReadDatabases what read_databases does; nil: done.
+	failCreateDatabase error
+	failRemoveDatabase error
+	failReadDatabases  error
+	// failLockDatabaseUsers is what lock_database_users answers; nil: done.
+	failLockDatabaseUsers error
+	// failCreateDatabaseUser, failSetDatabasePassword and failRemoveDatabaseUsers are what
+	// create_database_user, set_database_password and remove_database_users answer; nil: done.
+	failCreateDatabaseUser  error
+	failSetDatabasePassword error
+	failRemoveDatabaseUsers error
+	// failCheckDatabaseLeftovers is what check_database_leftovers answers; nil: nothing is left.
+	// That operation changes nothing and is not written down, so the requests of a delete read
+	// as they did before it was asked.
+	failCheckDatabaseLeftovers error
+	// leftoversOutput is the output check_database_leftovers gives with its answer; its last
+	// line is the reason a refusal names.
+	leftoversOutput []string
+	// databaseSizes are what read_databases answers for the databases it is asked about, by
+	// name; one that is not in it MariaDB does not have.
+	databaseSizes map[string]rootapi.DatabaseSize
 	// pools are the PHP pools as they were last written, by domain: "256/64/60 opcache=true
 	// errors=false", and behind it " extra=name:value+name:value" for a pool with extra lines.
 	pools map[string]string
@@ -363,6 +386,56 @@ func (fake *fakeRootService) EndAccountProcesses(ctx context.Context, fields roo
 	return nil, nil
 }
 
+func (fake *fakeRootService) CreateDatabase(ctx context.Context, fields rootapi.DatabaseUserFields) ([]string, error) {
+	fake.noteDown("create database " + fields.Database + " with " + fields.User + " of " + fields.Username)
+	return nil, fake.failCreateDatabase
+}
+
+func (fake *fakeRootService) CreateDatabaseUser(ctx context.Context, fields rootapi.DatabaseUserFields) ([]string, error) {
+	fake.noteDown("create database user " + fields.User + " on " + fields.Database + " of " + fields.Username)
+	return nil, fake.failCreateDatabaseUser
+}
+
+func (fake *fakeRootService) SetDatabasePassword(ctx context.Context, fields rootapi.DatabasePasswordFields) ([]string, error) {
+	fake.noteDown("set the password of database user " + fields.User + " of " + fields.Username)
+	return nil, fake.failSetDatabasePassword
+}
+
+func (fake *fakeRootService) RemoveDatabaseUsers(ctx context.Context, fields rootapi.DatabaseUsersFields) ([]string, error) {
+	fake.noteDown("remove database users " + strings.Join(fields.Users, "+") + " of " + fields.Username)
+	return nil, fake.failRemoveDatabaseUsers
+}
+
+func (fake *fakeRootService) RemoveDatabase(ctx context.Context, fields rootapi.RemoveDatabaseFields) ([]string, error) {
+	fake.noteDown("remove database " + fields.Database + " with " + strings.Join(fields.Users, "+") + " of " + fields.Username)
+	return nil, fake.failRemoveDatabase
+}
+
+func (fake *fakeRootService) LockDatabaseUsers(ctx context.Context, fields rootapi.LockDatabaseUsersFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("lock database users of %s locked=%t", fields.Username, fields.Locked))
+	return nil, fake.failLockDatabaseUsers
+}
+
+func (fake *fakeRootService) CheckDatabaseLeftovers(ctx context.Context, fields rootapi.DatabaseLeftoversFields) ([]string, error) {
+	return fake.leftoversOutput, fake.failCheckDatabaseLeftovers
+}
+
+func (fake *fakeRootService) ReadDatabases(ctx context.Context, fields rootapi.DatabasesFields) (rootapi.DatabaseSizes, error) {
+	fake.noteDown("read databases " + strings.Join(fields.Databases, "+") + " of " + fields.Username)
+	if fake.failReadDatabases != nil {
+		return rootapi.DatabaseSizes{}, fake.failReadDatabases
+	}
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	answer := rootapi.DatabaseSizes{Version: "11.8.6"}
+	for _, name := range fields.Databases {
+		if size, isThere := fake.databaseSizes[name]; isThere {
+			answer.Databases = append(answer.Databases, size)
+		}
+	}
+	return answer, nil
+}
+
 // ftpRootService is the root service as the FTP accounts reach it: milestone 3's operations of
 // the stand-in, and the home folders for the welcome message.
 type ftpRootService struct {
@@ -465,7 +538,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rootService := &fakeRootService{}
+	rootService := &fakeRootService{databaseSizes: map[string]rootapi.DatabaseSize{}}
 	service := accounts.NewService(store, rootService, rootapi.ValidUsername, now)
 	tableStatements := []string{
 		accounts.Schema, signin.Schema, settings.Schema, messages.Schema, welcome.Schema,
@@ -474,7 +547,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -490,6 +563,8 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	home := &fakeHome{folders: map[string][]rootapi.Entry{}}
 	ftpAccounts := ftp.New(database, store, domains, addresses, settingsStore, ftpRootService{rootService, home})
 	domains.UseFTP(ftpAccounts)
+	databaseService := databases.New(database, store, domains, rootService, now)
+	service.CallToCheckDelete(databaseService.CheckRemovable)
 	service.CallBeforeDelete(func(ctx context.Context, username string) error {
 		if err := ftpAccounts.RemoveAllOf(ctx, username); err != nil {
 			return err
@@ -497,10 +572,13 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		if err := domains.RemoveSitesOf(ctx, username); err != nil {
 			return err
 		}
-		return addresses.Release(ctx, username)
+		if err := addresses.Release(ctx, username); err != nil {
+			return err
+		}
+		return databaseService.RemoveAllOf(ctx, username)
 	})
 	service.CallAfterChange(func(ctx context.Context, username string) error {
-		return errors.Join(domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username))
+		return errors.Join(domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username), databaseService.FollowAccount(ctx, username))
 	})
 	if hostname != "" {
 		if err := settingsStore.SetHostname(ctx, hostname); err != nil {
@@ -537,6 +615,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		DNS:             zones,
 		Files:           files.New(home),
 		FTP:             ftpAccounts,
+		Databases:       databaseService,
 		SiteLogs:        siteLogs,
 		PerlModules:     perlmodules.New([]string{perlFolder}, now),
 		API:             api.NewHandler(service, tokens, sessions, activityLog, now),

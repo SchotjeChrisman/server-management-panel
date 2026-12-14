@@ -232,7 +232,7 @@ func (pages accountPages) deleteQuestion(ticked []string, goes []accounts.Accoun
 		what += ", " + whose + " " + counted(usersBelow, "user")
 		whose = "their"
 	}
-	question.Text = "Deletes " + what + " and all " + whose + " sites. This cannot be undone."
+	question.Text = "Deletes " + what + " and all " + whose + " sites and databases. This cannot be undone."
 	return question
 }
 

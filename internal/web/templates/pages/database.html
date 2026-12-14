@@ -1,0 +1,28 @@
+{{/* The page of one database: its card, then its users with the button that creates one and
+     the one that opens the question before the ticked ones are deleted. Takes a Page whose
+     Content is a DatabasePage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" .Title}}
+    {{template "description-list" .Content.Details}}
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <h2 class="pf-v6-c-title pf-m-xl">{{.Content.Users.Label}}</h2>
+      <div class="pf-v6-l-level pf-m-gutter">
+        <a class="pf-v6-c-button pf-m-primary" href="{{.Content.CreateUserPath}}">
+          <span class="pf-v6-c-button__text">Create new database user</span>
+        </a>
+        <button class="pf-v6-c-button pf-m-secondary" type="button" command="show-modal" commandfor="{{.Content.Confirm.ID}}">
+          <span class="pf-v6-c-button__text">{{.Content.Confirm.Confirm}}</span>
+        </button>
+      </div>
+    </div>
+    {{template "table" .Content.Users}}
+    {{template "confirm-dialog" .Content.Confirm}}
+  </div>
+</div>
+{{end}}
