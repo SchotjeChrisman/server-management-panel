@@ -1,0 +1,50 @@
+{{/* The two-step page. Takes a Page whose Content is a TwoStepPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{with .Content}}
+{{if .RecoveryCodes}}
+{{template "card-start" "Recovery codes"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <p class="pf-v6-c-content--p">Each of these codes signs you in once when you do not have your authenticator app. They are shown only now, so keep them somewhere safe.</p>
+  <ul class="pf-v6-c-list pf-m-plain panel-codes" role="list">
+    {{range .RecoveryCodes}}<li><code>{{.}}</code></li>{{end}}
+  </ul>
+  <div>
+    <a class="pf-v6-c-button pf-m-primary" href="{{.DonePath}}">
+      <span class="pf-v6-c-button__text">Done</span>
+    </a>
+  </div>
+</div>
+{{template "card-end"}}
+{{else if .IsOn}}
+{{template "card-start" "Two-step sign-in is on"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <p class="pf-v6-c-content--p">Signing in asks for a code of your authenticator app after the password. New recovery codes replace the ones you have.</p>
+  {{template "form" .Form}}
+</div>
+{{template "card-end"}}
+{{else if .Key}}
+{{template "card-start" "Set up your authenticator app"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <p class="pf-v6-c-content--p">Open this link on the device that has your authenticator app, or type the key into the app as a time-based key.</p>
+  <p class="pf-v6-c-content--p"><a href="{{.Link}}">Open in your authenticator app</a></p>
+  <p class="pf-v6-c-content--p">Key: <code class="panel-key">{{.Key}}</code></p>
+  <p class="pf-v6-c-content--p">Two-step sign-in is turned on once you give your current password and a code of this key.</p>
+  {{template "form" .Form}}
+</div>
+{{template "card-end"}}
+{{else}}
+{{template "card-start" "Two-step sign-in is off"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{if .Form.Error}}{{template "alert" .Form.ErrorAlert}}{{end}}
+  <p class="pf-v6-c-content--p">With two-step sign-in, signing in asks for a code of an authenticator app on your phone after the password.</p>
+  <form method="post" action="{{.StartPath}}">
+    <button class="pf-v6-c-button pf-m-primary" type="submit">
+      <span class="pf-v6-c-button__text">Set up</span>
+    </button>
+  </form>
+</div>
+{{template "card-end"}}
+{{end}}
+{{end}}
+{{end}}

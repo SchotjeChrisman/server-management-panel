@@ -3,55 +3,100 @@ package signin
 import (
 	"context"
 	"errors"
-	"net/netip"
+	"time"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/passwords"
 )
 
-var (
-	// ErrWrongNameOrPassword is the one answer to every sign-in that is refused for the account's sake:
-	// no such name, a wrong password, kept out or not finished. It does not say which.
-	ErrWrongNameOrPassword = errors.New("wrong username or password")
+// ErrWrongNameOrPassword is the one answer to every sign-in that is refused for the account's sake:
+// no such name, a wrong password, kept out or not finished. It does not say which.
+var ErrWrongNameOrPassword = errors.New("wrong username or password")
 
-	// ErrBlocked means the address had too many failed sign-ins and is refused for now.
-	ErrBlocked = errors.New("too many failed sign-ins from this address")
-)
+// Browser is what a request tells about where it comes from.
+type Browser struct {
+	// RemoteAddr is http.Request.RemoteAddr as it is: the address the connection comes from,
+	// with its port. Forwarding headers are not looked at.
+	RemoteAddr string
+	// UserAgent is the User-Agent header. Only the device label picked from it is kept.
+	UserAgent string
+	// DeviceToken is the value of the device cookie, empty when the browser sent none.
+	DeviceToken string
+}
 
-// SignIn handles the sign-in form. remoteAddr is http.Request.RemoteAddr as it is: the address the
-// connection comes from, with its port. It returns the token to put in the session cookie, or
-// ErrWrongNameOrPassword or ErrBlocked.
-func (sessions *Sessions) SignIn(ctx context.Context, username, password, remoteAddr string) (token string, err error) {
+// SignedIn is a session that has just begun, with what the browser is to be handed.
+type SignedIn struct {
+	Account accounts.Account
+	// SessionToken goes into the session cookie.
+	SessionToken string
+	// IsKept says the person asked to stay signed in on this device: the cookie gets an end date.
+	IsKept bool
+	// NewDeviceToken goes into the device cookie of a browser that had none. It is empty when
+	// the browser keeps the one it sent.
+	NewDeviceToken string
+	// IsFromNewDevice says that no sign-in to this account came from this browser before.
+	IsFromNewDevice bool
+}
+
+// choices is what the person ticked on the way in.
+type choices struct {
+	keepSignedIn bool
+	trustDevice  bool
+}
+
+// SignIn handles the sign-in form. A right password begins a session, or, for an account with
+// two-step sign-in on a browser it does not trust, a pending sign-in: then pendingToken is set,
+// for the cookie the second step is found by, and signedIn is empty.
+// It answers ErrWrongNameOrPassword or ErrBlocked.
+func (sessions *Sessions) SignIn(ctx context.Context, username, password string, keepSignedIn bool, browser Browser) (signedIn SignedIn, pendingToken string, err error) {
 	sessions.signInLock.Lock()
 	defer sessions.signInLock.Unlock()
 
-	address := addressWithoutPort(remoteAddr)
 	now := sessions.now()
-	if sessions.failed.isBlocked(address, now) {
-		return "", ErrBlocked
+	if sessions.failedByAddress.isBlocked(addressWithoutPort(browser.RemoteAddr), now) {
+		return SignedIn{}, "", ErrBlocked
 	}
-	mayEnter, err := sessions.mayEnter(ctx, username, password)
+	account, mayEnter, err := sessions.mayEnter(ctx, username, password)
 	if err != nil {
-		return "", err
+		return SignedIn{}, "", err
 	}
 	if !mayEnter {
-		sessions.failed.add(address, now)
-		return "", ErrWrongNameOrPassword
+		sessions.countAgainstAddress(browser.RemoteAddr, now)
+		return SignedIn{}, "", ErrWrongNameOrPassword
 	}
-	return sessions.begin(ctx, username, now)
+	needsSecondStep, err := sessions.needsSecondStep(ctx, account, browser, now)
+	if err != nil {
+		return SignedIn{}, "", err
+	}
+	if needsSecondStep {
+		pendingToken, err = sessions.beginPending(ctx, username, keepSignedIn, now)
+		return SignedIn{}, pendingToken, err
+	}
+	signedIn, err = sessions.enter(ctx, account, choices{keepSignedIn: keepSignedIn}, browser, now)
+	return signedIn, "", err
 }
 
 // mayEnter says whether this is the right password of an account that can sign in.
-func (sessions *Sessions) mayEnter(ctx context.Context, username, password string) (bool, error) {
+func (sessions *Sessions) mayEnter(ctx context.Context, username, password string) (accounts.Account, bool, error) {
 	account, found, err := sessions.accounts.Account(ctx, username)
 	if err != nil {
-		return false, err
+		return accounts.Account{}, false, err
 	}
 	if !found {
 		passwords.SpendVerifyTime(password)
-		return false, nil
+		return accounts.Account{}, false, nil
 	}
-	if !passwords.Verify(account.PasswordHash, password) || account.NotFinished {
+	if !passwords.Verify(account.PasswordHash, password) {
+		return accounts.Account{}, false, nil
+	}
+	canSignIn, err := sessions.canSignIn(ctx, account)
+	return account, canSignIn, err
+}
+
+// canSignIn says whether an account could sign in with the right password: it is finished and
+// not kept out.
+func (sessions *Sessions) canSignIn(ctx context.Context, account accounts.Account) (bool, error) {
+	if account.NotFinished {
 		return false, nil
 	}
 	creator, err := sessions.accounts.Creator(ctx, account)
@@ -61,12 +106,33 @@ func (sessions *Sessions) mayEnter(ctx context.Context, username, password strin
 	return !accounts.KeptOut(account, creator), nil
 }
 
-// addressWithoutPort makes every connection of one address count as that address.
-// What is not an address with a port is taken as it is.
-func addressWithoutPort(remoteAddr string) string {
-	parsed, err := netip.ParseAddrPort(remoteAddr)
-	if err != nil {
-		return remoteAddr
+// needsSecondStep says whether the right password is not enough: the account has two-step
+// sign-in on and the browser is not one it trusts.
+func (sessions *Sessions) needsSecondStep(ctx context.Context, account accounts.Account, browser Browser, now time.Time) (bool, error) {
+	state, err := sessions.TwoStep(ctx, account.Username)
+	if err != nil || !state.IsOn {
+		return false, err
 	}
-	return parsed.Addr().String()
+	isTrusted, err := sessions.isTrusted(ctx, account, browser.DeviceToken, now)
+	return !isTrusted, err
+}
+
+// enter begins the account's own session, once everything it had to show was right, and writes
+// down the browser it came from.
+func (sessions *Sessions) enter(ctx context.Context, account accounts.Account, chosen choices, browser Browser, now time.Time) (SignedIn, error) {
+	device, err := sessions.noteDevice(ctx, account.Username, browser.DeviceToken, chosen.trustDevice, now)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	token, err := sessions.begin(ctx, newSession{username: account.Username, isKept: chosen.keepSignedIn, browser: browser}, now)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	return SignedIn{
+		Account:         account,
+		SessionToken:    token,
+		IsKept:          chosen.keepSignedIn,
+		NewDeviceToken:  device.newToken,
+		IsFromNewDevice: device.isNew,
+	}, nil
 }

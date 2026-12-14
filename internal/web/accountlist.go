@@ -2,19 +2,30 @@ package web
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"serverpanel/internal/accounts"
 )
 
 // The columns a list of accounts can have between the name and the status.
-const (
-	columnEmail   = "E-mail"
-	columnPackage = "Package"
-	// columnCreator names the account that created a user. That is a reseller, or an admin
+var (
+	emailColumn = listColumn[accounts.Account]{
+		Key: "email", Title: "E-mail",
+		Cell: func(account accounts.Account) Cell { return Cell{Text: account.Email} },
+	}
+	packageColumn = listColumn[accounts.Account]{
+		Key: "package", Title: "Package",
+		Cell: func(account accounts.Account) Cell { return Cell{Text: packageText(account)} },
+	}
+	// creatorColumn names the account that created a user. That is a reseller, or an admin
 	// working at Reseller level.
-	columnCreator = "Reseller"
+	creatorColumn = listColumn[accounts.Account]{
+		Key: "creator", Title: "Reseller",
+		Cell: func(account accounts.Account) Cell { return Cell{Text: account.Creator} },
+	}
 )
 
 const columnStatus = "Status"
@@ -31,49 +42,49 @@ func (pages accountPages) showListWith(w http.ResponseWriter, r *http.Request, a
 		fail(w, err)
 		return
 	}
-	table := Table{
-		Label:   pages.list.Name,
-		Columns: pages.columnTitles(),
-		Rows:    pages.rows(listed, ticked),
+	list := pages.listView()
+	shown := list.show(list.query(r), listed)
+	var rows []Row
+	for _, account := range shown.Items {
+		rows = append(rows, Row{
+			Key:    account.Username,
+			Ticked: slices.Contains(ticked, account.Username),
+			Cells:  list.cells(account),
+			Menu:   pages.rowMenu(r, actor, account),
+		})
 	}
+	table := Table{Label: pages.list.Name, Columns: shown.Columns, Rows: rows}
+	toolbar := Toolbar{Search: shown.Search, Buttons: pages.listButtons(), Links: pages.listLinks, Paging: shown.Paging}
 	question := ConfirmDialog{
 		Title:   "Delete the ticked accounts?",
 		Text:    "Deletes each ticked account with its system user and home folder. Deleting a reseller deletes its users too. This cannot be undone.",
 		Confirm: "Delete",
 		PostsTo: pages.deletePath(),
 	}
-	list := newTickedList(table, pages.listButtons(), question)
-	list.Toolbar.Links = pages.listLinks
-	showInFrame(w, status, actor, pages.level, "ticked-list", Page{
+	showInFrame(w, r, status, actor, pages.level, "ticked-list", Page{
 		Title:       pages.list.Name,
 		Description: pages.listDescription,
 		Breadcrumb:  []Link{pages.home()},
 		Message:     message,
-		Content:     list,
+		Content:     newTickedList(table, toolbar, question),
 	})
 }
 
-func (pages accountPages) columnTitles() []string {
-	titles := []string{pages.noun}
-	titles = append(titles, pages.columns...)
-	return append(titles, columnStatus)
-}
-
-func (pages accountPages) rows(listed []accounts.Account, ticked []string) []Row {
-	var rows []Row
-	for _, account := range listed {
-		cells := []Cell{pages.nameCell(account)}
-		for _, column := range pages.columns {
-			cells = append(cells, Cell{Text: columnText(column, account)})
-		}
-		cells = append(cells, Cell{Status: statusOf(account)})
-		rows = append(rows, Row{
-			Key:    account.Username,
-			Ticked: slices.Contains(ticked, account.Username),
-			Cells:  cells,
-		})
+// listView describes the list to the list view: the name, the columns of these pages and the
+// status. The search looks at the name.
+func (pages accountPages) listView() list[accounts.Account] {
+	columns := []listColumn[accounts.Account]{{Key: "username", Title: pages.noun, Cell: pages.nameCell}}
+	columns = append(columns, pages.columns...)
+	columns = append(columns, listColumn[accounts.Account]{
+		Key: "status", Title: columnStatus,
+		Cell: func(account accounts.Account) Cell { return Cell{Status: statusOf(account)} },
+	})
+	return list[accounts.Account]{
+		Path:        pages.list.Path,
+		SearchLabel: pages.searchLabel,
+		SearchIn:    func(account accounts.Account) string { return account.Username },
+		Columns:     columns,
 	}
-	return rows
 }
 
 // nameCell is the first cell of a row: the username, as a link where accounts have a page.
@@ -84,46 +95,106 @@ func (pages accountPages) nameCell(account accounts.Account) Cell {
 	return Cell{Text: account.Username, Path: pages.accountPath(account.Username)}
 }
 
-func columnText(column string, account accounts.Account) string {
-	switch column {
-	case columnEmail:
-		return account.Email
-	case columnPackage:
-		return packageText(account)
-	}
-	return account.Creator
-}
-
 // listButtons are the buttons above the list, before the Delete button.
 func (pages accountPages) listButtons() []ToolbarButton {
 	var buttons []ToolbarButton
 	if pages.createIsUnderList {
 		buttons = append(buttons, ToolbarButton{Label: pages.create.Name, Path: pages.create.Path})
 	}
-	return append(buttons, ToolbarButton{Label: "Suspend / unsuspend", PostsTo: pages.suspendPath()})
+	return append(buttons,
+		ToolbarButton{Label: sendMessageTitle, PostsTo: pages.messagePath()},
+		ToolbarButton{Label: "Suspend / unsuspend", PostsTo: pages.suspendPath()},
+	)
+}
+
+// rowMenu is what the three dots of a row open: what the list's buttons and the account's page
+// do, for that one account. An entry is there only when these pages have it and the actor may
+// use it on this account.
+func (pages accountPages) rowMenu(r *http.Request, actor, account accounts.Account) RowMenu {
+	may := func(action accounts.Action) bool {
+		return accounts.May(actor, pages.level, action, account)
+	}
+	var items []MenuItem
+	if pages.hasAccountPages && may(accounts.ActionModify) {
+		items = append(items, MenuItem{Label: "Modify", Path: pages.modifyPath(account.Username)})
+	}
+	if pages.maySignInAs(r, actor, account) {
+		items = append(items, MenuItem{Label: "Sign in as this " + strings.ToLower(pages.noun), PostsTo: pages.signInAsPath(account.Username)})
+	}
+	if may(accounts.ActionSuspend) {
+		items = append(items, MenuItem{Label: suspendLabel(account), PostsTo: pages.suspendPath(), Field: TickedField, Value: account.Username})
+	}
+	if may(accounts.ActionSendMessage) && !account.NotFinished {
+		items = append(items, MenuItem{Label: sendMessageTitle, PostsTo: pages.messagePath(), Field: TickedField, Value: account.Username})
+	}
+	if may(accounts.ActionDelete) {
+		items = append(items, MenuItem{Label: "Delete", Opens: confirmDelete, Value: account.Username})
+	}
+	return RowMenu{ID: "row-menu-" + account.Username, Label: "Actions for " + account.Username, Items: items}
+}
+
+// suspendLabel names what the list's suspend route does to this account: it turns the mark around.
+func suspendLabel(account accounts.Account) string {
+	if account.Suspended {
+		return "Unsuspend"
+	}
+	return "Suspend"
 }
 
 func (pages accountPages) suspend(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	pages.changeTicked(w, r, actor, pages.site.accounts.Suspend)
+	pages.changeTicked(w, r, actor, pages.site.accounts.Suspend, suspendLabel, noticeAccountsSuspended)
 }
 
 func (pages accountPages) delete(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	pages.changeTicked(w, r, actor, pages.site.accounts.Delete)
+	deleteLabel := func(accounts.Account) string { return "Delete" }
+	pages.changeTicked(w, r, actor, pages.site.accounts.Delete, deleteLabel, noticeAccountsDeleted)
 }
 
 // tickedChange is Suspend or Delete of the account service.
 type tickedChange func(ctx context.Context, actor accounts.Account, level accounts.Level, usernames []string) error
 
 // changeTicked hands the ticked rows to the account service, which decides whether the actor
-// may do this to every one of them, and then shows the list again.
-func (pages accountPages) changeTicked(w http.ResponseWriter, r *http.Request, actor accounts.Account, change tickedChange) {
+// may do this to every one of them, and then shows the list again with the notice that says
+// what was done. label names the change for one account as it was before, for the Activity
+// log, which gets one entry for each account.
+func (pages accountPages) changeTicked(w http.ResponseWriter, r *http.Request, actor accounts.Account, change tickedChange, label func(accounts.Account) string, notice string) {
 	ticked := r.PostForm[TickedField]
-	err := change(r.Context(), actor, pages.level, ticked)
+	before, err := pages.tickedAccounts(r, actor, ticked)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	err = change(r.Context(), actor, pages.level, ticked)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			pages.showListWith(w, r, actor, statusRefusedForm, ticked, refusalMessage(fieldError))
 		}
 		return
 	}
-	http.Redirect(w, r, pages.list.Path, http.StatusSeeOther)
+	if len(ticked) == 0 {
+		// Nothing was ticked, so nothing happened that a notice could tell of.
+		http.Redirect(w, r, pages.list.Path, http.StatusSeeOther)
+		return
+	}
+	for _, account := range before {
+		noteActivity(r, label(account)+" "+string(account.Role)+" "+account.Username, account.Username)
+	}
+	sendOnWithNotice(w, r, pages.list.Path, notice)
+}
+
+// tickedAccounts returns the ticked accounts as they stand before they are changed, each once.
+// A name the actor does not see is left out: the account service refuses the whole request for it.
+func (pages accountPages) tickedAccounts(r *http.Request, actor accounts.Account, ticked []string) ([]accounts.Account, error) {
+	var found []accounts.Account
+	for _, username := range slices.Compact(slices.Sorted(slices.Values(ticked))) {
+		account, err := pages.site.accounts.Account(r.Context(), actor, pages.level, username)
+		if errors.Is(err, accounts.ErrNotAllowed) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		found = append(found, account)
+	}
+	return found, nil
 }

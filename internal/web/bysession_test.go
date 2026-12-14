@@ -15,6 +15,8 @@ var (
 	everyoneAtReseller = []string{"boss", "second", "hostco", "webhaus"}
 	onlyHostco         = []string{"hostco"}
 	onlyWebhaus        = []string{"webhaus"}
+	bothResellers      = []string{"hostco", "webhaus"}
+	onlyAlice          = []string{"alice"}
 	nobody             []string
 )
 
@@ -23,7 +25,8 @@ const (
 	statusOfMissingPage = http.StatusNotFound
 )
 
-// Every page of Admin level and Reseller level, asked for by every kind of session.
+// Every page of Admin level and Reseller level and the Message system of User level, asked for
+// by every kind of session.
 func TestFeaturePagesBySession(t *testing.T) {
 	t.Parallel()
 	pages := []struct {
@@ -39,6 +42,11 @@ func TestFeaturePagesBySession(t *testing.T) {
 		{"/admin/resellers/hostco/modify", bothAdmins},
 		{"/admin/reseller-packages", bothAdmins},
 		{"/admin/reseller-packages/add", bothAdmins},
+		// A package is edited by its owner alone, and not even by another admin.
+		{"/admin/reseller-packages/edit/" + resellerPackage, []string{"boss"}},
+		{"/admin/reseller-packages/edit/" + secondsPackage, []string{"second"}},
+		{"/admin/reseller-packages/edit/" + bossUserPackage, nobody},
+		{"/admin/reseller-packages/edit/nosuch", nobody},
 		{"/admin/users", bothAdmins},
 		{"/admin/passwords", bothAdmins},
 		// Under /admin/resellers there is a page for resellers only.
@@ -55,6 +63,11 @@ func TestFeaturePagesBySession(t *testing.T) {
 		{"/reseller/users/create", everyoneAtReseller},
 		{"/reseller/user-packages", everyoneAtReseller},
 		{"/reseller/user-packages/add", everyoneAtReseller},
+		{"/reseller/user-packages/edit/" + userPackage, onlyHostco},
+		{"/reseller/user-packages/edit/" + webhausPackage, onlyWebhaus},
+		{"/reseller/user-packages/edit/" + bossUserPackage, []string{"boss"}},
+		{"/reseller/user-packages/edit/" + resellerPackage, nobody},
+		{"/reseller/user-packages/edit/nosuch", nobody},
 		{"/reseller/passwords", everyoneAtReseller},
 		// A user's pages are for the account that created it, and not even for an admin.
 		{"/reseller/users/alice", onlyHostco},
@@ -66,6 +79,35 @@ func TestFeaturePagesBySession(t *testing.T) {
 		{"/reseller/users/boss/modify", nobody},
 		{"/reseller/users/nosuch", nobody},
 		{"/reseller/users/suspend", nobody},
+
+		{"/admin/settings", bothAdmins},
+		{"/admin/activity", bothAdmins},
+		{"/admin/api-tokens", bothAdmins},
+		{"/admin/api-tokens/create", bothAdmins},
+		{"/admin/notifications", bothAdmins},
+		{"/admin/admins/welcome-message", bothAdmins},
+		{"/admin/resellers/welcome-message", bothAdmins},
+		{"/reseller/users/welcome-message", everyoneAtReseller},
+		{"/reseller/message-all-users", everyoneAtReseller},
+		// Rule: the Message system is at an account's highest level only, and Contact server
+		// admin is for resellers only.
+		{"/admin/messages", bothAdmins},
+		{"/reseller/messages", bothResellers},
+		{"/user/messages", onlyAlice},
+		{"/reseller/messages?closed=1", bothResellers},
+		{"/user/messages?closed=1", onlyAlice},
+		{"/reseller/contact-admin", bothResellers},
+		{"/user/messages/create", onlyAlice},
+		// Rule: Support requests goes by level like every other page.
+		{"/admin/support", bothAdmins},
+		{"/admin/support?closed=1", bothAdmins},
+		{"/reseller/support", everyoneAtReseller},
+		// A number that names no message and no ticket of the session.
+		{"/admin/messages/1", nobody},
+		{"/reseller/messages/1", nobody},
+		{"/user/messages/1", nobody},
+		{"/admin/support/1", nobody},
+		{"/reseller/support/1", nobody},
 	}
 	for _, session := range sessionKinds {
 		t.Run("as "+session, func(t *testing.T) {
@@ -119,6 +161,10 @@ func TestAddressesThatAreNoPages(t *testing.T) {
 		{"/admin/reseller-packages/Reseller_500", statusOfMissingPage},
 		{"/reseller/user-packages/Standard", statusOfMissingPage},
 		{"/admin/resellers/hostco/delete", statusOfMissingPage},
+		{"/admin/reseller-packages/edit", statusOfMissingPage},
+		{"/admin/resellers/hostco/comments", http.StatusMethodNotAllowed},
+		{"/reseller/users/carol/comments", http.StatusMethodNotAllowed},
+		{"/appearance", http.StatusMethodNotAllowed},
 		{"/admin/admins/suspend?ticked=second", http.StatusMethodNotAllowed},
 		{"/admin/admins/delete?ticked=second", http.StatusMethodNotAllowed},
 		{"/admin/users/suspend?ticked=alice", http.StatusMethodNotAllowed},
@@ -129,6 +175,15 @@ func TestAddressesThatAreNoPages(t *testing.T) {
 		{"/admin/resellers/suspend?ticked=hostco", statusOfLevelGuard},
 		{"/admin/resellers/delete?ticked=hostco", statusOfLevelGuard},
 		{"/reseller/users/delete?ticked=carol", statusOfLevelGuard},
+		{"/admin/resellers/message?ticked=hostco", statusOfLevelGuard},
+		{"/admin/resellers/welcome-message/reset", http.StatusMethodNotAllowed},
+		{"/admin/resellers/message/send?ticked=hostco&subject=Hello&message=Hello", http.StatusMethodNotAllowed},
+		{"/admin/support/1/reply?message=Hello&status=open", http.StatusMethodNotAllowed},
+		{"/admin/support/1/status?status=closed", http.StatusMethodNotAllowed},
+		// These are read as the number of a message or ticket, which they are not.
+		{"/admin/messages/delete?ticked=1", statusOfMissingPage},
+		{"/admin/messages/copy-address?copy_address=a@example.com", statusOfMissingPage},
+		{"/admin/support/options?text_when_off=Hello", statusOfMissingPage},
 	}
 	for _, test := range tests {
 		if answer := asBoss.get(test.path); answer.Code != test.want {
@@ -138,6 +193,9 @@ func TestAddressesThatAreNoPages(t *testing.T) {
 	// Fields in the address of a POST are not form fields: the request is refused whole.
 	wantStatus(t, asBoss.post("/admin/users/delete?ticked=alice", nil), http.StatusBadRequest)
 	wantStatus(t, asBoss.post("/admin/resellers/suspend?ticked=hostco", nil), http.StatusBadRequest)
+	// Admins and the rows of "Show all users" have no page, and so no comment.
+	wantStatus(t, asBoss.post("/admin/admins/second/comments", url.Values{"comment": {"A comment."}}), statusOfMissingPage)
+	wantStatus(t, asBoss.post("/admin/users/alice/comments", url.Values{"comment": {"A comment."}}), statusOfMissingPage)
 	if panel.state() != before {
 		t.Error("a GET, or a field in the address of a POST, changed what is stored")
 	}
@@ -167,6 +225,16 @@ func TestChangesBySession(t *testing.T) {
 	t.Parallel()
 	limits := limitValues()
 	newPassword := "a new long password"
+	comment := url.Values{"comment": {"Pays late."}}
+	everySession := map[string]int{"alice": done, "hostco": done, "boss": done, "webhaus": done, "second": done}
+	atReseller := map[string]int{"hostco": done, "webhaus": done, "boss": done, "second": done}
+	byBothResellers := map[string]int{"hostco": done, "webhaus": done}
+	const subject = "Maintenance on 14 December"
+	message := draftFields(subject, "The server restarts at 02:00.")
+	messageTo := func(usernames ...string) url.Values { return messageTo(subject, usernames...) }
+	welcomeText := url.Values{"subject": {"Welcome"}, "message": {"Hello |username|."}}
+	ticketOptions := url.Values{"text_when_off": {"Call us."}}
+	copyAddress := url.Values{"copy_enabled": {"on"}, "copy_address": {"copies@example.com"}}
 	changes := []change{
 		{"create an admin", "/admin/admins/create", accountFields("newadmin", ""), byBothAdmins(done)},
 		{"suspend the admin second", "/admin/admins/suspend", url.Values{"ticked": {"second"}}, map[string]int{"boss": done}},
@@ -186,6 +254,11 @@ func TestChangesBySession(t *testing.T) {
 		{"delete a reseller package", "/admin/reseller-packages/delete", url.Values{"ticked": {spareResellerPackage}}, map[string]int{"boss": done}},
 		{"suspend a user at Admin level", "/admin/users/suspend", url.Values{"ticked": {"alice"}}, byBothAdmins(done)},
 		{"delete a user at Admin level", "/admin/users/delete", url.Values{"ticked": {"alice"}}, byBothAdmins(done)},
+		{"comment on a reseller", "/admin/resellers/hostco/comments", comment, byBothAdmins(done)},
+		{"comment on a user as if it were a reseller", "/admin/resellers/alice/comments", comment, nil},
+		{"comment on an admin", "/admin/resellers/second/comments", comment, nil},
+		{"edit a reseller package", "/admin/reseller-packages/edit/" + resellerPackage, limits, map[string]int{"boss": done}},
+		{"edit a user package as if it were a reseller package", "/admin/reseller-packages/edit/" + bossUserPackage, limits, nil},
 		{"set a reseller's password", "/admin/passwords", setPasswordFields("hostco", newPassword), byBothAdmins(doneHere)},
 		{"set the password of boss", "/admin/passwords", setPasswordFields("boss", newPassword), map[string]int{"second": doneHere, "boss": statusRefusedForm}},
 
@@ -205,6 +278,11 @@ func TestChangesBySession(t *testing.T) {
 		{"add a user package", "/reseller/user-packages/add", packageFields("Extra"), map[string]int{
 			"hostco": done, "webhaus": done, "boss": done, "second": done,
 		}},
+		{"comment on the user of hostco", "/reseller/users/alice/comments", comment, map[string]int{"hostco": done}},
+		{"comment on the user of boss", "/reseller/users/carol/comments", comment, map[string]int{"boss": done}},
+		{"comment on a reseller at Reseller level", "/reseller/users/webhaus/comments", comment, nil},
+		{"edit a user package of hostco", "/reseller/user-packages/edit/" + userPackage, limits, map[string]int{"hostco": done}},
+		{"edit a user package of boss", "/reseller/user-packages/edit/" + bossUserPackage, limits, map[string]int{"boss": done}},
 		{"delete a user package of hostco", "/reseller/user-packages/delete", url.Values{"ticked": {spareUserPackage}}, map[string]int{"hostco": done}},
 		// The username of this form is typed, so a name out of reach is an error next to it.
 		{"set the password of the user of hostco", "/reseller/passwords", setPasswordFields("alice", newPassword), map[string]int{
@@ -213,6 +291,47 @@ func TestChangesBySession(t *testing.T) {
 		{"set a reseller's password at Reseller level", "/reseller/passwords", setPasswordFields("hostco", newPassword), map[string]int{
 			"hostco": statusRefusedForm, "webhaus": statusRefusedForm, "boss": statusRefusedForm, "second": statusRefusedForm,
 		}},
+
+		{"turn the appearance around", "/appearance", url.Values{"return_to": {"/user"}}, everySession},
+
+		// Rule: at Admin level an admin writes to any account but itself.
+		{"send a message to the admin second", "/admin/admins/message/send", messageTo("second"), map[string]int{"boss": done}},
+		{"send a message to resellers", "/admin/resellers/message/send", messageTo("hostco", "webhaus"), byBothAdmins(done)},
+		{"send a message to users at Admin level", "/admin/users/message/send", messageTo("alice", "bobby", "carol"), byBothAdmins(done)},
+		{"send a message to a reseller and to boss", "/admin/resellers/message/send", messageTo("hostco", "boss"), map[string]int{"second": done}},
+		{"send a message to a name nobody has", "/admin/resellers/message/send", messageTo("hostco", "nosuch"), nil},
+		// Rule: at Reseller level an admin or reseller writes to users it created.
+		{"send a message to the user of hostco", "/reseller/users/message/send", messageTo("alice"), map[string]int{"hostco": done}},
+		{"send a message to the user of boss", "/reseller/users/message/send", messageTo("carol"), map[string]int{"boss": done}},
+		{"send a message to the users of two resellers", "/reseller/users/message/send", messageTo("alice", "bobby"), nil},
+		{"send a message to a reseller at Reseller level", "/reseller/users/message/send", messageTo("webhaus"), nil},
+		// second has no users, which it is told.
+		{"message all users", "/reseller/message-all-users", message, map[string]int{
+			"hostco": done, "webhaus": done, "boss": done, "second": statusRefusedForm,
+		}},
+		{"send a ticket to the admins", "/reseller/contact-admin", message, byBothResellers},
+		{"send a ticket to the account above", "/user/messages/create", message, map[string]int{"alice": done}},
+		{"save the ticket options of the admins", "/admin/support/options", ticketOptions, byBothAdmins(done)},
+		{"save the ticket options at Reseller level", "/reseller/support/options", ticketOptions, atReseller},
+		{"save the copy address of an admin", "/admin/messages/copy-address", copyAddress, byBothAdmins(done)},
+		{"save the copy address of a reseller", "/reseller/messages/copy-address", copyAddress, byBothResellers},
+		{"save the copy address of a user", "/user/messages/copy-address", copyAddress, map[string]int{"alice": done}},
+		{"save the welcome message for admins", "/admin/admins/welcome-message", welcomeText, byBothAdmins(done)},
+		{"save the welcome message for resellers", "/admin/resellers/welcome-message", welcomeText, byBothAdmins(done)},
+		{"save the welcome message for users", "/reseller/users/welcome-message", welcomeText, atReseller},
+		{"save the first card of the settings", "/admin/settings/administrator", administratorCardFields(), byBothAdmins(done)},
+		{"save the second card of the settings", "/admin/settings/server", serverCardFields(panelHostname), byBothAdmins(done)},
+		// The form asks for the password of the session's own account.
+		{"create an API token", "/admin/api-tokens/create", tokenFields("Deploy", "read", passwordOf("boss")), map[string]int{"boss": doneHere, "second": statusRefusedForm}},
+		{"revoke a token nobody has", "/admin/api-tokens/revoke", url.Values{"token": {"1"}}, nil},
+		{"save the notification settings", "/admin/notifications", webhookFields(bossWebhook), byBothAdmins(done)},
+		// Nobody has saved a webhook, which an admin is told.
+		{"send a test notification", "/admin/notifications/test", nil, byBothAdmins(statusRefusedForm)},
+		// No ticket has these numbers, and no session a message.
+		{"reply to a ticket nobody sent", "/user/messages/1/reply", url.Values{"message": {"A reply."}}, nil},
+		{"reply to a ticket nobody sent, as a reseller", "/reseller/messages/1/reply", url.Values{"message": {"A reply."}}, nil},
+		{"answer a ticket nobody sent", "/admin/support/1/reply", url.Values{"message": {"An answer."}, "status": {"open"}}, nil},
+		{"close a ticket nobody sent", "/reseller/support/1/status", url.Values{"status": {"closed"}}, nil},
 	}
 	for _, session := range sessionKinds {
 		t.Run("as "+session, func(t *testing.T) {

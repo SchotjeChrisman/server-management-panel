@@ -1,0 +1,17 @@
+{{/* The answer to Create token: the token, shown this once. Takes a Page whose Content is a
+     TokenCreated. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{template "card-start" "Your new token"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <p class="pf-v6-c-content--p">Copy the token now and keep it where the script reads it. It is shown only now: the panel keeps no copy it could show again.</p>
+  <p class="pf-v6-c-content--p"><code class="panel-key">{{.Content.Token}}</code></p>
+  <p class="pf-v6-c-content--p panel-description">A script sends it with every request as the header <code>Authorization: Bearer</code> followed by the token.</p>
+  <div>
+    <a class="pf-v6-c-button pf-m-primary" href="{{.Content.DonePath}}">
+      <span class="pf-v6-c-button__text">Done</span>
+    </a>
+  </div>
+</div>
+{{template "card-end"}}
+{{end}}

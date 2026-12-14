@@ -1,0 +1,8 @@
+{{/* The code step of a sign-in. Takes a SecondStep. */}}
+{{template "bare" .}}
+{{define "title"}}Enter your code{{end}}
+{{define "description"}}Open your authenticator app and type the 6-digit code for Server Panel.{{end}}
+{{define "content"}}
+{{template "form" .CodeForm}}
+<p class="panel-under-form"><a href="/sign-in/recovery-code">Use a recovery code instead</a></p>
+{{end}}

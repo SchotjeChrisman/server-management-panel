@@ -21,3 +21,17 @@ if (!('command' in HTMLButtonElement.prototype)) {
     }
   });
 }
+
+// "Delete" in the menu of a row asks the list's own question about that row alone: it ticks
+// the row, unticks every other one and opens the dialog. Opening the dialog closes the menu.
+document.addEventListener('click', (event) => {
+  const entry = event.target.closest('[data-ticks-only]');
+  if (!entry) {
+    return;
+  }
+  const rowTicks = entry.closest('table').querySelectorAll('tbody input[type="checkbox"]');
+  for (const rowTick of rowTicks) {
+    rowTick.checked = rowTick.value === entry.dataset.ticksOnly;
+  }
+  document.getElementById(entry.dataset.opens).showModal();
+});

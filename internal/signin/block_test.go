@@ -1,32 +1,34 @@
 package signin
 
 import (
-	"context"
 	"fmt"
 	"testing"
 	"time"
+
+	"serverpanel/internal/settings"
 )
 
 func TestFailedSignIns(t *testing.T) {
 	const address, other = "203.0.113.7", "203.0.113.8"
+	const limit = 10
 	start := time.Unix(1_800_000_000, 0)
-	failTimes := func(failed *failedSignIns, address string, count int, from time.Time, apart time.Duration) time.Time {
+	failTimes := func(failed *failedAttempts, address string, count int, from time.Time, apart time.Duration) time.Time {
 		moment := from
 		for range count {
-			failed.add(address, moment)
+			failed.add(address, moment, limit)
 			moment = moment.Add(apart)
 		}
 		return moment.Add(-apart)
 	}
 
 	t.Run("the tenth failure within ten minutes blocks for an hour", func(t *testing.T) {
-		failed := newFailedSignIns()
+		failed := newFailedAttempts()
 		last := failTimes(&failed, address, 9, start, time.Minute)
 		if failed.isBlocked(address, last) {
 			t.Fatal("blocked after nine failures")
 		}
-		tenth := start.Add(failedSignInWindow)
-		failed.add(address, tenth)
+		tenth := start.Add(failedAttemptWindow)
+		failed.add(address, tenth, limit)
 		if !failed.isBlocked(address, tenth) {
 			t.Fatal("not blocked after ten failures within ten minutes")
 		}
@@ -42,17 +44,17 @@ func TestFailedSignIns(t *testing.T) {
 	})
 
 	t.Run("failures older than ten minutes do not count", func(t *testing.T) {
-		failed := newFailedSignIns()
+		failed := newFailedAttempts()
 		failTimes(&failed, address, 9, start, time.Second)
-		late := start.Add(failedSignInWindow + 9*time.Second)
-		failed.add(address, late)
+		late := start.Add(failedAttemptWindow + 9*time.Second)
+		failed.add(address, late, limit)
 		if failed.isBlocked(address, late) {
 			t.Error("blocked by a tenth failure more than ten minutes after the first nine")
 		}
 	})
 
 	t.Run("failures that never come ten in ten minutes do not block", func(t *testing.T) {
-		failed := newFailedSignIns()
+		failed := newFailedAttempts()
 		last := failTimes(&failed, address, 40, start, 67*time.Second)
 		if failed.isBlocked(address, last) {
 			t.Error("blocked by failures 67 seconds apart, nine of which span more than ten minutes")
@@ -60,7 +62,7 @@ func TestFailedSignIns(t *testing.T) {
 	})
 
 	t.Run("after a block the count starts again", func(t *testing.T) {
-		failed := newFailedSignIns()
+		failed := newFailedAttempts()
 		failTimes(&failed, address, 10, start, time.Second)
 		after := start.Add(blockTime + time.Minute)
 		last := failTimes(&failed, address, 9, after, time.Second)
@@ -70,7 +72,7 @@ func TestFailedSignIns(t *testing.T) {
 	})
 
 	t.Run("what no longer counts is forgotten", func(t *testing.T) {
-		failed := newFailedSignIns()
+		failed := newFailedAttempts()
 		failTimes(&failed, address, 10, start, time.Second)
 		failTimes(&failed, other, 3, start, time.Second)
 		failed.forget(start.Add(blockTime + time.Minute))
@@ -84,6 +86,7 @@ func TestAddressWithoutPort(t *testing.T) {
 	tests := []struct{ remoteAddr, want string }{
 		{"203.0.113.7:51234", "203.0.113.7"},
 		{"[2001:db8::1]:443", "2001:db8::1"},
+		{"[::ffff:127.0.0.1]:443", "127.0.0.1"},
 		{"@", "@"},
 		{"", ""},
 	}
@@ -96,10 +99,10 @@ func TestAddressWithoutPort(t *testing.T) {
 
 func TestSignInBlocksAnAddress(t *testing.T) {
 	t.Parallel()
-	ctx := context.Background()
 	panel := newPanel(t)
 	panel.addFirstAdmin("boss")
 
+	limit := panel.settings.Current().Number(settings.FailedSignInsBeforeBlock)
 	// Fifteen wrong sign-ins at once from one address, each from another port:
 	// ten are looked at, five find the address blocked.
 	const attempts = 15
@@ -107,7 +110,7 @@ func TestSignInBlocksAnAddress(t *testing.T) {
 	for attempt := range attempts {
 		go func() {
 			remoteAddr := fmt.Sprintf("203.0.113.7:%d", 40000+attempt)
-			_, err := panel.sessions.SignIn(ctx, "boss", "not the password", remoteAddr)
+			_, err := panel.signInFrom("boss", "not the password", remoteAddr)
 			results <- err
 		}()
 	}
@@ -122,19 +125,19 @@ func TestSignInBlocksAnAddress(t *testing.T) {
 			t.Fatalf("a wrong sign-in: %v", err)
 		}
 	}
-	if wrong != maxFailedSignIns || blocked != attempts-maxFailedSignIns {
-		t.Fatalf("%d sign-ins were looked at and %d blocked, want %d and %d", wrong, blocked, maxFailedSignIns, attempts-maxFailedSignIns)
+	if wrong != limit || blocked != attempts-limit {
+		t.Fatalf("%d sign-ins were looked at and %d blocked, want %d and %d", wrong, blocked, limit, attempts-limit)
 	}
 
-	if _, err := panel.sessions.SignIn(ctx, "boss", passwordOf("boss"), "203.0.113.7:50000"); err != ErrBlocked {
+	if _, err := panel.signInFrom("boss", passwordOf("boss"), "203.0.113.7:50000"); err != ErrBlocked {
 		t.Errorf("the right password from a blocked address: %v, want ErrBlocked", err)
 	}
-	if _, err := panel.sessions.SignIn(ctx, "boss", passwordOf("boss"), "203.0.113.8:50000"); err != nil {
+	if _, err := panel.signInFrom("boss", passwordOf("boss"), "203.0.113.8:50000"); err != nil {
 		t.Errorf("the right password from another address: %v", err)
 	}
 
 	panel.clock.advance(blockTime)
-	if _, err := panel.sessions.SignIn(ctx, "boss", passwordOf("boss"), "203.0.113.7:50000"); err != nil {
+	if _, err := panel.signInFrom("boss", passwordOf("boss"), "203.0.113.7:50000"); err != nil {
 		t.Errorf("the right password an hour later: %v", err)
 	}
 }

@@ -1,0 +1,39 @@
+{{/* Notifications: where to send them and what to send, one form over two cards. Takes a
+     Page whose Content is a Notifications. */}}
+{{template "frame" .}}
+{{define "content"}}
+<form class="pf-v6-c-form" method="post" action="{{.Content.Action}}">
+  {{if .Content.Error}}<div class="pf-v6-c-form__alert">{{template "alert" .Content.ErrorAlert}}</div>{{end}}
+  <div class="pf-v6-l-grid pf-m-all-6-col-on-md pf-m-gutter">
+    <div>
+      {{template "card-start" "Where to send them"}}
+      <div class="panel-fields">{{range .Content.Where}}{{template "field" .}}{{end}}</div>
+      {{template "card-end"}}
+    </div>
+    <div>
+      {{template "card-start" "What to send"}}
+      <div class="panel-fields panel-ticks">
+        {{range .Content.What}}{{template "field" .}}{{end}}
+        <p class="panel-description">Alert rules decides what becomes an alert.</p>
+      </div>
+      {{template "card-end"}}
+    </div>
+  </div>
+  <div class="pf-v6-c-form__group pf-m-action">
+    <div class="pf-v6-c-form__group-control">
+      <div class="pf-v6-c-action-list">
+        <div class="pf-v6-c-action-list__item">
+          <button class="pf-v6-c-button pf-m-primary" type="submit">
+            <span class="pf-v6-c-button__text">Save</span>
+          </button>
+        </div>
+        <div class="pf-v6-c-action-list__item">
+          <button class="pf-v6-c-button pf-m-secondary" type="submit" formaction="{{.Content.TestPath}}">
+            <span class="pf-v6-c-button__text">Send a test</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</form>
+{{end}}

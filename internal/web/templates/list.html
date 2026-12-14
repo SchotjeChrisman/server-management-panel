@@ -1,8 +1,14 @@
-{{/* "toolbar" takes a Toolbar: the buttons above a table. */}}
+{{/* "toolbar" takes a Toolbar: the search box, the buttons and the count above a table. */}}
 {{define "toolbar"}}
 <div class="pf-v6-c-toolbar">
   <div class="pf-v6-c-toolbar__content">
     <div class="pf-v6-c-toolbar__content-section">
+      {{if .Search.Path}}
+      <div class="pf-v6-c-toolbar__item panel-search">{{template "search" .Search}}</div>
+      {{end}}
+      {{range .Filters}}
+      <div class="pf-v6-c-toolbar__item">{{template "filter" .}}</div>
+      {{end}}
       {{range .Buttons}}
       <div class="pf-v6-c-toolbar__item">
         {{if .Opens}}
@@ -27,14 +33,111 @@
         </a>
       </div>
       {{end}}
+      {{if .Paging.Count}}
+      <div class="pf-v6-c-toolbar__item pf-m-pagination">{{template "paging" .Paging}}</div>
+      {{end}}
     </div>
   </div>
 </div>
 {{end}}
 
+{{/* "search" takes a Search. It has no button: Enter in the box sends it. */}}
+{{define "search"}}
+<form class="pf-v6-c-text-input-group" method="get" action="{{.Path}}" role="search">
+  {{range .Kept}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+  <div class="pf-v6-c-text-input-group__main pf-m-icon">
+    <span class="pf-v6-c-text-input-group__text">
+      <span class="pf-v6-c-text-input-group__icon">{{template "icon-search"}}</span>
+      <input class="pf-v6-c-text-input-group__text-input" type="search" name="{{.Name}}" value="{{.Value}}" maxlength="{{.MaxLength}}" placeholder="{{.Label}}" aria-label="{{.Label}}">
+    </span>
+  </div>
+</form>
+{{end}}
+
+{{/* "filter" takes a Filter: a button that opens the values of one column, a native popover
+     like the choice of rows per page. Each value is a link, so choosing one needs no script. */}}
+{{define "filter"}}
+<button class="pf-v6-c-menu-toggle" type="button" popovertarget="{{.ID}}">
+  <span class="pf-v6-c-menu-toggle__text">{{.Label}}</span>
+  <span class="pf-v6-c-menu-toggle__controls">
+    <span class="pf-v6-c-menu-toggle__toggle-icon">{{template "icon-caret-down"}}</span>
+  </span>
+</button>
+<div class="pf-v6-c-menu pf-m-scrollable panel-menu" id="{{.ID}}" popover aria-label="{{.Name}}">
+  <div class="pf-v6-c-menu__content">
+    <ul class="pf-v6-c-menu__list" role="list">
+      {{range .Choices}}
+      <li class="pf-v6-c-menu__list-item">
+        <a class="pf-v6-c-menu__item{{if .IsCurrent}} pf-m-selected{{end}}" href="{{.Path}}"{{if .IsCurrent}} aria-current="true"{{end}}>
+          <span class="pf-v6-c-menu__item-main">
+            <span class="pf-v6-c-menu__item-text">{{.Label}}</span>
+          </span>
+        </a>
+      </li>
+      {{end}}
+    </ul>
+  </div>
+</div>
+{{end}}
+
+{{/* "paging" takes a Paging. The count opens the choice of rows per page, a native popover
+     like the user menu; the arrows lead to the page before and the page after. */}}
+{{define "paging"}}
+<div class="pf-v6-c-pagination pf-m-display-full">
+  <div class="pf-v6-c-pagination__page-menu">
+    <button class="pf-v6-c-menu-toggle pf-m-text pf-m-plain" type="button" popovertarget="rows-per-page">
+      <span class="pf-v6-c-menu-toggle__text">{{.Count}}</span>
+      <span class="pf-v6-c-menu-toggle__controls">
+        <span class="pf-v6-c-menu-toggle__toggle-icon">{{template "icon-caret-down"}}</span>
+      </span>
+    </button>
+    <div class="pf-v6-c-menu panel-menu" id="rows-per-page" popover aria-label="Rows per page">
+      <div class="pf-v6-c-menu__content">
+        <ul class="pf-v6-c-menu__list" role="list">
+          {{range .PerPage}}
+          <li class="pf-v6-c-menu__list-item">
+            <a class="pf-v6-c-menu__item{{if .IsCurrent}} pf-m-selected{{end}}" href="{{.Path}}"{{if .IsCurrent}} aria-current="true"{{end}}>
+              <span class="pf-v6-c-menu__item-main">
+                <span class="pf-v6-c-menu__item-text">{{.Label}}</span>
+              </span>
+            </a>
+          </li>
+          {{end}}
+        </ul>
+      </div>
+    </div>
+  </div>
+  <nav class="pf-v6-c-pagination__nav" aria-label="Pages">
+    <div class="pf-v6-c-pagination__nav-control pf-m-prev">
+      {{if .Previous}}
+      <a class="pf-v6-c-button pf-m-plain" href="{{.Previous}}" aria-label="Previous page">
+        <span class="pf-v6-c-button__icon">{{template "icon-angle-left"}}</span>
+      </a>
+      {{else}}
+      <button class="pf-v6-c-button pf-m-plain" type="button" disabled aria-label="Previous page">
+        <span class="pf-v6-c-button__icon">{{template "icon-angle-left"}}</span>
+      </button>
+      {{end}}
+    </div>
+    <div class="pf-v6-c-pagination__nav-control pf-m-next">
+      {{if .Next}}
+      <a class="pf-v6-c-button pf-m-plain" href="{{.Next}}" aria-label="Next page">
+        <span class="pf-v6-c-button__icon">{{template "icon-angle-right"}}</span>
+      </a>
+      {{else}}
+      <button class="pf-v6-c-button pf-m-plain" type="button" disabled aria-label="Next page">
+        <span class="pf-v6-c-button__icon">{{template "icon-angle-right"}}</span>
+      </button>
+      {{end}}
+    </div>
+  </nav>
+</div>
+{{end}}
+
 {{/* "table" takes a Table. With a Form it gets a tick column; the tick boxes
      belong to an empty form of that id, which the toolbar's buttons and the
-     confirm dialog submit. */}}
+     confirm dialog submit. A title with a SortPath is a link that sorts. A
+     table without rows says so under its titles. */}}
 {{define "table"}}
 {{if .Form}}<form id="{{.Form}}" method="post"></form>{{end}}
 <table class="pf-v6-c-table pf-m-grid-lg" role="grid" aria-label="{{.Label}}">
@@ -47,7 +150,8 @@
         </label>
       </th>
       {{end}}
-      {{range .Columns}}<th class="pf-v6-c-table__th" role="columnheader" scope="col">{{.}}</th>{{end}}
+      {{range .Columns}}{{template "column-title" .}}{{end}}
+      {{if .HasRowMenus}}<th class="pf-v6-c-table__th" role="columnheader" scope="col"><span class="pf-v6-screen-reader">Actions</span></th>{{end}}
     </tr>
   </thead>
   <tbody class="pf-v6-c-table__tbody" role="rowgroup">
@@ -61,19 +165,91 @@
       </td>
       {{end}}
       {{range $position, $cell := .Cells}}
-      <td class="pf-v6-c-table__td" role="cell" data-label="{{index $.Columns $position}}">{{template "cell" $cell}}</td>
+      <td class="pf-v6-c-table__td" role="cell" data-label="{{(index $.Columns $position).Title}}">{{template "cell" $cell}}</td>
+      {{end}}
+      {{if $.HasRowMenus}}
+      <td class="pf-v6-c-table__td pf-v6-c-table__action" role="cell">{{if .Menu.Items}}{{template "row-menu" .Menu}}{{end}}</td>
       {{end}}
     </tr>
     {{end}}
   </tbody>
 </table>
+{{if not .Rows}}
+<div class="pf-v6-c-empty-state pf-m-xs">
+  <div class="pf-v6-c-empty-state__content">
+    <div class="pf-v6-c-empty-state__body">Nothing found.</div>
+  </div>
+</div>
+{{end}}
+{{end}}
+
+{{/* "column-title" takes a Column. */}}
+{{define "column-title"}}
+{{if .SortPath}}
+<th class="pf-v6-c-table__th pf-v6-c-table__sort{{if .Sorted}} pf-m-selected{{end}}" role="columnheader" scope="col"{{if .Sorted}} aria-sort="{{.Sorted}}"{{end}}>
+  <a class="pf-v6-c-table__button" href="{{.SortPath}}">
+    <span class="pf-v6-c-table__button-content">
+      <span class="pf-v6-c-table__text">{{.Title}}</span>
+      <span class="pf-v6-c-table__sort-indicator">{{if eq .Sorted "ascending"}}{{template "icon-sorted-ascending"}}{{else if eq .Sorted "descending"}}{{template "icon-sorted-descending"}}{{else}}{{template "icon-sort"}}{{end}}</span>
+    </span>
+  </a>
+</th>
+{{else}}
+<th class="pf-v6-c-table__th" role="columnheader" scope="col">{{.Title}}</th>
+{{end}}
+{{end}}
+
+{{/* "row-menu" takes a RowMenu: the three dots at the end of a row and what they open, a
+     native popover like the user menu. An entry that posts is a form of its own. The entry
+     with Opens needs the script: it ticks its row alone before the dialog asks. */}}
+{{define "row-menu"}}
+<button class="pf-v6-c-menu-toggle pf-m-plain" type="button" popovertarget="{{.ID}}" aria-label="{{.Label}}">
+  <span class="pf-v6-c-menu-toggle__icon">{{template "icon-kebab"}}</span>
+</button>
+<div class="pf-v6-c-menu panel-menu" id="{{.ID}}" popover aria-label="{{.Label}}">
+  <div class="pf-v6-c-menu__content">
+    <ul class="pf-v6-c-menu__list" role="list">
+      {{range .Items}}
+      {{if .Opens}}
+      <li class="pf-v6-c-divider" role="separator"></li>
+      <li class="pf-v6-c-menu__list-item pf-m-danger">
+        <button class="pf-v6-c-menu__item" type="button" data-opens="{{.Opens}}" data-ticks-only="{{.Value}}">
+          <span class="pf-v6-c-menu__item-main">
+            <span class="pf-v6-c-menu__item-text">{{.Label}}</span>
+          </span>
+        </button>
+      </li>
+      {{else if .PostsTo}}
+      <li class="pf-v6-c-menu__list-item">
+        <form method="post" action="{{.PostsTo}}">
+          {{if .Field}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}
+          <button class="pf-v6-c-menu__item" type="submit">
+            <span class="pf-v6-c-menu__item-main">
+              <span class="pf-v6-c-menu__item-text">{{.Label}}</span>
+            </span>
+          </button>
+        </form>
+      </li>
+      {{else}}
+      <li class="pf-v6-c-menu__list-item">
+        <a class="pf-v6-c-menu__item" href="{{.Path}}">
+          <span class="pf-v6-c-menu__item-main">
+            <span class="pf-v6-c-menu__item-text">{{.Label}}</span>
+          </span>
+        </a>
+      </li>
+      {{end}}
+      {{end}}
+    </ul>
+  </div>
+</div>
 {{end}}
 
 {{/* "cell" takes a Cell. */}}
 {{define "cell"}}{{if .Status}}{{template "status-label" .Status}}{{else if .Path}}<a href="{{.Path}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}
 
 {{/* "status-label" takes a Status. */}}
-{{define "status-label"}}<span class="pf-v6-c-label pf-m-filled {{if eq . "Active"}}pf-m-green{{else if eq . "Suspended"}}pf-m-yellow{{else}}pf-m-red{{end}}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">{{.}}</span></span></span>{{end}}
+{{define "status-label"}}<span class="pf-v6-c-label pf-m-filled {{if or (eq . "Active") (eq . "On") (eq . "Done")}}pf-m-green{{else if or (eq . "Suspended") (eq . "Medium")}}pf-m-yellow{{else if or (eq . "Open") (eq . "Running")}}pf-m-blue{{else if not (or (eq . "Off") (eq . "Closed") (eq . "Low"))}}pf-m-red{{end}}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">{{.}}</span></span></span>{{end}}
 
 {{/* "confirm-dialog" takes a ConfirmDialog. It stays closed until a toolbar
      button opens it. Close and Cancel submit the small form with

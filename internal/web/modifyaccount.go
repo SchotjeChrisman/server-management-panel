@@ -43,7 +43,7 @@ func (pages accountPages) showModify(w http.ResponseWriter, r *http.Request, act
 	if fieldError != nil {
 		modify = modify.withError(fieldError)
 	}
-	showInFrame(w, status, actor, pages.level, "account-modify", Page{
+	showInFrame(w, r, status, actor, pages.level, "account-modify", Page{
 		Title:       pages.modifyTitle(account),
 		Description: limitsDescription,
 		Breadcrumb:  []Link{pages.home(), pages.list, {Name: account.Username, Path: pages.accountPath(account.Username)}},
@@ -77,7 +77,7 @@ func (pages accountPages) modify(w http.ResponseWriter, r *http.Request, actor a
 		return
 	}
 	// The account service found the account, so the name in the path is a username as stored.
-	http.Redirect(w, r, pages.accountPath(username), http.StatusSeeOther)
+	sendOnWithNotice(w, r, pages.accountPath(username), noticeAccountModified)
 }
 
 // showRefusedModify shows the Modify page again after a refused form. The limit fields keep

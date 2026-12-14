@@ -1,0 +1,6 @@
+{{/* A list without tick boxes. Takes a Page whose Content is a PlainList. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{template "toolbar" .Content.Toolbar}}
+{{template "table" .Content.Table}}
+{{end}}

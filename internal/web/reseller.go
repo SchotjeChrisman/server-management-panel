@@ -12,7 +12,18 @@ var (
 	usersPage         = Link{Name: "List / modify accounts", Path: "/reseller/users"}
 	userPackagesPage  = Link{Name: "User packages", Path: "/reseller/user-packages"}
 	userPasswordsPage = Link{Name: "Change user passwords", Path: "/reseller/passwords"}
+	contactAdminPage  = Link{Name: "Contact server admin", Path: "/reseller/contact-admin"}
 )
+
+// The Message system and Support requests of Reseller level. A reseller's tickets go to the
+// admins, on the form Contact server admin.
+func (site *site) resellerMessages() messagePages {
+	return messagePages{site: site, level: accounts.LevelReseller, createTicket: contactAdminPage, ticketsGoTo: "Admin support"}
+}
+
+func (site *site) resellerSupport() supportPages {
+	return supportPages{site: site, level: accounts.LevelReseller, sender: "User"}
+}
 
 // addResellerRoutes registers every page of Reseller level.
 func (site *site) addResellerRoutes(mux *http.ServeMux) {
@@ -22,7 +33,8 @@ func (site *site) addResellerRoutes(mux *http.ServeMux) {
 		site: site, level: accounts.LevelReseller, role: accounts.RoleUser, noun: "User",
 		list:              usersPage,
 		listDescription:   "The users you created. A suspended user cannot sign in, and nothing of it is deleted.",
-		columns:           []string{columnPackage},
+		searchLabel:       "Find a user",
+		columns:           []listColumn[accounts.Account]{packageColumn},
 		listLinks:         []Link{{Name: "Change a user's password", Path: userPasswordsPage.Path}},
 		create:            createUserPage,
 		createDescription: "A user package must exist before the first account.",
@@ -35,6 +47,21 @@ func (site *site) addResellerRoutes(mux *http.ServeMux) {
 		site: site, level: accounts.LevelReseller, page: userPasswordsPage,
 		description: "For one of your users. Changes the password of the panel sign-in.",
 	}.addRoutes(mux)
+
+	mux.Handle("GET "+messageAllUsersPage.Path, site.at(accounts.LevelReseller, site.messageAllUsersForm))
+	mux.Handle("POST "+messageAllUsersPage.Path, site.at(accounts.LevelReseller, site.messageAllUsers))
+	site.resellerMessages().addRoutes(mux)
+	site.resellerSupport().addRoutes(mux)
+}
+
+// resellerMessageLinks is the group Messages of the home page. Contact server admin and the
+// Message system are for a reseller only: an admin has nobody above it, and its Message system
+// is at Admin level.
+func (site *site) resellerMessageLinks(actor accounts.Account) []Link {
+	if highestLevel(actor) != accounts.LevelReseller {
+		return []Link{messageAllUsersPage, site.resellerSupport().list()}
+	}
+	return []Link{messageAllUsersPage, contactAdminPage, site.resellerMessages().list(), site.resellerSupport().list()}
 }
 
 func (site *site) resellerHome(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
@@ -43,14 +70,14 @@ func (site *site) resellerHome(w http.ResponseWriter, r *http.Request, actor acc
 		fail(w, err)
 		return
 	}
-	showInFrame(w, http.StatusOK, actor, accounts.LevelReseller, "level-home", Page{
+	showInFrame(w, r, http.StatusOK, actor, accounts.LevelReseller, "level-home", Page{
 		Title:       ResellerLevel.Name,
 		Description: signedInAs(actor),
 		Content: Home{
-			Groups: []LinkGroup{{
-				Title: "Accounts",
-				Links: []Link{createUserPage, usersPage, userPackagesPage, userPasswordsPage},
-			}},
+			Groups: []LinkGroup{
+				{Title: "Accounts", Links: []Link{createUserPage, usersPage, userPackagesPage, userPasswordsPage}},
+				{Title: "Messages", Links: site.resellerMessageLinks(actor)},
+			},
 			PanelTitle: "Your reseller account",
 			// Usage does not exist yet, so the limits stand alone where the drawing has "38 GB of 100 GB".
 			Figures: []Detail{

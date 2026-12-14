@@ -43,12 +43,12 @@ func TestPackageList(t *testing.T) {
 		wantAll(t, html, rowOf(pages.inUse), rowOf(pages.spare),
 			`<a class="pf-v6-c-button pf-m-primary" href="`+pages.path+`/add">`, "Add package",
 			`formaction="`+pages.path+`/delete"`, "Delete selected", `commandfor="confirm-delete"`,
-			">Package</th>", ">Bandwidth</th>", ">Disk space</th>", ">Domains</th>", "Unlimited")
+			`<span class="pf-v6-c-table__text">Package</span>`, `<span class="pf-v6-c-table__text">Bandwidth</span>`, `<span class="pf-v6-c-table__text">Disk space</span>`, `<span class="pf-v6-c-table__text">Domains</span>`, "Unlimited")
 		wantNone(t, html, rowOf(pages.anothers), "/suspend")
 	}
 	// The one column that differs, with the limit of the package in it.
-	wantAll(t, panel.visitorAs("boss").get("/admin/reseller-packages").Body.String(), ">IPs</th>", "100000 MB")
-	wantAll(t, panel.visitorAs("hostco").get("/reseller/user-packages").Body.String(), ">E-mail accounts</th>", "5000 MB", `data-label="E-mail accounts">25</td>`)
+	wantAll(t, panel.visitorAs("boss").get("/admin/reseller-packages").Body.String(), `<span class="pf-v6-c-table__text">IPs</span>`, "100000 MB")
+	wantAll(t, panel.visitorAs("hostco").get("/reseller/user-packages").Body.String(), `<span class="pf-v6-c-table__text">E-mail accounts</span>`, "5000 MB", `data-label="E-mail accounts">25</td>`)
 }
 
 func TestAddPackageFormIsShown(t *testing.T) {
@@ -91,10 +91,10 @@ func TestAddPackage(t *testing.T) {
 			refused := visitor.post(addPath, with(valid, "domains", "many")).Body.String()
 			wantAll(t, refused, `name="package_name" value="New-pack_1"`, `name="domains" value="many"`, `name="ssl" checked`)
 
-			wantRedirect(t, visitor.post(addPath, valid), pages.path)
+			wantRedirect(t, visitor.post(addPath, valid), pages.path+"?notice=package-added")
 			// A name of 32 characters, one of another owner and one that differs only in case are all free.
 			for _, name := range []string{strings.Repeat("a", 32), pages.anothers, strings.ToLower(pages.inUse)} {
-				wantRedirect(t, visitor.post(addPath, packageFields(name)), pages.path)
+				wantRedirect(t, visitor.post(addPath, packageFields(name)), pages.path+"?notice=package-added")
 			}
 			names := panel.packageNames(pages.session, pages.kind)
 			for _, name := range []string{"New-pack_1", strings.Repeat("a", 32), pages.anothers, strings.ToLower(pages.inUse), pages.inUse} {
@@ -153,7 +153,7 @@ func TestDeletePackages(t *testing.T) {
 			if panel.state() != before {
 				t.Fatal("a delete without ticked rows changed what is stored")
 			}
-			wantRedirect(t, visitor.post(deletePath, url.Values{"ticked": {pages.spare}}), pages.path)
+			wantRedirect(t, visitor.post(deletePath, url.Values{"ticked": {pages.spare}}), pages.path+"?notice=packages-deleted")
 			if names := panel.packageNames(pages.session, pages.kind); names != pages.inUse {
 				t.Errorf("after deleting %s the packages are %q, want only %s", pages.spare, names, pages.inUse)
 			}

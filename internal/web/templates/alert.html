@@ -3,6 +3,13 @@
 <div class="pf-v6-c-alert pf-m-{{.Kind}} pf-m-inline">
   {{template "alert-title" .}}
   {{template "alert-text" .}}
+  {{if .Link.Path}}
+  <div class="pf-v6-c-alert__action-group">
+    <a class="pf-v6-c-button pf-m-link pf-m-inline" href="{{.Link.Path}}">
+      <span class="pf-v6-c-button__text">{{.Link.Name}}</span>
+    </a>
+  </div>
+  {{end}}
 </div>
 {{end}}
 

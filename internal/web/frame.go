@@ -22,14 +22,28 @@ var (
 // page with breadcrumb, title, description and buttons, then the content.
 type Page struct {
 	Title       string
+	TitleLabel  Status // a label beside the title, such as Open on a ticket; empty: none
 	Description string // one line under the title; empty: none
 
 	Username string // the signed-in account, shown on the user menu
-	Levels   []Link // the levels that account has, highest first
-	Level    Link   // the level this page belongs to, marked in the top bar
+	// ActingFor is who works in the session when somebody signed in as the account, shown
+	// beside the username as "hostco (by chris)"; empty: the account itself.
+	ActingFor string
+	Levels    []Link // the levels that account has, highest first
+	Level     Link   // the level this page belongs to, marked in the top bar
+	// PrefersDark says that the account chose the dark appearance.
+	PrefersDark bool
+	// ReturnPath is where the user menu's Appearance entry comes back to: this page.
+	ReturnPath string
+	// Waiting says how many messages and tickets wait for the account, such as "3 messages
+	// waiting", and MessagesPath is the account's Message system, where it leads. No
+	// MessagesPath: the top bar shows no count.
+	Waiting      string
+	MessagesPath string
 
 	Breadcrumb []Link // the pages above this one, the level's home first; empty on a home page
 	Actions    []Link // buttons beside the title; the first is drawn as the main one
+	Posts      []Link // buttons after those that change something: each posts to its path
 	Message    Alert  // outcome of the last action, shown in the corner; no Title: none
 
 	Content any // what the page's own "content" template reads
@@ -37,20 +51,63 @@ type Page struct {
 
 // SignIn is the data of the page "sign-in".
 type SignIn struct {
-	Username string // as typed, shown again after a failed attempt
-	Error    string // why signing in failed; empty on the first visit
+	Username     string // as typed, shown again after a failed attempt
+	KeepSignedIn bool   // as ticked
+	Error        string // why signing in failed; empty on the first visit
 }
 
+// The tick boxes of the sign-in pages.
+const (
+	fieldKeepSignedIn = "keep_signed_in"
+	fieldTrustDevice  = "trust_device"
+)
+
 // Form builds the sign-in form. It posts the fields "username" and "password",
-// under the names the account service has for them.
+// under the names the account service has for them, and the tick "keep_signed_in".
 func (page SignIn) Form() Form {
 	return Form{
-		Action: "/sign-in",
+		Action: signInPath,
 		Error:  page.Error,
 		Submit: "Sign in",
 		Fields: []Field{
 			{Kind: Text, Name: accounts.FieldUsername, Label: "Username", Value: page.Username, Required: true, Autocomplete: "username"},
 			{Kind: Password, Name: accounts.FieldPassword, Label: "Password", Required: true, Autocomplete: "current-password"},
+			{Kind: Checkbox, Name: fieldKeepSignedIn, Label: "Keep me signed in on this device", Checked: page.KeepSignedIn},
+		},
+	}
+}
+
+// SecondStep is the data of the pages "sign-in-code" and "sign-in-recovery-code": the second
+// step of a sign-in. What was typed is not shown again: a code works once.
+type SecondStep struct {
+	Error string // why the step failed; empty on the first visit
+}
+
+// CodeForm builds the form of the code step. It posts the field "code" and the tick
+// "trust_device".
+func (page SecondStep) CodeForm() Form {
+	return Form{
+		Action: signInCodePath,
+		Error:  page.Error,
+		Submit: "Verify",
+		Fields: []Field{
+			{Kind: Text, Name: signin.FieldCode, Label: "Code", Required: true, Autocomplete: "one-time-code"},
+			{Kind: Checkbox, Name: fieldTrustDevice, Label: "Trust this device for 30 days"},
+		},
+	}
+}
+
+// fieldRecoveryCode is the one field of the recovery-code step.
+const fieldRecoveryCode = "recovery_code"
+
+// RecoveryCodeForm builds the form of the recovery-code step. It posts the field "recovery_code".
+func (page SecondStep) RecoveryCodeForm() Form {
+	return Form{
+		Action: signInRecoveryCodePath,
+		Error:  page.Error,
+		Submit: "Verify",
+		Fields: []Field{
+			{Kind: Text, Name: fieldRecoveryCode, Label: "Recovery code", Required: true, Autocomplete: "off"},
 		},
 	}
 }

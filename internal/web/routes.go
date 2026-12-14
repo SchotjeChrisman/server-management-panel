@@ -3,42 +3,169 @@ package web
 import (
 	"errors"
 	"io"
+	"net"
 	"net/http"
-	"net/url"
+	"slices"
+	"strings"
+	"time"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/activity"
+	"serverpanel/internal/apitokens"
+	"serverpanel/internal/messages"
+	"serverpanel/internal/notify"
+	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
+	"serverpanel/internal/welcome"
 )
+
+// Parts is what the panel's pages are made of. The program puts it together and hands it to
+// NewHandler.
+type Parts struct {
+	Accounts      *accounts.Service
+	Sessions      *signin.Sessions
+	FirstRun      *signin.FirstRun
+	Settings      *settings.Store
+	Messages      *messages.Service
+	Welcome       *welcome.Store
+	Activity      *activity.Log
+	Tokens        *apitokens.Service
+	Notifications *notify.Service
+	// API answers everything under /api/, behind the same guards as the pages.
+	API http.Handler
+	// KeepCertificate sees to it that the panel's own certificate is one for these names. The
+	// page that saves the hostname calls it.
+	KeepCertificate func(hostnames []string) error
+	// Now is the clock.
+	Now func() time.Time
+	// SetupCodePath is only shown: the first-run page tells the person where to find the code.
+	SetupCodePath string
+}
 
 // site is what the handlers of every page share.
 type site struct {
-	accounts *accounts.Service
-	sessions *signin.Sessions
-	firstRun *signin.FirstRun
-	// setupCodePath is only shown: the first-run page tells the person where to find the code.
-	setupCodePath string
+	accounts        *accounts.Service
+	sessions        *signin.Sessions
+	firstRun        *signin.FirstRun
+	settings        *settings.Store
+	messages        *messages.Service
+	welcome         *welcome.Store
+	activity        *activity.Log
+	tokens          *apitokens.Service
+	notifications   *notify.Service
+	keepCertificate func(hostnames []string) error
+	now             func() time.Time
+	setupCodePath   string
 }
 
-// NewHandler returns the whole panel as one handler: every route, behind the two guards every
-// route gets. Each level registers its own routes in its own file.
-func NewHandler(service *accounts.Service, sessions *signin.Sessions, firstRun *signin.FirstRun, setupCodePath string) http.Handler {
-	site := &site{accounts: service, sessions: sessions, firstRun: firstRun, setupCodePath: setupCodePath}
+// apiPath is where the API is: everything below it is for scripts with a token, not for pages.
+const apiPath = "/api/"
+
+// NewHandler returns the whole panel as one handler: every route, behind the guards every route
+// gets. Each level registers its own routes in its own file.
+func NewHandler(parts Parts) http.Handler {
+	site := &site{
+		accounts: parts.Accounts, sessions: parts.Sessions, firstRun: parts.FirstRun, settings: parts.Settings,
+		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity, tokens: parts.Tokens,
+		notifications: parts.Notifications, keepCertificate: parts.KeepCertificate, now: parts.Now,
+		setupCodePath: parts.SetupCodePath,
+	}
 	mux := http.NewServeMux()
-	mux.Handle("GET /static/", StaticFiles())
+	mux.Handle("GET "+staticPath, StaticFiles())
+	mux.Handle(apiPath, parts.API)
 	site.addPublicRoutes(mux)
 	site.addAdminRoutes(mux)
 	site.addResellerRoutes(mux)
 	site.addUserRoutes(mux)
-	// A POST from another site is refused first, before its body is read.
-	return http.NewCrossOriginProtection().Handler(refuseForeignSource(capBody(mux)))
+	// A POST from another site is refused before its body is read, and a request under a name
+	// that is not the panel's before anything else: no cookie of it is read.
+	guarded := http.NewCrossOriginProtection().Handler(refuseForeignSource(capBody(mux)))
+	return withHeaders(site.refuseForeignHost(guarded))
 }
 
-// refuseForeignSource refuses a POST whose Origin or Referer names another host than the one
-// asked. CrossOriginProtection lets a request pass that has neither Sec-Fetch-Site nor Origin,
-// and believes Sec-Fetch-Site over an Origin that says otherwise.
+const staticPath = "/static/"
+
+// contentSecurityPolicy lets a page load and post to nothing but the panel itself, and be
+// framed by nobody. The templates have no inline script or style to break under it.
+const contentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
+// withHeaders gives every answer the headers that say what a browser may do with it. A static
+// file may be kept by the browser; nothing else may, because every page is somebody's own.
+func withHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		header := w.Header()
+		header.Set("Content-Security-Policy", contentSecurityPolicy)
+		header.Set("X-Content-Type-Options", "nosniff")
+		header.Set("Referrer-Policy", "same-origin")
+		if !strings.HasPrefix(r.URL.Path, staticPath) {
+			header.Set("Cache-Control", "no-store")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// The names the panel answers under on the server itself, whatever its hostname is: first run
+// goes through an SSH tunnel to one of them.
+var loopbackNames = []string{"localhost", "127.0.0.1", "[::1]"}
+
+// refuseForeignHost answers only under the panel's own names. A cookie is not kept apart by port
+// (RFC 6265 section 8.5), so a panel that answered as https://customer-domain:2222 would hand its
+// session cookie to that customer's site.
+func (site *site) refuseForeignHost(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !site.isOwnName(r) {
+			http.Error(w, "The panel does not answer under this name.", http.StatusMisdirectedRequest)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// isOwnName says whether the request asks for the panel by a name it answers under: its
+// hostname, the previous hostname while that is kept, or a loopback name on a connection that
+// arrived at a loopback address of the server.
+func (site *site) isOwnName(r *http.Request) bool {
+	name := nameAsked(r.Host)
+	if slices.Contains(site.settings.Current().Hostnames(), name) {
+		return true
+	}
+	return slices.Contains(loopbackNames, name) && arrivedAtLoopback(r)
+}
+
+// nameAsked returns a Host header without its port, its ASCII letters in lower case.
+// Other letters stay as they are: no hostname holds one, so such a name is nobody's.
+func nameAsked(host string) string {
+	name := host
+	// An IPv6 address in brackets holds colons of its own; a port follows the bracket.
+	if colon := strings.LastIndexByte(host, ':'); colon >= 0 && !strings.HasSuffix(host, "]") {
+		name = host[:colon]
+	}
+	return lowerASCII(name)
+}
+
+// lowerASCII returns a text with its ASCII letters in lower case and every other character as it is.
+func lowerASCII(text string) string {
+	return strings.Map(func(character rune) rune {
+		if character >= 'A' && character <= 'Z' {
+			return character + ('a' - 'A')
+		}
+		return character
+	}, text)
+}
+
+// arrivedAtLoopback says whether the connection came in on a loopback address of the server,
+// which only a program on the server itself, an SSH tunnel included, can reach.
+func arrivedAtLoopback(r *http.Request) bool {
+	local, isTCP := r.Context().Value(http.LocalAddrContextKey).(*net.TCPAddr)
+	return isTCP && local.IP.IsLoopback()
+}
+
+// refuseForeignSource refuses a POST whose Origin or Referer is not of the panel itself, over
+// HTTPS and under the name this request asks. CrossOriginProtection lets a request pass that has
+// neither Sec-Fetch-Site nor Origin, and believes Sec-Fetch-Site over an Origin that says otherwise.
 func refuseForeignSource(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method == http.MethodPost && (namesAnotherHost(r, "Origin") || namesAnotherHost(r, "Referer")) {
+		if r.Method == http.MethodPost && comesFromElsewhere(r) {
 			http.Error(w, "The request comes from another site.", http.StatusForbidden)
 			return
 		}
@@ -46,15 +173,16 @@ func refuseForeignSource(next http.Handler) http.Handler {
 	})
 }
 
-// namesAnotherHost reports whether the header is sent and holds anything but an address on the
-// host this request asks.
-func namesAnotherHost(r *http.Request, header string) bool {
-	value := r.Header.Get(header)
-	if value == "" {
-		return false
+// comesFromElsewhere reports whether the request carries an Origin that is not exactly the
+// panel's own, or a Referer that is not an address below it.
+func comesFromElsewhere(r *http.Request) bool {
+	own := "https://" + r.Host
+	if slices.ContainsFunc(r.Header.Values("Origin"), func(origin string) bool { return origin != own }) {
+		return true
 	}
-	source, err := url.Parse(value)
-	return err != nil || source.Host != r.Host
+	return slices.ContainsFunc(r.Header.Values("Referer"), func(referer string) bool {
+		return !strings.HasPrefix(referer, own+"/")
+	})
 }
 
 // maxBodyBytes is the largest request body the panel reads.

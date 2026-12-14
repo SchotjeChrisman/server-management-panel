@@ -34,13 +34,15 @@ func renderPart(t *testing.T, name string, data any) string {
 	return html.String()
 }
 
-// renderFrame renders a page inside the frame the way a page file does: its
-// "content" here only prints Page.Content.
+// frameWithContent is the shared templates with a "content" that only prints Page.Content. It is
+// made before any test runs: html/template clones nothing that a test has already rendered.
+var frameWithContent = template.Must(template.Must(shared.Clone()).Parse(`{{define "content"}}<p id="content">{{.Content}}</p>{{end}}`))
+
+// renderFrame renders a page inside the frame the way a page file does.
 func renderFrame(t *testing.T, page Page) string {
 	t.Helper()
-	withContent := template.Must(template.Must(shared.Clone()).Parse(`{{define "content"}}<p id="content">{{.Content}}</p>{{end}}`))
 	var html bytes.Buffer
-	if err := withContent.ExecuteTemplate(&html, "frame", page); err != nil {
+	if err := frameWithContent.ExecuteTemplate(&html, "frame", page); err != nil {
 		t.Fatalf("frame: %v", err)
 	}
 	return html.String()
@@ -174,6 +176,9 @@ func TestFrameTopBar(t *testing.T) {
 		`type="submit" form="sign-out"`,
 		`<h1 class="pf-v6-c-title pf-m-2xl" id="page-title">Admin level</h1>`,
 		`<p id="content">the content</p>`,
+		// On a narrow window the top bar stacks and wraps, which keeps the levels in sight.
+		`<header class="pf-v6-c-masthead">`,
+		`<div class="pf-v6-c-toolbar__content-section pf-m-wrap">`,
 	)
 	if marked := strings.Count(html, "pf-m-current"); marked != 1 {
 		t.Errorf("%d levels marked as current, want 1", marked)
@@ -334,7 +339,7 @@ func TestToolbarButtonKinds(t *testing.T) {
 
 func TestTableWithTickColumn(t *testing.T) {
 	html := renderPart(t, "table", Table{
-		Label: "Resellers", Form: "resellers", Columns: []string{"Reseller", "Package", "Status"},
+		Label: "Resellers", Form: "resellers", Columns: []Column{{Title: "Reseller"}, {Title: "Package"}, {Title: "Status"}},
 		Rows: []Row{
 			{Key: "hostco", Cells: []Cell{{Text: "hostco", Path: "/admin/resellers/hostco"}, {Text: "Reseller_500"}, {Status: Active}}},
 			{Key: "studio9", Ticked: true, Cells: []Cell{{Text: "studio9"}, {Text: "Unlimited"}, {Status: Suspended}}},
@@ -354,9 +359,17 @@ func TestTableWithTickColumn(t *testing.T) {
 }
 
 func TestTableWithoutTickColumn(t *testing.T) {
-	html := renderPart(t, "table", Table{Label: "Users", Columns: []string{"User"}, Rows: []Row{{Key: "anna", Cells: []Cell{{Text: "anna"}}}}})
+	html := renderPart(t, "table", Table{Label: "Users", Columns: []Column{{Title: "User"}}, Rows: []Row{{Key: "anna", Cells: []Cell{{Text: "anna"}}}}})
 	wantAll(t, html, `data-label="User">anna</td>`)
-	wantNone(t, html, "<form", "checkbox", "data-tick-all")
+	wantNone(t, html, "<form", "checkbox", "data-tick-all", nothingFound)
+}
+
+// nothingFound is the line under the titles of a table without rows.
+const nothingFound = `<div class="pf-v6-c-empty-state__body">Nothing found.</div>`
+
+func TestTableWithoutRowsSaysSo(t *testing.T) {
+	html := renderPart(t, "table", Table{Label: "Users", Columns: []Column{{Title: "User"}}})
+	wantAll(t, html, `scope="col">User</th>`, nothingFound)
 }
 
 func TestStatusLabelColours(t *testing.T) {
@@ -389,7 +402,7 @@ func TestListPartsEscapeWhatWasTyped(t *testing.T) {
 		{Label: markup, Path: "/" + markup}, {Label: markup, PostsTo: "/" + markup}, {Label: markup, Opens: markup},
 	}})
 	table := renderPart(t, "table", Table{
-		Label: markup, Form: markup, Columns: []string{markup, "Link", "Status"},
+		Label: markup, Form: markup, Columns: []Column{{Title: markup}, {Title: "Link", SortPath: "/" + markup, Sorted: markup}, {Title: "Status"}},
 		Rows: []Row{{Key: markup, Cells: []Cell{{Text: markup}, {Text: markup, Path: "/" + markup}, {Status: Status(markup)}}}},
 	})
 	dialog := renderPart(t, "confirm-dialog", ConfirmDialog{ID: markup, Title: markup, Text: markup, Confirm: markup, Form: markup, PostsTo: "/" + markup})
@@ -464,6 +477,8 @@ func TestHome(t *testing.T) {
 	})
 	wantAll(t, html,
 		`class="panel-home"`,
+		// Two links beside each other on a narrow window, three from PatternFly's md width on.
+		`<ul class="pf-v6-l-grid pf-m-all-6-col pf-m-all-4-col-on-md pf-m-gutter" role="list">`,
 		`<h2 class="pf-v6-c-card__title-text">Accounts</h2>`,
 		`<a href="/admin/resellers/new">Create reseller</a>`,
 		`<a href="/admin/users">Show all users</a>`,
@@ -491,6 +506,15 @@ func TestStaticFiles(t *testing.T) {
 	if answer.Code != http.StatusNotFound {
 		t.Errorf("GET of a file that does not exist: status %d, want 404", answer.Code)
 	}
+}
+
+// A menu entry that posts is a button in a form. PatternFly lifts the children of an entry above
+// the entry's background; a form without a box of its own left its button under it, where no
+// mouse click reached it.
+func TestStylesheetLeavesEveryFormItsBox(t *testing.T) {
+	answer := httptest.NewRecorder()
+	StaticFiles().ServeHTTP(answer, httptest.NewRequest(http.MethodGet, "/static/panel.css", nil))
+	wantNone(t, answer.Body.String(), "display: contents")
 }
 
 func TestStaticFilesDoNotListFolders(t *testing.T) {

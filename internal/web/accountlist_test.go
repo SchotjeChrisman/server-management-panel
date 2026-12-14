@@ -27,17 +27,17 @@ func TestAccountLists(t *testing.T) {
 	}{
 		{
 			"boss", "/admin/admins", []string{"boss", "second"},
-			[]string{"boss@example.com", `href="/admin/admins/create"`, "Create admin", ">Admin</th>", ">E-mail</th>"},
+			[]string{"boss@example.com", `href="/admin/admins/create"`, "Create admin", `<span class="pf-v6-c-table__text">Admin</span>`, `<span class="pf-v6-c-table__text">E-mail</span>`},
 			[]string{`href="/admin/admins/boss"`},
 		},
 		{
 			"second", "/admin/resellers", []string{"hostco", "webhaus"},
-			[]string{`<a href="/admin/resellers/hostco">hostco</a>`, resellerPackage, ">Reseller</th>", ">Package</th>"},
+			[]string{`<a href="/admin/resellers/hostco">hostco</a>`, resellerPackage, `<span class="pf-v6-c-table__text">Reseller</span>`, `<span class="pf-v6-c-table__text">Package</span>`},
 			[]string{"Create reseller"},
 		},
 		{
 			"boss", "/admin/users", []string{"alice", "bobby", "carol"},
-			[]string{">hostco</td>", ">webhaus</td>", ">boss</td>", ">User</th>", ">Reseller</th>"},
+			[]string{">hostco</td>", ">webhaus</td>", ">boss</td>", `<span class="pf-v6-c-table__text">User</span>`, `<span class="pf-v6-c-table__text">Reseller</span>`},
 			[]string{`href="/admin/users/alice"`, `href="/reseller/users/alice"`},
 		},
 		{
@@ -62,7 +62,7 @@ func TestAccountLists(t *testing.T) {
 			`formaction="`+test.path+`/suspend"`, "Suspend / unsuspend",
 			`<button class="pf-v6-c-button pf-m-danger" type="submit" form="ticked-rows" formaction="`+test.path+`/delete">`,
 			`command="show-modal" commandfor="confirm-delete"`, `<dialog class="pf-v6-c-modal-box pf-m-sm" id="confirm-delete"`,
-			`<form id="ticked-rows" method="post">`, ">Status</th>",
+			`<form id="ticked-rows" method="post">`, `<span class="pf-v6-c-table__text">Status</span>`,
 		)
 		wantNone(t, html, test.absent...)
 	}
@@ -73,7 +73,7 @@ func TestListShowsTheStateOfAnAccount(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
 	asBoss := panel.visitorAs("boss")
-	wantRedirect(t, asBoss.post("/admin/users/suspend", url.Values{"ticked": {"alice"}}), "/admin/users")
+	wantRedirect(t, asBoss.post("/admin/users/suspend", url.Values{"ticked": {"alice"}}), "/admin/users?notice=accounts-suspended")
 	// What a stop of the panel in the middle of creating bobby would leave behind.
 	if _, err := panel.database.Exec("UPDATE accounts SET not_finished = 1 WHERE username = 'bobby'"); err != nil {
 		t.Fatal(err)
@@ -92,7 +92,7 @@ func TestListShowsTheStateOfAnAccount(t *testing.T) {
 		}
 	}
 
-	wantRedirect(t, asBoss.post("/admin/users/delete", url.Values{"ticked": {"bobby"}}), "/admin/users")
+	wantRedirect(t, asBoss.post("/admin/users/delete", url.Values{"ticked": {"bobby"}}), "/admin/users?notice=accounts-deleted")
 	if panel.hasAccount("bobby") {
 		t.Error("the account that was not finished is still there")
 	}
@@ -108,9 +108,9 @@ func TestSuspendTurnsTheMarkAround(t *testing.T) {
 	suspended := func(username string) bool { return panel.account(username).Suspended }
 
 	// hostco suspends its own user; then boss suspends hostco and webhaus in one request.
-	wantRedirect(t, asHostco.post("/reseller/users/suspend", url.Values{"ticked": {"alice"}}), "/reseller/users")
+	wantRedirect(t, asHostco.post("/reseller/users/suspend", url.Values{"ticked": {"alice"}}), "/reseller/users?notice=accounts-suspended")
 	wantRedirect(t, asAlice.get("/user"), "/sign-in")
-	wantRedirect(t, asBoss.post("/admin/resellers/suspend", url.Values{"ticked": {"hostco", "webhaus"}}), "/admin/resellers")
+	wantRedirect(t, asBoss.post("/admin/resellers/suspend", url.Values{"ticked": {"hostco", "webhaus"}}), "/admin/resellers?notice=accounts-suspended")
 	if !suspended("alice") || !suspended("hostco") || !suspended("webhaus") || suspended("bobby") {
 		t.Fatal("suspending did not mark exactly alice, hostco and webhaus")
 	}
@@ -122,7 +122,7 @@ func TestSuspendTurnsTheMarkAround(t *testing.T) {
 
 	// The same button on the same row takes the mark away again. alice was suspended on its
 	// own and stays out.
-	wantRedirect(t, asBoss.post("/admin/resellers/suspend", url.Values{"ticked": {"hostco"}}), "/admin/resellers")
+	wantRedirect(t, asBoss.post("/admin/resellers/suspend", url.Values{"ticked": {"hostco"}}), "/admin/resellers?notice=accounts-suspended")
 	if suspended("hostco") || !suspended("webhaus") || !suspended("alice") {
 		t.Fatal("unsuspending hostco did not take the mark from hostco alone")
 	}
@@ -131,7 +131,7 @@ func TestSuspendTurnsTheMarkAround(t *testing.T) {
 	}
 
 	// A name ticked twice counts once, and no ticked row at all is no error.
-	wantRedirect(t, asBoss.post("/admin/users/suspend", url.Values{"ticked": {"carol", "carol"}}), "/admin/users")
+	wantRedirect(t, asBoss.post("/admin/users/suspend", url.Values{"ticked": {"carol", "carol"}}), "/admin/users?notice=accounts-suspended")
 	if !suspended("carol") {
 		t.Error("a row ticked twice was turned around twice")
 	}
@@ -152,7 +152,7 @@ func TestDeleteAccounts(t *testing.T) {
 	asBoss, asWebhaus, asAlice := panel.visitorAs("boss"), panel.visitorAs("webhaus"), panel.visitorAs("alice")
 
 	// A reseller goes with its users, each system user before the row; its packages go too.
-	wantRedirect(t, asBoss.post("/admin/resellers/delete", url.Values{"ticked": {"hostco"}}), "/admin/resellers")
+	wantRedirect(t, asBoss.post("/admin/resellers/delete", url.Values{"ticked": {"hostco"}}), "/admin/resellers?notice=accounts-deleted")
 	if panel.hasAccount("hostco") || panel.hasAccount("alice") {
 		t.Error("deleting hostco left hostco or its user alice")
 	}
@@ -164,9 +164,9 @@ func TestDeleteAccounts(t *testing.T) {
 		t.Error("the packages of the deleted reseller are still there")
 	}
 
-	wantRedirect(t, asWebhaus.post("/reseller/users/delete", url.Values{"ticked": {"bobby"}}), "/reseller/users")
-	wantRedirect(t, asBoss.post("/admin/admins/delete", url.Values{"ticked": {"second"}}), "/admin/admins")
-	wantRedirect(t, asBoss.post("/admin/users/delete", url.Values{"ticked": {"carol"}}), "/admin/users")
+	wantRedirect(t, asWebhaus.post("/reseller/users/delete", url.Values{"ticked": {"bobby"}}), "/reseller/users?notice=accounts-deleted")
+	wantRedirect(t, asBoss.post("/admin/admins/delete", url.Values{"ticked": {"second"}}), "/admin/admins?notice=accounts-deleted")
+	wantRedirect(t, asBoss.post("/admin/users/delete", url.Values{"ticked": {"carol"}}), "/admin/users?notice=accounts-deleted")
 	for _, username := range []string{"bobby", "second", "carol"} {
 		if panel.hasAccount(username) {
 			t.Errorf("%s was not deleted", username)
@@ -269,22 +269,22 @@ func TestStatusOf(t *testing.T) {
 	}
 }
 
-func TestColumnText(t *testing.T) {
+func TestAccountColumns(t *testing.T) {
 	onPackage := accounts.Account{Email: "alice@example.com", Creator: "hostco", PackageName: "Standard"}
 	byHand := accounts.Account{Creator: "hostco"}
 	tests := []struct {
-		column  string
+		column  listColumn[accounts.Account]
 		account accounts.Account
 		want    string
 	}{
-		{columnEmail, onPackage, "alice@example.com"},
-		{columnPackage, onPackage, "Standard"},
-		{columnPackage, byHand, handSetLimits},
-		{columnCreator, onPackage, "hostco"},
+		{emailColumn, onPackage, "alice@example.com"},
+		{packageColumn, onPackage, "Standard"},
+		{packageColumn, byHand, handSetLimits},
+		{creatorColumn, onPackage, "hostco"},
 	}
 	for _, test := range tests {
-		if got := columnText(test.column, test.account); got != test.want {
-			t.Errorf("columnText(%q) = %q, want %q", test.column, got, test.want)
+		if got := test.column.Cell(test.account); got != (Cell{Text: test.want}) {
+			t.Errorf("the cell of the column %q is %+v, want the text %q", test.column.Title, got, test.want)
 		}
 	}
 }

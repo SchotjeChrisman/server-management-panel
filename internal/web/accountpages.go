@@ -11,8 +11,8 @@ import (
 // account and its Modify page. Admin level and Reseller level share the handlers; what differs
 // between them is written down in a value of this type, in admin.go and reseller.go.
 //
-// The handlers are in the files accountlist.go, createaccount.go, oneaccount.go and
-// modifyaccount.go.
+// The handlers are in the files accountlist.go, createaccount.go, oneaccount.go,
+// modifyaccount.go, sendmessage.go and welcomemessage.go.
 type accountPages struct {
 	site  *site
 	level accounts.Level
@@ -21,8 +21,9 @@ type accountPages struct {
 
 	list            Link // the list; the suspend and delete routes and the account pages are below its path
 	listDescription string
-	columns         []string // the columns between the name and the status: columnEmail and the others
-	listLinks       []Link   // other pages, linked after the buttons above the list
+	searchLabel     string                         // what the list's empty search box says: "Find a reseller"
+	columns         []listColumn[accounts.Account] // the columns between the name and the status: emailColumn and the others
+	listLinks       []Link                         // other pages, linked after the buttons above the list
 
 	create            Link // the create form; no Path: these accounts are not created here
 	createDescription string
@@ -39,11 +40,20 @@ type accountPages struct {
 //	GET  /admin/resellers                     the list
 //	POST /admin/resellers/suspend             suspend or unsuspend the ticked rows
 //	POST /admin/resellers/delete              delete the ticked rows
+//	POST /admin/resellers/message             the form of a message to the ticked rows
+//	POST /admin/resellers/message/send        send that message
 //	GET  /admin/resellers/{username}          one account
 //	GET  /admin/resellers/{username}/modify   its Modify page
 //	POST /admin/resellers/{username}/modify   either form of the Modify page
+//	POST /admin/resellers/{username}/sign-in-as   go on as that account
+//	POST /admin/resellers/{username}/comments     save the comment on that account
 //
-// and the create form at its own path, with GET and POST.
+// and the create form at its own path, with GET and POST, together with the welcome message
+// of the accounts it creates:
+//
+//	GET  /admin/resellers/welcome-message         the page that edits it
+//	POST /admin/resellers/welcome-message         save it
+//	POST /admin/resellers/welcome-message/reset   go back to the default
 func (pages accountPages) addRoutes(mux *http.ServeMux) {
 	at := func(handler levelHandler) http.Handler {
 		return pages.site.at(pages.level, handler)
@@ -51,14 +61,24 @@ func (pages accountPages) addRoutes(mux *http.ServeMux) {
 	mux.Handle("GET "+pages.list.Path, at(pages.showList))
 	mux.Handle("POST "+pages.suspendPath(), at(pages.suspend))
 	mux.Handle("POST "+pages.deletePath(), at(pages.delete))
+	mux.Handle("POST "+pages.messagePath(), at(pages.writeMessage))
+	mux.Handle("POST "+pages.sendMessagePath(), at(pages.sendMessage))
 	if pages.create.Path != "" {
 		mux.Handle("GET "+pages.create.Path, at(pages.createForm))
 		mux.Handle("POST "+pages.create.Path, at(pages.createAccount))
+		mux.Handle("GET "+pages.welcomePath(), at(pages.welcomeForm))
+		mux.Handle("POST "+pages.welcomePath(), at(pages.saveWelcome))
+		mux.Handle("POST "+pages.resetWelcomePath(), at(pages.resetWelcome))
+	}
+	// Nobody signs in as an admin.
+	if pages.role != accounts.RoleAdmin {
+		mux.Handle("POST "+pages.signInAsPath("{username}"), at(pages.signInAs))
 	}
 	if pages.hasAccountPages {
 		mux.Handle("GET "+pages.accountPath("{username}"), at(pages.showAccount))
 		mux.Handle("GET "+pages.modifyPath("{username}"), at(pages.modifyForm))
 		mux.Handle("POST "+pages.modifyPath("{username}"), at(pages.modify))
+		mux.Handle("POST "+pages.commentsPath("{username}"), at(pages.saveComments))
 	}
 }
 

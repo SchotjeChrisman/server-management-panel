@@ -24,6 +24,7 @@ func (pages accountPages) showCreateForm(w http.ResponseWriter, r *http.Request,
 			{Kind: Text, Name: accounts.FieldEmail, Label: "E-mail", Value: typed.Email, Required: true, Autocomplete: "off"},
 			{Kind: Password, Name: accounts.FieldPassword, Label: "Password", Required: true, Wide: true, Help: passwordHelp, Autocomplete: "new-password"},
 		},
+		Links: []Link{pages.welcomePage()},
 	}
 	// An admin has no package; a reseller or a user is given one of the creator's own.
 	if kind := accounts.PackageKindFor(pages.role); kind != "" {
@@ -37,7 +38,7 @@ func (pages accountPages) showCreateForm(w http.ResponseWriter, r *http.Request,
 	if fieldError != nil {
 		form = form.withError(fieldError)
 	}
-	showInFrame(w, status, actor, pages.level, "one-form", Page{
+	showInFrame(w, r, status, actor, pages.level, "one-form", Page{
 		Title:       pages.create.Name,
 		Description: pages.createDescription,
 		Breadcrumb:  pages.aboveCreateForm(),
@@ -77,11 +78,17 @@ func (pages accountPages) createAccount(w http.ResponseWriter, r *http.Request, 
 		}
 		return
 	}
+	noteActivity(r, "Create "+string(created.Role)+" "+created.Username, created.Username)
+	wasWelcomed := pages.welcome(r, actor, created)
 	if pages.createIsUnderList {
-		http.Redirect(w, r, pages.list.Path, http.StatusSeeOther)
+		notice := noticeAccountCreated
+		if !wasWelcomed {
+			notice = noticeAccountCreatedUnwelcomed
+		}
+		sendOnWithNotice(w, r, pages.list.Path, notice)
 		return
 	}
-	pages.showCreated(w, actor, created)
+	pages.showCreated(w, r, actor, created, wasWelcomed)
 }
 
 // createWithRole calls the create method for the role of these pages. The role is the one the
@@ -96,15 +103,33 @@ func (pages accountPages) createWithRole(ctx context.Context, actor accounts.Acc
 	return pages.site.accounts.CreateUser(ctx, actor, typed)
 }
 
+// Created is the data of the page "account-created": what creating the account did, and the
+// form for a first comment on it.
+type Created struct {
+	Warning  Alert // what did not work although the account exists; no Title: nothing
+	Steps    []string
+	Comments Form
+}
+
 // showCreated answers a create form with what was done. The page has no address of its own.
-func (pages accountPages) showCreated(w http.ResponseWriter, actor accounts.Account, created accounts.Account) {
-	showInFrame(w, http.StatusOK, actor, pages.level, "account-created", Page{
-		Title:      pages.noun + " " + created.Username + " created",
-		Breadcrumb: []Link{pages.home(), pages.create},
-		Content: []string{
+// wasWelcomed says whether the welcome message reached the new account's Message system.
+func (pages accountPages) showCreated(w http.ResponseWriter, r *http.Request, actor accounts.Account, created accounts.Account, wasWelcomed bool) {
+	content := Created{
+		Steps: []string{
 			"System user " + created.Username + " created",
 			"Home folder /home/" + created.Username + " created",
 			"Package " + created.PackageName + " given",
 		},
+		Comments: pages.commentsForm(created.Username, ""),
+	}
+	if wasWelcomed {
+		content.Steps = append(content.Steps, "Welcome message put into the Message system of "+created.Username)
+	} else {
+		content.Warning = Alert{Kind: Warning, Title: "The welcome message was not stored", Text: welcomeNotStored}
+	}
+	showInFrame(w, r, http.StatusOK, actor, pages.level, "account-created", Page{
+		Title:      pages.noun + " " + created.Username + " created",
+		Breadcrumb: []Link{pages.home(), pages.create},
+		Content:    content,
 	})
 }

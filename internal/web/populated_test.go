@@ -2,10 +2,15 @@ package web
 
 import (
 	"context"
+	"crypto/pbkdf2"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/base64"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -41,6 +46,18 @@ var populated struct {
 
 func newPopulatedPanel(t *testing.T) *testPanel {
 	t.Helper()
+	return newTestPanelIn(t, populatedFolder(t))
+}
+
+// newPopulatedPanelAt starts a populated panel that reads the time from a clock the test moves.
+func newPopulatedPanelAt(t *testing.T, clock *testClock) *testPanel {
+	t.Helper()
+	return startTestPanel(t, populatedFolder(t), panelHostname, clock.Now)
+}
+
+// populatedFolder returns a new folder that holds a copy of the populated panel's database file.
+func populatedFolder(t *testing.T) string {
+	t.Helper()
 	populated.once.Do(func() { populated.database = populatedDatabase(t) })
 	if populated.database == nil {
 		t.Fatal("the populated panel could not be made; the first test that asked for it says why")
@@ -49,7 +66,7 @@ func newPopulatedPanel(t *testing.T) *testPanel {
 	if err := os.WriteFile(filepath.Join(folder, databaseFile), populated.database, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return newTestPanelIn(t, folder)
+	return folder
 }
 
 func populatedDatabase(t *testing.T) []byte {
@@ -81,6 +98,10 @@ func populatedDatabase(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 
+	for _, username := range []string{"boss", "second", "hostco", "webhaus", "alice", "bobby", "carol"} {
+		storeQuickPassword(t, panel.database, username)
+	}
+
 	// Every change above is committed, so the file is whole although the database is still open.
 	database, err := os.ReadFile(filepath.Join(folder, databaseFile))
 	if err != nil {
@@ -97,16 +118,40 @@ func (panel *testPanel) addPackage(owner accounts.Account, kind accounts.Package
 	}
 }
 
-// state is everything the panel has stored about accounts and packages, as a text to compare.
-// A request that "changes nothing" leaves it the same, password hashes and session moments included.
+// stateTables are the tables that hold what the panel has stored about accounts and packages,
+// the comments on accounts and their appearance, and the messages, tickets and welcome messages.
+var stateTables = []string{
+	"accounts", "packages", "account_comments", "preferences",
+	"messages", "message_entries", "message_copies", "ticket_options", "message_copy_addresses", "welcome_messages",
+	"activity", "api_tokens", "notification_settings", "settings",
+}
+
+// state is everything in stateTables as a text to compare. A request that "changes nothing"
+// leaves it the same, password hashes and session moments included.
 func (panel *testPanel) state() string {
 	panel.t.Helper()
-	return panel.rowsOf("accounts") + panel.rowsOf("packages")
+	return panel.stateOf(stateTables)
+}
+
+// stateBesideActivity is state without the Activity log, for a request that changes nothing
+// else and is written to the log.
+func (panel *testPanel) stateBesideActivity() string {
+	panel.t.Helper()
+	return panel.stateOf(slices.DeleteFunc(slices.Clone(stateTables), func(table string) bool { return table == "activity" }))
+}
+
+func (panel *testPanel) stateOf(tables []string) string {
+	panel.t.Helper()
+	var state strings.Builder
+	for _, table := range tables {
+		state.WriteString(table + ":\n" + panel.rowsOf(table))
+	}
+	return state.String()
 }
 
 func (panel *testPanel) rowsOf(table string) string {
 	panel.t.Helper()
-	rows, err := panel.database.Query("SELECT * FROM " + table + " ORDER BY 1, 2, 3")
+	rows, err := panel.database.Query("SELECT * FROM " + table)
 	if err != nil {
 		panel.t.Fatal(err)
 	}
@@ -115,7 +160,7 @@ func (panel *testPanel) rowsOf(table string) string {
 	if err != nil {
 		panel.t.Fatal(err)
 	}
-	var text strings.Builder
+	var lines []string
 	for rows.Next() {
 		values := make([]any, len(columns))
 		places := make([]any, len(columns))
@@ -125,12 +170,14 @@ func (panel *testPanel) rowsOf(table string) string {
 		if err := rows.Scan(places...); err != nil {
 			panel.t.Fatal(err)
 		}
-		fmt.Fprintln(&text, values...)
+		lines = append(lines, fmt.Sprintln(values...))
 	}
 	if err := rows.Err(); err != nil {
 		panel.t.Fatal(err)
 	}
-	return text.String()
+	// The tables have keys of one to three columns, so the rows are put in order here.
+	slices.Sort(lines)
+	return strings.Join(lines, "")
 }
 
 // account reads one account from the database and fails the test when it is not there.
@@ -271,5 +318,27 @@ func wantEachRefused(t *testing.T, panel *testPanel, visitor *visitor, path stri
 		if panel.state() != before {
 			t.Fatalf("%s: the refused form changed what is stored", test.why)
 		}
+	}
+}
+
+// quickRounds is the round count the stored passwords of test accounts are swapped to. Verify
+// reads the count from the stored form, so signing in works as before; with the rounds of a
+// real hash every sign-in of a test takes seconds under the race detector, and the tests
+// together more than the ten minutes a package gets.
+const quickRounds = 1000
+
+// storeQuickPassword stores the password a test account already has in a form that is quick
+// to verify. A password set through the panel afterwards is hashed as always.
+func storeQuickPassword(t *testing.T, database *sql.DB, username string) {
+	t.Helper()
+	salt := []byte("a salt for tests")
+	key, err := pbkdf2.Key(sha256.New, passwordOf(username), salt, quickRounds, sha256.Size)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoding := base64.RawStdEncoding
+	stored := fmt.Sprintf("pbkdf2-sha256$%d$%s$%s", quickRounds, encoding.EncodeToString(salt), encoding.EncodeToString(key))
+	if _, err := database.Exec("UPDATE accounts SET password_hash = ? WHERE username = ?", stored, username); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -1,0 +1,36 @@
+{{/* One ticket with its entries. Takes a Page whose Content is a TicketPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{with .Content.SetStatus}}{{if .Action}}
+  <div class="pf-v6-l-stack__item">
+    <form class="panel-set-status" method="post" action="{{.Action}}">
+      <label for="set-status">Set current message to</label>
+      <span class="pf-v6-c-form-control">
+        <select id="set-status" name="{{.Name}}">
+          {{range .Options}}<option value="{{.Value}}"{{if eq .Value $.Content.SetStatus.Chosen}} selected{{end}}>{{.Label}}</option>{{end}}
+        </select>
+        <span class="pf-v6-c-form-control__utilities">
+          <span class="pf-v6-c-form-control__toggle-icon">{{template "icon-select-caret"}}</span>
+        </span>
+      </span>
+      <span>without adding a reply.</span>
+      <button class="pf-v6-c-button pf-m-secondary" type="submit">
+        <span class="pf-v6-c-button__text">Save</span>
+      </button>
+    </form>
+  </div>
+  {{end}}{{end}}
+  {{range .Content.Entries}}
+  <div class="pf-v6-l-stack__item">{{template "entry" .}}</div>
+  {{end}}
+  <div class="pf-v6-l-stack__item">
+    {{if .Content.Reply.Action}}
+    <h2 class="pf-v6-c-title pf-m-xl">Reply to ticket</h2>
+    {{template "form" .Content.Reply}}
+    {{else}}
+    <p class="panel-description">This ticket is closed. It takes no more replies from you.</p>
+    {{end}}
+  </div>
+</div>
+{{end}}

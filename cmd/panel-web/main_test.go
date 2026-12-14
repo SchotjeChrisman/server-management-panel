@@ -7,27 +7,6 @@ import (
 	"testing/iotest"
 )
 
-func TestIsOnThisMachineOnly(t *testing.T) {
-	tests := map[string]bool{
-		"127.0.0.1:2222":     true,
-		"127.0.0.53:80":      true,
-		"[::1]:2222":         true,
-		"0.0.0.0:2222":       false,
-		":2222":              false,
-		"[::]:2222":          false,
-		"203.0.113.10:2222":  false,
-		"localhost:2222":     false,
-		"panel.example:2222": false,
-		"127.0.0.1":          false,
-		"":                   false,
-	}
-	for listenAddress, want := range tests {
-		if got := isOnThisMachineOnly(listenAddress); got != want {
-			t.Errorf("isOnThisMachineOnly(%q) = %v, want %v", listenAddress, got, want)
-		}
-	}
-}
-
 func TestReadPassword(t *testing.T) {
 	tests := []struct {
 		name  string

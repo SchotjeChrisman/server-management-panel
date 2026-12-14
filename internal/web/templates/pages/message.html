@@ -1,0 +1,16 @@
+{{/* One message. It is not a ticket, so there is nothing to reply to. Takes a Page whose
+     Content is a MessagePage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">{{template "entry" .Content.Entry}}</div>
+  <div class="pf-v6-l-stack__item">
+    <form method="post" action="{{.Content.DeletePath}}">
+      <input type="hidden" name="ticked" value="{{.Content.Number}}">
+      <button class="pf-v6-c-button pf-m-secondary" type="submit">
+        <span class="pf-v6-c-button__text">Delete</span>
+      </button>
+    </form>
+  </div>
+</div>
+{{end}}

@@ -1,5 +1,13 @@
 /* What PatternFly does not give. Everything else is PatternFly's own. */
 
+:root {
+  /* How far the page column, 1126px wide and centred, stands from the window's edge. */
+  --panel-page-edge: max(var(--pf-t--global--spacer--inset--page-chrome), (100% - 70.375rem) / 2);
+  /* The drawings underline no link. PatternFly's underline stays for the link under the
+     mouse or with focus. */
+  --pf-t--global--text-decoration--link--line--default: var(--pf-t--global--text-decoration--line--100);
+}
+
 /* The drawings put the top bar and the page in one centred column, 1126px
    wide. PatternFly keeps its own inset around both, so the column is that
    much wider. */
@@ -43,17 +51,39 @@
   text-align: center;
 }
 
-/* A home page: the groups of links, and beside them the panel with figures. */
+/* A home page: the groups of links, and beside them the panel with figures, as wide as
+   drawn. PatternFly's grid has no column of that width. Below PatternFly's lg width the
+   panel goes under the groups. */
 .panel-home {
   display: grid;
-  grid-template-columns: 1fr 18.75rem;
   gap: var(--pf-t--global--spacer--md);
   align-items: start;
+}
+
+@media (min-width: 62rem) {
+  .panel-home {
+    grid-template-columns: 1fr 18.75rem;
+  }
 }
 
 /* PatternFly's form is one column; the drawings put short fields beside each other. */
 .panel-form {
   --pf-v6-c-form--m-limit-width--MaxWidth: 38rem;
+}
+
+/* The drawings put the submit button one gap under the last field; PatternFly adds a margin. */
+.pf-v6-c-form {
+  --pf-v6-c-form__group--m-action--MarginBlockStart: 0;
+}
+
+/* PatternFly draws the focus outline of a text box, a select and a search box inside the field, a box in a
+   box. On the field's edge, where PatternFly has it for a text area, it is one box. */
+.pf-v6-c-form-control {
+  --pf-v6-c-form-control--OutlineOffset: 0;
+}
+
+.pf-v6-c-text-input-group {
+  --pf-v6-c-text-input-group__text-input--OutlineOffset: 0;
 }
 
 .panel-form.panel-columns-3 {
@@ -87,10 +117,50 @@
 }
 
 .panel-user-menu {
-  inset: 3.5rem max(var(--pf-t--global--spacer--inset--page-chrome), (100% - 70.375rem) / 2) auto auto;
+  inset: 3.5rem var(--panel-page-edge) auto auto;
   margin: 0;
   border: 0;
   padding: 0;
+}
+
+/* The menu of a row and the choice of rows per page are native popovers as
+   well. Each hangs under the button that opens it, which the browser takes as
+   its anchor, and moves to another side where it would leave the window. A
+   browser without anchor positioning keeps its own place for a popover, the
+   middle of the window, so its inset and margin are only taken away where the
+   menu can be placed. */
+.panel-menu:not(:popover-open) {
+  display: none;
+}
+
+.panel-menu {
+  border: 0;
+  padding: 0;
+}
+
+@supports (position-area: block-end) {
+  .panel-menu {
+    inset: auto;
+    margin: 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+/* An entry of a menu that posts is a form around its button. The form is laid out as
+   PatternFly lays out the button of an entry. It keeps a box of its own: PatternFly lifts the
+   children of an entry above the entry's background, and a button in a form without a box
+   stayed under it and took no click. */
+.pf-v6-c-menu__list-item > form {
+  display: flex;
+  flex-basis: 100%;
+}
+
+/* The search box of a list, as wide as drawn where the toolbar has the room, and narrower
+   before the toolbar would wrap to a second row. */
+.panel-search {
+  flex: 1 1 12rem;
+  max-width: 18.75rem;
 }
 
 /* The confirm dialog is a native dialog dressed as PatternFly's modal box.
@@ -111,8 +181,16 @@ dialog.pf-v6-c-modal-box::backdrop {
   background: var(--pf-t--global--background--color--backdrop--default);
 }
 
-/* The message in the corner sits in a native dialog only so that its close
-   button works without a script; it must not look like a dialog. */
+/* The message in the corner, where and as wide as drawn: in the top right corner of the
+   page column, under the top bar. */
+.pf-v6-c-alert-group.pf-m-toast {
+  --pf-v6-c-alert-group--m-toast--InsetBlockStart: 5.25rem;
+  --pf-v6-c-alert-group--m-toast--InsetInlineEnd: var(--panel-page-edge);
+  --pf-v6-c-alert-group--m-toast--MaxWidth: 25rem;
+}
+
+/* It sits in a native dialog only so that its close button works without a
+   script; it must not look like a dialog. */
 .panel-message {
   all: unset;
   display: block;
@@ -120,4 +198,67 @@ dialog.pf-v6-c-modal-box::backdrop {
 
 .panel-message:not([open]) {
   display: none;
+}
+
+/* The link under the form of a bare page, as drawn under the sign-in forms. */
+.panel-under-form {
+  margin-block-start: var(--pf-t--global--spacer--lg);
+}
+
+/* Recovery codes and the key of an authenticator app are typed over by hand:
+   letters of one width, and the codes in two columns. */
+.panel-codes,
+.panel-key {
+  font-family: var(--pf-t--global--font--family--mono);
+}
+
+.panel-codes {
+  columns: 2;
+  max-width: 20rem;
+}
+
+.panel-key {
+  overflow-wrap: anywhere;
+}
+
+/* A message, an entry of a ticket and the text shown while tickets are off
+   are shown as they were typed: line breaks stay, and a long word wraps. */
+.panel-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The line above a ticket that sets its status without a reply. */
+.panel-set-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--md);
+}
+
+.panel-set-status .pf-v6-c-form-control {
+  width: 8rem;
+}
+
+/* A sentence with its controls inside it, such as "Blacklist IPs after [10]
+   failed sign-in attempts". */
+.panel-sentence,
+.panel-sentence__part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--sm);
+}
+
+.panel-sentence .pf-v6-c-form-control {
+  width: 4.5rem;
+}
+
+.panel-sentence .pf-v6-c-form-control:has(select) {
+  width: 7.5rem;
+}
+
+/* Tick boxes that follow each other stand closer than fields do. */
+.panel-ticks {
+  row-gap: var(--pf-t--global--spacer--sm);
 }

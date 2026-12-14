@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"slices"
 
 	"serverpanel/internal/accounts"
 )
@@ -26,13 +25,29 @@ func writeHTML(w http.ResponseWriter, status int, html []byte) {
 	w.Write(html)
 }
 
-// showInFrame answers with a page inside the frame. It fills in what the top bar shows: who is
-// signed in, the levels that account has, and the level this page belongs to.
-func showInFrame(w http.ResponseWriter, status int, actor accounts.Account, level accounts.Level, name string, page Page) {
+// showInFrame answers with a page inside the frame. It fills in what the frame shows: who is
+// signed in and who works in that session, the levels that account has, the level this page
+// belongs to, the appearance the account chose, how much waits for the account, and the notice
+// the address asks for when the page has no message of its own. r is the request as its level
+// guard handed it on.
+func showInFrame(w http.ResponseWriter, r *http.Request, status int, actor accounts.Account, level accounts.Level, name string, page Page) {
+	waiting, err := waitingFor(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	page.Waiting = waitingText(waiting)
+	page.MessagesPath = messageSystemPath(highestLevel(actor))
 	page.Username = actor.Username
+	page.ActingFor = sessionOf(r).ActingFor
 	page.Level = levelLink(level)
 	for _, held := range accounts.Levels(actor.Role) {
 		page.Levels = append(page.Levels, levelLink(held))
+	}
+	page.PrefersDark = prefersDark(r)
+	page.ReturnPath = returnPath(r)
+	if page.Message.Title == "" {
+		page.Message = noticeOf(r)
 	}
 	showPage(w, status, name, page)
 }
@@ -68,17 +83,39 @@ func errorForForm(w http.ResponseWriter, err error) *accounts.FieldError {
 	return nil
 }
 
+// answerServiceError answers a request whose page could not be put together because the account
+// service returned an error: ErrNotAllowed as a refusal, anything else as a failure of the panel.
+func answerServiceError(w http.ResponseWriter, err error) {
+	if errors.Is(err, accounts.ErrNotAllowed) {
+		refuse(w)
+		return
+	}
+	fail(w, err)
+}
+
 // withError returns the form with the error shown where it belongs: under the field it names,
 // or above the fields when it names none. For that the form's fields carry the names the account
 // service uses (accounts.FieldUsername and the others). form is one built for this request.
 func (form Form) withError(fieldError *accounts.FieldError) Form {
-	position := slices.IndexFunc(form.Fields, func(field Field) bool { return field.Name == fieldError.Field })
-	if position < 0 {
+	if !showErrorUnder(form.Fields, fieldError) {
 		form.Error = fieldError.Message
-		return form
 	}
-	form.Fields[position].Error = fieldError.Message
 	return form
+}
+
+// showErrorUnder puts an error under the field it names, among these fields and the inputs of
+// their sentences, and says whether one of them has that name.
+func showErrorUnder(fields []Field, fieldError *accounts.FieldError) bool {
+	for position := range fields {
+		if fields[position].Name == fieldError.Field {
+			fields[position].Error = fieldError.Message
+			return true
+		}
+		if showErrorUnder(fields[position].Inputs, fieldError) {
+			return true
+		}
+	}
+	return false
 }
 
 // Problem is the data of the page "problem": a request that was refused or that failed.

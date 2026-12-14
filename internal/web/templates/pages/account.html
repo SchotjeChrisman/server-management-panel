@@ -1,7 +1,16 @@
-{{/* The page of one account. Takes a Page whose Content is a list of Detail. */}}
+{{/* The page of one account. Takes a Page whose Content is an AccountPage. */}}
 {{template "frame" .}}
 {{define "content"}}
-{{template "card-start" "Account"}}
-{{template "description-list" .Content}}
-{{template "card-end"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Account"}}
+    {{template "description-list" .Content.Details}}
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Comments"}}
+    {{template "form" .Content.Comments}}
+    {{template "card-end"}}
+  </div>
+</div>
 {{end}}

@@ -1,6 +1,7 @@
 {{/* "form" takes a Form. */}}
 {{define "form"}}
 <form class="pf-v6-c-form pf-m-limit-width panel-form panel-columns-{{.Columns}}" method="post" action="{{.Action}}">
+  {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
   {{if .Error}}<div class="pf-v6-c-form__alert">{{template "alert" .ErrorAlert}}</div>{{end}}
   <div class="panel-fields">
     {{range .Fields}}{{template "field" .}}{{end}}
@@ -14,10 +15,24 @@
               <span class="pf-v6-c-button__text">{{.Submit}}</span>
             </button>
           </div>
+          {{range .OtherSubmits}}
+          <div class="pf-v6-c-action-list__item">
+            <button class="pf-v6-c-button pf-m-secondary" type="submit" formaction="{{.Path}}">
+              <span class="pf-v6-c-button__text">{{.Name}}</span>
+            </button>
+          </div>
+          {{end}}
           {{if .CancelPath}}
           <div class="pf-v6-c-action-list__item">
             <a class="pf-v6-c-button pf-m-link" href="{{.CancelPath}}">
               <span class="pf-v6-c-button__text">Cancel</span>
+            </a>
+          </div>
+          {{end}}
+          {{range .Links}}
+          <div class="pf-v6-c-action-list__item">
+            <a class="pf-v6-c-button pf-m-link" href="{{.Path}}">
+              <span class="pf-v6-c-button__text">{{.Name}}</span>
             </a>
           </div>
           {{end}}
@@ -47,6 +62,55 @@
     {{template "field-help" .}}
   </div>
 </div>
+{{else if eq .Kind "checkbox"}}
+<div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}">
+  <div class="pf-v6-c-form__group-control">
+    <div class="pf-v6-c-check">
+      <input class="pf-v6-c-check__input" type="checkbox" id="field-{{.Name}}" name="{{.Name}}"{{if .Checked}} checked{{end}}{{if or .Error .Help}} aria-describedby="field-{{.Name}}-help"{{end}}>
+      <label class="pf-v6-c-check__label" for="field-{{.Name}}">{{.Label}}</label>
+    </div>
+    {{template "field-help" .}}
+  </div>
+</div>
+{{else if eq .Kind "switch"}}
+{{/* The switch attribute makes it a switch where the browser knows one; the role says so to
+     every other browser, and PatternFly draws it either way. */}}
+<div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}">
+  <div class="pf-v6-c-form__group-control">
+    <label class="pf-v6-c-switch" for="field-{{.Name}}">
+      <input class="pf-v6-c-switch__input" type="checkbox" switch role="switch" id="field-{{.Name}}" name="{{.Name}}"{{if .Checked}} checked{{end}}{{if or .Error .Help}} aria-describedby="field-{{.Name}}-help"{{end}}>
+      <span class="pf-v6-c-switch__toggle"></span>
+      <span class="pf-v6-c-switch__label">{{.Label}}</span>
+    </label>
+    {{template "field-help" .}}
+  </div>
+</div>
+{{else if eq .Kind "sentence"}}
+<div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}">
+  <div class="pf-v6-c-form__group-control">
+    <div class="panel-sentence">
+      {{range $input := .Inputs}}
+      <label class="panel-sentence__part" for="field-{{.Name}}">
+        {{.Label}}
+        <span class="pf-v6-c-form-control{{if .Error}} pf-m-error{{end}}">
+          {{if eq .Kind "select"}}
+          <select id="field-{{.Name}}" name="{{.Name}}"{{template "field-attributes" .}}>
+            {{range .Options}}<option value="{{.Value}}"{{if eq .Value $input.Value}} selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+          <span class="pf-v6-c-form-control__utilities">
+            <span class="pf-v6-c-form-control__toggle-icon">{{template "icon-select-caret"}}</span>
+          </span>
+          {{else}}
+          <input type="text" inputmode="numeric" id="field-{{.Name}}" name="{{.Name}}" value="{{.Value}}" autocomplete="off"{{template "field-attributes" .}}>
+          {{end}}
+        </span>
+        {{.After}}
+      </label>
+      {{end}}
+    </div>
+    {{range .Inputs}}{{template "field-help" .}}{{end}}
+  </div>
+</div>
 {{else}}
 <div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}">
   <div class="pf-v6-c-form__group-label">
@@ -55,13 +119,18 @@
     </label>
   </div>
   <div class="pf-v6-c-form__group-control">
-    <span class="pf-v6-c-form-control{{if .Required}} pf-m-required{{end}}{{if .Error}} pf-m-error{{end}}">
+    <span class="pf-v6-c-form-control{{if .Required}} pf-m-required{{end}}{{if .Error}} pf-m-error{{end}}{{if eq .Kind "textarea"}} pf-m-textarea pf-m-resize-vertical{{end}}{{if .Disabled}} pf-m-disabled{{end}}">
       {{if eq .Kind "select"}}
       <select id="field-{{.Name}}" name="{{.Name}}"{{template "field-attributes" .}}>
         {{range .Options}}<option value="{{.Value}}"{{if eq .Value $.Value}} selected{{end}}>{{.Label}}</option>{{end}}
       </select>
+      {{else if eq .Kind "textarea"}}
+      {{/* A browser drops one line feed right after the opening tag, so one is written there:
+           a text that begins with a line feed keeps it. */}}
+      <textarea id="field-{{.Name}}" name="{{.Name}}" rows="{{if .Rows}}{{.Rows}}{{else}}4{{end}}"{{template "field-attributes" .}}>
+{{.Value}}</textarea>
       {{else}}
-      <input type="{{.Kind}}" id="field-{{.Name}}" name="{{.Name}}"{{if ne .Kind "password"}} value="{{.Value}}"{{end}}{{if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}{{template "field-attributes" .}}>
+      <input type="{{.Kind}}" id="field-{{.Name}}" name="{{.Name}}"{{if ne .Kind "password"}} value="{{.Value}}"{{end}}{{if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}{{if .Numeric}} inputmode="numeric"{{end}}{{template "field-attributes" .}}>
       {{end}}
       {{if or .Error (eq .Kind "select")}}
       <span class="pf-v6-c-form-control__utilities">
@@ -76,8 +145,8 @@
 {{end}}
 {{end}}
 
-{{/* The attributes a text box and a select share. Takes a Field. */}}
-{{define "field-attributes"}}{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if or .Error .Help}} aria-describedby="field-{{.Name}}-help"{{end}}{{end}}
+{{/* The attributes a text box, a text area and a select share. Takes a Field. */}}
+{{define "field-attributes"}}{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if or .Error .Help}} aria-describedby="field-{{.Name}}-help"{{end}}{{if .Disabled}} disabled{{end}}{{end}}
 
 {{/* The line under a control: the error if there is one, else the helper text. Takes a Field. */}}
 {{define "field-help"}}

@@ -1,0 +1,38 @@
+{{/* The Message system. Takes a Page whose Content is a MessageSystem. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{if .Content.SendsTickets}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <h2 class="pf-v6-c-title pf-m-xl">Your tickets</h2>
+      <div class="pf-v6-c-action-list">
+        <div class="pf-v6-c-action-list__item">
+          <a class="pf-v6-c-button pf-m-primary" href="{{.Content.CreateTicket.Path}}">
+            <span class="pf-v6-c-button__text">{{.Content.CreateTicket.Name}}</span>
+          </a>
+        </div>
+        <div class="pf-v6-c-action-list__item">
+          <a class="pf-v6-c-button pf-m-link" href="{{.Content.OtherTickets.Path}}">
+            <span class="pf-v6-c-button__text">{{.Content.OtherTickets.Name}}</span>
+          </a>
+        </div>
+      </div>
+    </div>
+    {{template "table" .Content.Tickets}}
+  </div>
+  {{end}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <h2 class="pf-v6-c-title pf-m-xl">Messages</h2>
+      <button class="pf-v6-c-button pf-m-secondary" type="submit" form="{{.Content.Messages.Form}}" formaction="{{.Content.DeletePath}}">
+        <span class="pf-v6-c-button__text">Delete selected</span>
+      </button>
+    </div>
+    {{template "table" .Content.Messages}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "form" .Content.CopyAddress}}
+  </div>
+</div>
+{{end}}

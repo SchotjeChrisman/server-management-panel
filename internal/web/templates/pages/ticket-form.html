@@ -1,0 +1,12 @@
+{{/* The form a ticket is written on, or what the side above says while it takes no tickets.
+     Takes a Page whose Content is a TicketForm. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{if .Content.IsOff}}
+{{/* The text is somebody's own words. Each part is written through the template, which
+     escapes it; a link is the only markup, and this template writes it. */}}
+<p class="panel-text">{{range .Content.OffText}}{{if .LinkTo}}<a href="{{.LinkTo}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{else}}The ticket system is turned off.{{end}}</p>
+{{else}}
+{{template "form" .Content.Form}}
+{{end}}
+{{end}}

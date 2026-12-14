@@ -37,7 +37,7 @@
     {{range .Groups}}
     <div class="pf-v6-l-stack__item">
       {{template "card-start" .Title}}
-      <ul class="pf-v6-l-grid pf-m-all-4-col pf-m-gutter" role="list">
+      <ul class="pf-v6-l-grid pf-m-all-6-col pf-m-all-4-col-on-md pf-m-gutter" role="list">
         {{range .Links}}<li class="pf-v6-l-grid__item"><a href="{{.Path}}">{{.Name}}</a></li>{{end}}
       </ul>
       {{template "card-end"}}
@@ -48,6 +48,20 @@
     {{template "card-start" .PanelTitle}}
     {{template "description-list" .Figures}}
     {{template "card-end"}}
+  </div>
+</div>
+{{end}}
+
+{{/* "entry" takes an EntryCard: one text of a ticket, or a message, with who wrote it and
+     when. The text keeps its line breaks. */}}
+{{define "entry"}}
+<div class="pf-v6-c-card">
+  <div class="pf-v6-c-card__body">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <strong>{{.Author}}</strong>
+      <span class="panel-description">{{.Moment}}</span>
+    </div>
+    <p class="panel-text">{{.Text}}</p>
   </div>
 </div>
 {{end}}

@@ -1,0 +1,228 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+
+	"serverpanel/internal/accounts"
+	"serverpanel/internal/settings"
+)
+
+// This file holds Administrator settings: two cards, each a form that saves all of its fields
+// or none. The settings and their rules are in the package settings; a field here carries the
+// key of its setting as its name.
+
+var adminSettingsPage = Link{Name: "Administrator settings", Path: "/admin/settings"}
+
+func settingsCardPath(card settings.Card) string {
+	return adminSettingsPage.Path + "/" + string(card)
+}
+
+// addSettingsRoutes registers the page. Any admin may save.
+//
+//	GET  /admin/settings                 both cards
+//	POST /admin/settings/administrator   save the first card
+//	POST /admin/settings/server          save the second card
+func (site *site) addSettingsRoutes(mux *http.ServeMux) {
+	mux.Handle("GET "+adminSettingsPage.Path, site.at(accounts.LevelAdmin, site.showSettings))
+	for _, card := range []settings.Card{settings.CardAdministrator, settings.CardServer} {
+		mux.Handle("POST "+settingsCardPath(card), site.at(accounts.LevelAdmin, site.saveSettings(card)))
+	}
+}
+
+// AdminSettings is the data of the page "admin-settings".
+type AdminSettings struct {
+	// Unconfirmed warns that the hostname was changed and no admin has signed in under the new
+	// name yet; no Title: nothing to warn of.
+	Unconfirmed Alert
+	Cards       []SettingsCard
+}
+
+// SettingsCard is one card of Administrator settings: a form whose rows hold their fields
+// beside each other.
+type SettingsCard struct {
+	Title  string
+	Action string
+	Error  string // a failure that belongs to no single field; empty: none
+	Rows   [][]Field
+}
+
+// ErrorAlert turns the card's own error into the alert shown above its fields.
+func (card SettingsCard) ErrorAlert() Alert {
+	return Alert{Kind: Failure, Title: card.Error}
+}
+
+// shownSettings is where the fields of a card take what they show from: the stored settings,
+// or what was typed into a card that was refused.
+type shownSettings struct {
+	text     func(key settings.Key) string
+	isTicked func(key settings.Key) bool
+}
+
+func storedSettings(stored settings.Values) shownSettings {
+	return shownSettings{text: stored.Text, isTicked: stored.IsOn}
+}
+
+func typedSettings(r *http.Request) shownSettings {
+	return shownSettings{
+		text:     func(key settings.Key) string { return r.PostFormValue(string(key)) },
+		isTicked: func(key settings.Key) bool { return r.PostForm.Has(string(key)) },
+	}
+}
+
+func (shown shownSettings) tick(key settings.Key, label string) []Field {
+	return []Field{{Kind: Checkbox, Name: string(key), Label: label, Checked: shown.isTicked(key)}}
+}
+
+func (shown shownSettings) hostname(key settings.Key, label, help string) Field {
+	return Field{Kind: Text, Name: string(key), Label: label, Value: shown.text(key), Help: help, Autocomplete: "off"}
+}
+
+func (shown shownSettings) number(key settings.Key, label string) Field {
+	return Field{Kind: Text, Name: string(key), Label: label, Value: shown.text(key), Numeric: true, Required: true, Autocomplete: "off"}
+}
+
+// inSentence is a number inside a line of running text: the words before it and behind it.
+func (shown shownSettings) inSentence(key settings.Key, before, after string) Field {
+	return Field{Kind: Text, Name: string(key), Label: before, After: after, Value: shown.text(key), Required: true}
+}
+
+func sentence(inputs ...Field) []Field {
+	return []Field{{Kind: Sentence, Inputs: inputs}}
+}
+
+func administratorCard(shown shownSettings) SettingsCard {
+	return SettingsCard{
+		Title:  "Administrator settings",
+		Action: settingsCardPath(settings.CardAdministrator),
+		Rows: [][]Field{
+			shown.tick(settings.NotifyAdminsOfDownService, "Notify all admins through the message system when a service goes down"),
+			shown.tick(settings.Overselling, "Overselling: allow resellers to sell more than they are allowed"),
+			shown.tick(settings.SuspendResellerOverBandwidth, "Suspend a reseller and his users when the reseller goes over his bandwidth limit"),
+			shown.tick(settings.ResellersBackUpUsers, "Allow a reseller to back up and restore his users"),
+			shown.tick(settings.UpdatePanelAutomatically, "Update the panel automatically"),
+			sentence(shown.inSentence(settings.BackupMaxDiskUsagePercent,
+				"Allow users with less than", "% disk usage to create backups (0 is off, 100 is always)")),
+		},
+	}
+}
+
+// hostnameHelp says before saving what a new hostname does.
+const hostnameHelp = "The name the panel answers under. After a change the old name keeps answering until an admin has signed in under the new one."
+
+func serverCard(shown shownSettings) SettingsCard {
+	checkedEvery := Field{
+		Kind: Select, Name: string(settings.PartitionCheckEvery), Label: "checked every", Value: shown.text(settings.PartitionCheckEvery),
+		Options: []Option{
+			{Value: settings.EveryHour, Label: "Hour"},
+			{Value: settings.EveryDay, Label: "Day"},
+			{Value: settings.EveryWeek, Label: "Week"},
+		},
+	}
+	return SettingsCard{
+		Title:  "Server settings",
+		Action: settingsCardPath(settings.CardServer),
+		Rows: [][]Field{
+			{
+				shown.hostname(settings.Hostname, "Server's hostname", hostnameHelp),
+				shown.hostname(settings.NameServer1, "NS1", ""),
+				shown.hostname(settings.NameServer2, "NS2", ""),
+			},
+			{
+				shown.number(settings.TimeoutSeconds, "Timeout (seconds)"),
+				shown.number(settings.SessionTimeoutMinutes, "Session timeout (minutes)"),
+				shown.number(settings.MaxUploadBytes, "Max file upload size (bytes)"),
+				shown.number(settings.ApacheLogBackups, "Apache log backups to keep"),
+			},
+			shown.tick(settings.LostPasswordRecovery, "Automatic lost password recovery"),
+			sentence(shown.inSentence(settings.FailedSignInsBeforeBlock, "Blacklist IPs after", "failed sign-in attempts")),
+			shown.tick(settings.NeverBlockLoopback, "Prevent 127.0.0.1 from being blacklisted"),
+			sentence(shown.inSentence(settings.PartitionWarningPercent, "Warn admins at", "% partition usage,"), checkedEvery),
+		},
+	}
+}
+
+// withError returns the card with the error under the field it names.
+func (card SettingsCard) withError(fieldError *settings.FieldError) SettingsCard {
+	underField := &accounts.FieldError{Field: string(fieldError.Field), Message: fieldError.Message}
+	for _, row := range card.Rows {
+		if showErrorUnder(row, underField) {
+			return card
+		}
+	}
+	card.Error = fieldError.Message
+	return card
+}
+
+func (site *site) showSettings(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	stored := storedSettings(site.settings.Current())
+	site.showSettingsCards(w, r, actor, http.StatusOK, administratorCard(stored), serverCard(stored))
+}
+
+func (site *site) showSettingsCards(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, cards ...SettingsCard) {
+	showInFrame(w, r, status, actor, accounts.LevelAdmin, "admin-settings", Page{
+		Title:      adminSettingsPage.Name,
+		Breadcrumb: []Link{AdminLevel},
+		Content:    AdminSettings{Unconfirmed: site.unconfirmedHostname(r), Cards: cards},
+	})
+}
+
+// unconfirmedHostname is the warning shown while the previous hostname is kept: the panel
+// answers under both names until an admin has signed in under the new one.
+func (site *site) unconfirmedHostname(r *http.Request) Alert {
+	current := site.settings.Current()
+	previous, hostname := current.Text(settings.PreviousHostname), current.Text(settings.Hostname)
+	if previous == "" {
+		return Alert{}
+	}
+	return Alert{
+		Kind:  Warning,
+		Title: "The new hostname is not confirmed yet",
+		Text: "The panel answers under " + previous + " and under " + hostname + ". Sign in as an admin under " + hostname +
+			" to confirm that it reaches the panel; from then on " + previous + " no longer answers.",
+		Link: Link{Name: "Sign in under " + hostname, Path: site.panelAddress(r) + signInPath},
+	}
+}
+
+// saveSettings returns the handler that saves one card.
+func (site *site) saveSettings(card settings.Card) levelHandler {
+	return func(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+		// The form's fields by the key of their setting; the settings take those of the card and
+		// look at no other.
+		typed := make(map[settings.Key]string, len(r.PostForm))
+		for name := range r.PostForm {
+			typed[settings.Key(name)] = r.PostForm.Get(name)
+		}
+		err := site.settings.Save(r.Context(), card, typed)
+		var fieldError *settings.FieldError
+		if errors.As(err, &fieldError) {
+			site.showRefusedCard(w, r, actor, card, fieldError)
+			return
+		}
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if card == settings.CardServer {
+			// The certificate the panel made itself must be one for the names it now answers under.
+			if err := site.keepCertificate(site.settings.Current().Hostnames()); err != nil {
+				fail(w, err)
+				return
+			}
+		}
+		sendOnWithNotice(w, r, adminSettingsPage.Path, noticeSettingsSaved)
+	}
+}
+
+// showRefusedCard shows the page again after a card was refused: that card as it was typed,
+// with what was wrong, and the other as it is stored.
+func (site *site) showRefusedCard(w http.ResponseWriter, r *http.Request, actor accounts.Account, card settings.Card, fieldError *settings.FieldError) {
+	stored := storedSettings(site.settings.Current())
+	administrator, server := administratorCard(stored), serverCard(stored)
+	if card == settings.CardAdministrator {
+		administrator = administratorCard(typedSettings(r)).withError(fieldError)
+	} else {
+		server = serverCard(typedSettings(r)).withError(fieldError)
+	}
+	site.showSettingsCards(w, r, actor, statusRefusedForm, administrator, server)
+}

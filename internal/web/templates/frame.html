@@ -1,6 +1,6 @@
 {{/* "frame" takes a Page. The page that uses it defines "content". */}}
 {{define "frame"}}<!DOCTYPE html>
-<html lang="en">
+<html lang="en"{{if .PrefersDark}} class="pf-v6-theme-dark"{{end}}>
 <head>
   <title>{{.Title}} - Server Panel</title>
   {{template "head"}}
@@ -12,7 +12,7 @@
       <span class="pf-v6-c-button__text">Skip to content</span>
     </a>
   </div>
-  <header class="pf-v6-c-masthead pf-m-display-inline">
+  <header class="pf-v6-c-masthead">
     <div class="pf-v6-c-masthead__main">
       <div class="pf-v6-c-masthead__brand">
         <a class="panel-brand" href="/">Server Panel</a>
@@ -21,8 +21,8 @@
     <div class="pf-v6-c-masthead__content">
       <div class="pf-v6-c-toolbar pf-m-static">
         <div class="pf-v6-c-toolbar__content">
-          <div class="pf-v6-c-toolbar__content-section">
-            <div class="pf-v6-c-toolbar__item pf-m-overflow-container">
+          <div class="pf-v6-c-toolbar__content-section pf-m-wrap">
+            <div class="pf-v6-c-toolbar__item">
               <nav class="pf-v6-c-nav pf-m-horizontal" aria-label="Levels">
                 <ul class="pf-v6-c-nav__list" role="list">
                   {{range .Levels}}
@@ -35,27 +35,56 @@
                 </ul>
               </nav>
             </div>
-            <div class="pf-v6-c-toolbar__item pf-m-align-end">
-              <button class="pf-v6-c-menu-toggle pf-m-text pf-m-plain" type="button" popovertarget="user-menu">
-                <span class="pf-v6-c-menu-toggle__text">{{.Username}}</span>
-                <span class="pf-v6-c-menu-toggle__controls">
-                  <span class="pf-v6-c-menu-toggle__toggle-icon">{{template "icon-caret-down"}}</span>
-                </span>
-              </button>
-              <div class="pf-v6-c-menu panel-user-menu" id="user-menu" popover>
-                <div class="pf-v6-c-menu__content">
-                  <ul class="pf-v6-c-menu__list" role="menu">
-                    <li class="pf-v6-c-menu__list-item" role="none">
-                      <button class="pf-v6-c-menu__item" type="submit" form="sign-out" role="menuitem">
-                        <span class="pf-v6-c-menu__item-main">
-                          <span class="pf-v6-c-menu__item-text">Sign out</span>
-                        </span>
-                      </button>
-                    </li>
-                  </ul>
-                </div>
+            <div class="pf-v6-c-toolbar__group pf-m-align-end">
+              {{if .MessagesPath}}
+              <div class="pf-v6-c-toolbar__item">
+                <a class="pf-v6-c-button pf-m-link" href="{{.MessagesPath}}">
+                  <span class="pf-v6-c-button__text">{{.Waiting}}</span>
+                </a>
               </div>
-              <form id="sign-out" method="post" action="/sign-out"></form>
+              {{end}}
+              <div class="pf-v6-c-toolbar__item">
+                <button class="pf-v6-c-menu-toggle pf-m-text pf-m-plain" type="button" popovertarget="user-menu">
+                  <span class="pf-v6-c-menu-toggle__text">{{.Username}}{{if .ActingFor}} (by {{.ActingFor}}){{end}}</span>
+                  <span class="pf-v6-c-menu-toggle__controls">
+                    <span class="pf-v6-c-menu-toggle__toggle-icon">{{template "icon-caret-down"}}</span>
+                  </span>
+                </button>
+                <div class="pf-v6-c-menu panel-user-menu" id="user-menu" popover aria-label="Your account">
+                  <div class="pf-v6-c-menu__content">
+                    <ul class="pf-v6-c-menu__list" role="list">
+                      {{if not .ActingFor}}
+                      <li class="pf-v6-c-menu__list-item">
+                        <a class="pf-v6-c-menu__item" href="/user/password">
+                          <span class="pf-v6-c-menu__item-main">
+                            <span class="pf-v6-c-menu__item-text">Password and sign-in</span>
+                          </span>
+                        </a>
+                      </li>
+                      {{end}}
+                      <li class="pf-v6-c-menu__list-item">
+                        <form method="post" action="/appearance">
+                          <input type="hidden" name="return_to" value="{{.ReturnPath}}">
+                          <button class="pf-v6-c-menu__item" type="submit">
+                            <span class="pf-v6-c-menu__item-main">
+                              <span class="pf-v6-c-menu__item-text">Appearance: {{if .PrefersDark}}dark{{else}}light{{end}}</span>
+                            </span>
+                          </button>
+                        </form>
+                      </li>
+                      <li class="pf-v6-c-divider" role="separator"></li>
+                      <li class="pf-v6-c-menu__list-item">
+                        <button class="pf-v6-c-menu__item" type="submit" form="sign-out">
+                          <span class="pf-v6-c-menu__item-main">
+                            <span class="pf-v6-c-menu__item-text">Sign out</span>
+                          </span>
+                        </button>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+                <form id="sign-out" method="post" action="/sign-out"></form>
+              </div>
             </div>
           </div>
         </div>
@@ -87,8 +116,11 @@
       <section class="pf-v6-c-page__main-section" aria-labelledby="page-title">
         <div class="pf-v6-c-page__main-body pf-v6-l-stack pf-m-gutter">
           <div class="pf-v6-l-level pf-m-gutter">
-            <h1 class="pf-v6-c-title pf-m-2xl" id="page-title">{{.Title}}</h1>
-            {{if .Actions}}
+            <div class="pf-v6-l-flex pf-m-align-items-center">
+              <h1 class="pf-v6-c-title pf-m-2xl" id="page-title">{{.Title}}</h1>
+              {{if .TitleLabel}}{{template "status-label" .TitleLabel}}{{end}}
+            </div>
+            {{if or .Actions .Posts}}
             <div class="pf-v6-c-action-list">
               <div class="pf-v6-c-action-list__group">
                 {{range $position, $action := .Actions}}
@@ -97,6 +129,13 @@
                     <span class="pf-v6-c-button__text">{{$action.Name}}</span>
                   </a>
                 </div>
+                {{end}}
+                {{range .Posts}}
+                <form class="pf-v6-c-action-list__item" method="post" action="{{.Path}}">
+                  <button class="pf-v6-c-button pf-m-secondary" type="submit">
+                    <span class="pf-v6-c-button__text">{{.Name}}</span>
+                  </button>
+                </form>
                 {{end}}
               </div>
             </div>

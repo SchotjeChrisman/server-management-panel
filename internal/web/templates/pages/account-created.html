@@ -1,9 +1,19 @@
-{{/* What was done to create an account. Takes a Page whose Content is a list of lines. */}}
+{{/* What was done to create an account. Takes a Page whose Content is a Created. */}}
 {{template "frame" .}}
 {{define "content"}}
-{{template "card-start" "Details"}}
-<ul class="pf-v6-c-list pf-m-plain" role="list">
-  {{range .Content}}<li>{{.}}</li>{{end}}
-</ul>
-{{template "card-end"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{if .Content.Warning.Title}}<div class="pf-v6-l-stack__item">{{template "alert" .Content.Warning}}</div>{{end}}
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Details"}}
+    <ul class="pf-v6-c-list pf-m-plain" role="list">
+      {{range .Content.Steps}}<li>{{.}}</li>{{end}}
+    </ul>
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Comments"}}
+    {{template "form" .Content.Comments}}
+    {{template "card-end"}}
+  </div>
+</div>
 {{end}}

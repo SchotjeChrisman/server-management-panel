@@ -1,0 +1,276 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"net/http"
+	"time"
+
+	"serverpanel/internal/activity"
+	"serverpanel/internal/signin"
+)
+
+// This file holds how the pages write to the Activity log. Every POST route behind a level
+// guard has its phrase in activityPhrases, and the guard writes the entry around the handler,
+// so the handlers and the packages they call do not know the log. "What" is a phrase of this
+// file with a name the handler accepted behind it; it is never text someone typed, except the
+// name of an API token.
+
+// activityWhen says for which sessions a POST route is written to the log.
+type activityWhen int
+
+const (
+	// fromActingSession is written when somebody works in the session as another account, so
+	// that "chris as hostco" stands in the log for whatever hostco's users see as coming from
+	// hostco.
+	fromActingSession activityWhen = iota + 1
+	// always is written for every session.
+	always
+	// asNoted is written for every session by the handler, which names each thing it did with
+	// noteActivity: one entry for each ticked row. The guard writes only that it failed.
+	asNoted
+	// never is a POST that changes nothing: it shows the form of what is to be done.
+	never
+)
+
+// activityPhrase is what the log says about one POST route.
+type activityPhrase struct {
+	// what is said was done. A route with a name in its address gets that name behind it:
+	// "Modify reseller" becomes "Modify reseller hostco".
+	what string
+	when activityWhen
+	// isAboutServer says the route changes the server and no account.
+	isAboutServer bool
+}
+
+// activityPhrases has every POST route that a level guard lets in, by the pattern it is
+// registered with. A route that is missing here answers every request with a failure.
+var activityPhrases = map[string]activityPhrase{
+	"POST /sign-out":   {what: "Sign out", when: fromActingSession},
+	"POST /appearance": {what: "Change the appearance", when: fromActingSession},
+
+	"POST /admin/admins/suspend":               {what: "Suspend or unsuspend admins", when: asNoted},
+	"POST /admin/admins/delete":                {what: "Delete admins", when: asNoted},
+	"POST /admin/admins/message":               {when: never},
+	"POST /admin/admins/message/send":          {what: "Send a message to admins", when: fromActingSession},
+	"POST /admin/admins/create":                {what: "Create an admin", when: asNoted},
+	"POST /admin/admins/welcome-message":       {what: "Save the welcome message of admins", when: fromActingSession},
+	"POST /admin/admins/welcome-message/reset": {what: "Reset the welcome message of admins", when: fromActingSession},
+
+	"POST /admin/resellers/suspend":               {what: "Suspend or unsuspend resellers", when: asNoted},
+	"POST /admin/resellers/delete":                {what: "Delete resellers", when: asNoted},
+	"POST /admin/resellers/message":               {when: never},
+	"POST /admin/resellers/message/send":          {what: "Send a message to resellers", when: fromActingSession},
+	"POST /admin/resellers/create":                {what: "Create a reseller", when: asNoted},
+	"POST /admin/resellers/welcome-message":       {what: "Save the welcome message of resellers", when: fromActingSession},
+	"POST /admin/resellers/welcome-message/reset": {what: "Reset the welcome message of resellers", when: fromActingSession},
+	"POST /admin/resellers/{username}/sign-in-as": {what: "Sign in as", when: always},
+	"POST /admin/resellers/{username}/modify":     {what: "Modify reseller", when: always},
+	"POST /admin/resellers/{username}/comments":   {what: "Save the comments on reseller", when: fromActingSession},
+
+	"POST /admin/users/suspend":               {what: "Suspend or unsuspend users", when: asNoted},
+	"POST /admin/users/delete":                {what: "Delete users", when: asNoted},
+	"POST /admin/users/message":               {when: never},
+	"POST /admin/users/message/send":          {what: "Send a message to users", when: fromActingSession},
+	"POST /admin/users/{username}/sign-in-as": {what: "Sign in as", when: always},
+
+	"POST /admin/reseller-packages/add":         {what: "Add a reseller package", when: asNoted},
+	"POST /admin/reseller-packages/delete":      {what: "Delete reseller packages", when: asNoted},
+	"POST /admin/reseller-packages/edit/{name}": {what: "Edit reseller package", when: always},
+	"POST /admin/passwords":                     {what: "Set a password", when: asNoted},
+
+	"POST /admin/messages/delete":         {what: "Delete messages", when: fromActingSession},
+	"POST /admin/messages/copy-address":   {what: "Save the copy address", when: fromActingSession},
+	"POST /admin/support/{number}/reply":  {what: "Answer ticket", when: fromActingSession},
+	"POST /admin/support/{number}/status": {what: "Set the status of ticket", when: fromActingSession},
+	"POST /admin/support/options":         {what: "Save the ticket options", when: fromActingSession},
+	"POST /admin/settings/administrator":  {what: "Save Administrator settings", when: always, isAboutServer: true},
+	"POST /admin/settings/server":         {what: "Save Server settings", when: always, isAboutServer: true},
+	"POST /admin/api-tokens/create":       {what: "Create an API token", when: asNoted},
+	"POST /admin/api-tokens/revoke":       {what: "Revoke an API token", when: asNoted},
+	"POST /admin/notifications":           {what: "Save the notification settings", when: fromActingSession},
+	"POST /admin/notifications/test":      {what: "Send a test notification", when: fromActingSession},
+
+	"POST /reseller/users/suspend":               {what: "Suspend or unsuspend users", when: asNoted},
+	"POST /reseller/users/delete":                {what: "Delete users", when: asNoted},
+	"POST /reseller/users/message":               {when: never},
+	"POST /reseller/users/message/send":          {what: "Send a message to users", when: fromActingSession},
+	"POST /reseller/users/create":                {what: "Create a user", when: asNoted},
+	"POST /reseller/users/welcome-message":       {what: "Save the welcome message of users", when: fromActingSession},
+	"POST /reseller/users/welcome-message/reset": {what: "Reset the welcome message of users", when: fromActingSession},
+	"POST /reseller/users/{username}/sign-in-as": {what: "Sign in as", when: always},
+	"POST /reseller/users/{username}/modify":     {what: "Modify user", when: always},
+	"POST /reseller/users/{username}/comments":   {what: "Save the comments on user", when: fromActingSession},
+
+	"POST /reseller/user-packages/add":         {what: "Add a user package", when: asNoted},
+	"POST /reseller/user-packages/delete":      {what: "Delete user packages", when: asNoted},
+	"POST /reseller/user-packages/edit/{name}": {what: "Edit user package", when: always},
+	"POST /reseller/passwords":                 {what: "Set a password", when: asNoted},
+
+	"POST /reseller/message-all-users":       {what: "Send a message to all users", when: fromActingSession},
+	"POST /reseller/contact-admin":           {what: "Create a ticket", when: fromActingSession},
+	"POST /reseller/messages/delete":         {what: "Delete messages", when: fromActingSession},
+	"POST /reseller/messages/copy-address":   {what: "Save the copy address", when: fromActingSession},
+	"POST /reseller/messages/{number}/reply": {what: "Reply to ticket", when: fromActingSession},
+	"POST /reseller/support/{number}/reply":  {what: "Answer ticket", when: fromActingSession},
+	"POST /reseller/support/{number}/status": {what: "Set the status of ticket", when: fromActingSession},
+	"POST /reseller/support/options":         {what: "Save the ticket options", when: fromActingSession},
+
+	"POST /user/messages/create":         {what: "Create a ticket", when: fromActingSession},
+	"POST /user/messages/delete":         {what: "Delete messages", when: fromActingSession},
+	"POST /user/messages/copy-address":   {what: "Save the copy address", when: fromActingSession},
+	"POST /user/messages/{number}/reply": {what: "Reply to ticket", when: fromActingSession},
+
+	// An acting session is refused on the routes about the account's own way in, so of these
+	// only the two that are always written ever reach the log.
+	"POST /user/password":                {what: "Change the own password", when: fromActingSession},
+	"POST /user/devices/sign-out":        {what: "Sign out a device", when: fromActingSession},
+	"POST /user/devices/sign-out-others": {what: "Sign out everywhere else", when: fromActingSession},
+	"POST /user/two-step/start":          {what: "Start to set up two-step sign-in", when: fromActingSession},
+	"POST /user/two-step/recovery-codes": {what: "Make new recovery codes", when: fromActingSession},
+	"POST /user/two-step":                {what: "Turn on two-step sign-in", when: always},
+	"POST /user/two-step/off":            {what: "Turn off two-step sign-in", when: always},
+}
+
+// addressNames are the names a route of the panel has for the one thing its address names:
+// an account, a package, or a message or ticket.
+var addressNames = []string{"username", "name", "number"}
+
+// isWrittenFor says whether the route is written to the log for this session.
+func (phrase activityPhrase) isWrittenFor(session signin.Session) bool {
+	switch phrase.when {
+	case never:
+		return false
+	case fromActingSession:
+		return session.IsActing()
+	}
+	return true
+}
+
+// activityNote is one thing a handler says it did.
+type activityNote struct {
+	what    string
+	doneFor string
+}
+
+// activityNotes collects what the handler of one request says it did.
+type activityNotes struct {
+	done []activityNote
+}
+
+type activityNotesKey struct{}
+
+// noteActivity is for the handler of a route whose phrase is asNoted: it says, once for each
+// thing it has done, what that was and for which account. what is a phrase of the program with
+// a name the account service accepted, and doneFor that account's username.
+func noteActivity(r *http.Request, what, doneFor string) {
+	notes := r.Context().Value(activityNotesKey{}).(*activityNotes)
+	notes.done = append(notes.done, activityNote{what: what, doneFor: doneFor})
+}
+
+// statusRecorder keeps the status a handler answered with.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (recorder *statusRecorder) WriteHeader(status int) {
+	if recorder.status == 0 {
+		recorder.status = status
+	}
+	recorder.ResponseWriter.WriteHeader(status)
+}
+
+func (recorder *statusRecorder) Write(body []byte) (int, error) {
+	if recorder.status == 0 {
+		recorder.status = http.StatusOK
+	}
+	return recorder.ResponseWriter.Write(body)
+}
+
+// hasFailed says the panel could not do what was asked.
+func (recorder *statusRecorder) hasFailed() bool {
+	return recorder.status >= http.StatusInternalServerError
+}
+
+// wasRefused says the request changed nothing: a form shown again, a refusal, a page not found.
+func (recorder *statusRecorder) wasRefused() bool {
+	return recorder.status >= http.StatusBadRequest && !recorder.hasFailed()
+}
+
+// recorded runs the handler of a POST route and writes what it did to the Activity log. session
+// is the request's session as it was before the handler ran: signing out and signing in as
+// somebody end it.
+func (site *site) recorded(w http.ResponseWriter, r *http.Request, session signin.Session, handler levelHandler) {
+	phrase, hasPhrase := activityPhrases[r.Pattern]
+	if !hasPhrase {
+		fail(w, fmt.Errorf("the route %q has no phrase for the Activity log", r.Pattern))
+		return
+	}
+	notes := &activityNotes{}
+	recorder := &statusRecorder{ResponseWriter: w}
+	started := site.now()
+	handler(recorder, r.WithContext(context.WithValue(r.Context(), activityNotesKey{}, notes)), session.Account)
+	if !phrase.isWrittenFor(session) {
+		return
+	}
+
+	entry := activity.Entry{StartedBy: startedBy(session), Started: started, Took: site.took(started), Result: activity.Done}
+	for _, note := range notes.done {
+		entry.What, entry.For = note.what, note.doneFor
+		site.recordActivity(r.Context(), entry)
+	}
+	hasNothingToAdd := recorder.wasRefused() || (!recorder.hasFailed() && (phrase.when == asNoted || len(notes.done) > 0))
+	if hasNothingToAdd {
+		return
+	}
+	entry.What, entry.For = phrase.what, session.Account.Username
+	if phrase.isAboutServer {
+		entry.For = activity.ForServer
+	}
+	if recorder.hasFailed() {
+		// The handler may have failed before it looked at the name in the address, so the entry
+		// does without it.
+		entry.Result = activity.Failed
+	} else if name := nameInAddress(r); name != "" {
+		entry.What += " " + name
+		if username := r.PathValue("username"); username != "" {
+			entry.For = username
+		}
+	}
+	site.recordActivity(r.Context(), entry)
+}
+
+// nameInAddress returns the name the address of a request carries, which its handler accepted
+// when it did what was asked; "" for a route without one.
+func nameInAddress(r *http.Request) string {
+	for _, name := range addressNames {
+		if value := r.PathValue(name); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+// startedBy names who works in a session: the account, or "chris as hostco".
+func startedBy(session signin.Session) string {
+	if session.IsActing() {
+		return activity.StartedByActing(session.ActingFor, session.Account.Username)
+	}
+	return session.Account.Username
+}
+
+// recordActivity writes one entry. What the entry tells of is done by then, so an entry that
+// cannot be written goes to the server's log and the request is answered as it went.
+func (site *site) recordActivity(ctx context.Context, entry activity.Entry) {
+	// The entry is written although the browser went away: what it tells of has happened.
+	if err := site.activity.Record(context.WithoutCancel(ctx), entry); err != nil {
+		log.Print(err)
+	}
+}
+
+// took is how long something took that began at started.
+func (site *site) took(started time.Time) time.Duration {
+	return site.now().Sub(started)
+}

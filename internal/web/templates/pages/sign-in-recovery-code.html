@@ -1,0 +1,8 @@
+{{/* The recovery-code step of a sign-in. Takes a SecondStep. */}}
+{{template "bare" .}}
+{{define "title"}}Enter a recovery code{{end}}
+{{define "description"}}Type one of the recovery codes you saved when you turned on two-step sign-in. Each works once.{{end}}
+{{define "content"}}
+{{template "form" .RecoveryCodeForm}}
+<p class="panel-under-form"><a href="/sign-in/code">Use a code from your authenticator app instead</a></p>
+{{end}}

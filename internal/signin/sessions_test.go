@@ -18,6 +18,7 @@ func TestStillCounts(t *testing.T) {
 	suspendedReseller := reseller
 	suspendedReseller.Suspended = true
 
+	const idleLimit = time.Hour
 	tests := []struct {
 		name        string
 		began       time.Time
@@ -38,8 +39,8 @@ func TestStillCounts(t *testing.T) {
 		{"of a reseller whose creator is suspended", now.Add(-time.Hour), now.Add(-time.Second), reseller, suspendedReseller, true},
 	}
 	for _, test := range tests {
-		found := session{username: "alice", began: test.began, lastRequest: test.lastRequest}
-		if got := stillCounts(found, test.account, test.creator, now); got != test.want {
+		found := storedSession{username: "alice", began: test.began, lastRequest: test.lastRequest}
+		if got := stillCounts(found, test.account, test.creator, idleLimit, now); got != test.want {
 			t.Errorf("%s: stillCounts = %v, want %v", test.name, got, test.want)
 		}
 	}
@@ -69,10 +70,10 @@ func TestSignIn(t *testing.T) {
 		t.Error("two sign-ins got the same token")
 	}
 
-	if _, err := panel.sessions.SignIn(ctx, "boss", "not the password", "203.0.113.7:40000"); err != ErrWrongNameOrPassword {
+	if _, err := panel.signInFrom("boss", "not the password", testAddress); err != ErrWrongNameOrPassword {
 		t.Errorf("a wrong password: %v, want ErrWrongNameOrPassword", err)
 	}
-	if _, err := panel.sessions.SignIn(ctx, "nobody", passwordOf("boss"), "203.0.113.7:40000"); err != ErrWrongNameOrPassword {
+	if _, err := panel.signInFrom("nobody", passwordOf("boss"), testAddress); err != ErrWrongNameOrPassword {
 		t.Errorf("a name without an account: %v, want ErrWrongNameOrPassword", err)
 	}
 	panel.wantNotSignedIn("", "no token")
@@ -159,18 +160,19 @@ func TestSessionEndsWithoutRequests(t *testing.T) {
 	panel := newPanel(t)
 	panel.addFirstAdmin("boss")
 	token := panel.signIn("boss")
+	idleLimit := panel.sessions.idleLimit()
 
 	// Every request gives the session another hour.
 	for range 3 {
-		panel.clock.advance(IdleLimit - time.Second)
+		panel.clock.advance(idleLimit - time.Second)
 		panel.wantSignedIn(token, "boss")
 	}
-	panel.clock.advance(IdleLimit)
+	panel.clock.advance(idleLimit)
 	panel.wantNotSignedIn(token, "60 minutes after the last request")
 
 	// A session nobody came back to has its row removed at the next sign-in.
 	panel.signIn("boss")
-	panel.clock.advance(IdleLimit)
+	panel.clock.advance(idleLimit)
 	fresh := panel.signIn("boss")
 	var count int
 	if err := panel.database.QueryRowContext(ctx, "SELECT COUNT(*) FROM sessions").Scan(&count); err != nil {
@@ -215,7 +217,7 @@ func TestSessionEndsWhenTheAccountChanges(t *testing.T) {
 	panel.wantNotSignedIn(token, "after the reseller set the password")
 	panel.wantRefused("alice", "the old password")
 
-	token, err := panel.sessions.SignIn(ctx, "alice", newPassword.Password, "203.0.113.7:40000")
+	token, err := panel.signInFrom("alice", newPassword.Password, testAddress)
 	if err != nil {
 		t.Fatal(err)
 	}

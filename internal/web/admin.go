@@ -17,6 +17,16 @@ var (
 	editPasswordsPage    = Link{Name: "Edit passwords", Path: "/admin/passwords"}
 )
 
+// The Message system and Support requests of Admin level. Nobody is above an admin, so its
+// Message system has no tickets.
+func (site *site) adminMessages() messagePages {
+	return messagePages{site: site, level: accounts.LevelAdmin}
+}
+
+func (site *site) adminSupport() supportPages {
+	return supportPages{site: site, level: accounts.LevelAdmin, sender: "Reseller"}
+}
+
 // addAdminRoutes registers every page of Admin level.
 func (site *site) addAdminRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /admin", site.at(accounts.LevelAdmin, site.adminHome))
@@ -25,7 +35,8 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 		site: site, level: accounts.LevelAdmin, role: accounts.RoleAdmin, noun: "Admin",
 		list:              adminsPage,
 		listDescription:   "All admins have the same authority. An admin that still has accounts under it cannot be deleted.",
-		columns:           []string{columnEmail},
+		searchLabel:       "Find an admin",
+		columns:           []listColumn[accounts.Account]{emailColumn},
 		create:            createAdminPage,
 		createIsUnderList: true,
 	}.addRoutes(mux)
@@ -34,7 +45,8 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 		site: site, level: accounts.LevelAdmin, role: accounts.RoleReseller, noun: "Reseller",
 		list:              resellersPage,
 		listDescription:   "Suspending a reseller keeps its users out as well. Deleting a reseller deletes its users.",
-		columns:           []string{columnPackage},
+		searchLabel:       "Find a reseller",
+		columns:           []listColumn[accounts.Account]{packageColumn},
 		create:            createResellerPage,
 		createDescription: "A reseller package must exist before the first reseller.",
 		hasAccountPages:   true,
@@ -44,7 +56,8 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 		site: site, level: accounts.LevelAdmin, role: accounts.RoleUser, noun: "User",
 		list:            allUsersPage,
 		listDescription: "Every user on the server, with the account that created it.",
-		columns:         []string{columnCreator},
+		searchLabel:     "Find a user",
+		columns:         []listColumn[accounts.Account]{creatorColumn},
 	}.addRoutes(mux)
 
 	packagePages{site: site, level: accounts.LevelAdmin, kind: accounts.KindReseller, list: resellerPackagesPage}.addRoutes(mux)
@@ -53,6 +66,13 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 		site: site, level: accounts.LevelAdmin, page: editPasswordsPage,
 		description: "For a user, a reseller or another admin. Changes the password of the panel sign-in.",
 	}.addRoutes(mux)
+
+	site.adminMessages().addRoutes(mux)
+	site.adminSupport().addRoutes(mux)
+	site.addSettingsRoutes(mux)
+	site.addActivityRoutes(mux)
+	site.addTokenRoutes(mux)
+	site.addNotificationRoutes(mux)
 }
 
 func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
@@ -66,14 +86,24 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 		fail(w, err)
 		return
 	}
-	showInFrame(w, http.StatusOK, actor, accounts.LevelAdmin, "level-home", Page{
+	showInFrame(w, r, http.StatusOK, actor, accounts.LevelAdmin, "level-home", Page{
 		Title:       AdminLevel.Name,
 		Description: signedInAs(actor),
 		Content: Home{
-			Groups: []LinkGroup{{
-				Title: "Accounts",
-				Links: []Link{adminsPage, createResellerPage, resellersPage, resellerPackagesPage, allUsersPage, editPasswordsPage},
-			}},
+			Groups: []LinkGroup{
+				{
+					Title: "Accounts",
+					Links: []Link{adminsPage, createResellerPage, resellersPage, resellerPackagesPage, allUsersPage, editPasswordsPage},
+				},
+				{
+					Title: "Server",
+					Links: []Link{adminSettingsPage},
+				},
+				{
+					Title: "Activity and automation",
+					Links: []Link{activityPage, site.adminMessages().list(), site.adminSupport().list(), notificationsPage, tokensPage},
+				},
+			},
 			PanelTitle: "This server",
 			Figures: []Detail{
 				figure("Resellers", countText(resellers)),

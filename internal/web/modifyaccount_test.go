@@ -44,8 +44,8 @@ func TestOneAccountPage(t *testing.T) {
 	wantAll(t, user, userPackage, "alice@example.com", "5000 MB", "Active",
 		`href="/reseller/users/alice/modify"`, "Modify user alice", `href="/reseller/users" class="pf-v6-c-breadcrumb__link"`)
 
-	wantRedirect(t, asHostco.post("/reseller/users/suspend", url.Values{"ticked": {"alice"}}), "/reseller/users")
-	wantRedirect(t, asHostco.post("/reseller/users/alice/modify", limitValues()), "/reseller/users/alice")
+	wantRedirect(t, asHostco.post("/reseller/users/suspend", url.Values{"ticked": {"alice"}}), "/reseller/users?notice=accounts-suspended")
+	wantRedirect(t, asHostco.post("/reseller/users/alice/modify", limitValues()), "/reseller/users/alice?notice=account-modified")
 	changed := asHostco.get("/reseller/users/alice").Body.String()
 	wantAll(t, changed, handSetLimits, "50000 MB", "Suspended")
 	wantNone(t, changed, userPackage)
@@ -101,7 +101,7 @@ func TestGiveAPackage(t *testing.T) {
 	if _, err := panel.service.AddPackage(t.Context(), panel.account("hostco"), accounts.KindUser, bigger); err != nil {
 		t.Fatal(err)
 	}
-	wantRedirect(t, asHostco.post(path, url.Values{"package": {"Bigger"}}), "/reseller/users/alice")
+	wantRedirect(t, asHostco.post(path, url.Values{"package": {"Bigger"}}), "/reseller/users/alice?notice=account-modified")
 	alice := panel.account("alice")
 	if alice.PackageName != "Bigger" || alice.PackageOwner != "hostco" {
 		t.Errorf("alice has the package %s of %s, want Bigger of hostco", alice.PackageName, alice.PackageOwner)
@@ -142,7 +142,7 @@ func TestSetLimitsByHand(t *testing.T) {
 			wantAll(t, refused, `name="domains" value="many"`, `name="bandwidth" value="50000"`, `name="cgi" checked`)
 			wantNone(t, refused, `name="ssh" checked`)
 
-			wantRedirect(t, visitor.post(test.path, valid), strings.TrimSuffix(test.path, "/modify"))
+			wantRedirect(t, visitor.post(test.path, valid), strings.TrimSuffix(test.path, "/modify")+"?notice=account-modified")
 			account := panel.account(test.account)
 			limits := account.Limits
 			if account.PackageName != "" || account.PackageOwner != "" {
@@ -168,5 +168,5 @@ func TestUserLimitsDoNotReadResellerFields(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
 	fields := with(with(limitValues(), "ips", "not a number"), "name_servers", "not a choice")
-	wantRedirect(t, panel.visitorAs("hostco").post("/reseller/users/alice/modify", fields), "/reseller/users/alice")
+	wantRedirect(t, panel.visitorAs("hostco").post("/reseller/users/alice/modify", fields), "/reseller/users/alice?notice=account-modified")
 }

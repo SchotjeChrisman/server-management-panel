@@ -122,7 +122,7 @@ func TestCreateAccount(t *testing.T) {
 
 			answer := visitor.post(form.path, accountFields("newacc", form.ownPackage))
 			if form.role == accounts.RoleAdmin {
-				wantRedirect(t, answer, "/admin/admins")
+				wantRedirect(t, answer, "/admin/admins?notice=account-created")
 			} else {
 				wantStatus(t, answer, http.StatusOK)
 				wantAll(t, answer.Body.String(), "newacc created", "System user newacc created", "Home folder /home/newacc created", "Package "+form.ownPackage+" given")
@@ -168,7 +168,7 @@ func TestSubmittedRoleCreatorAndOwnerAreIgnored(t *testing.T) {
 	}
 
 	wantStatus(t, asHostco.post("/reseller/users/create", forged(accountFields("forged1", userPackage), "admin", "boss")), http.StatusOK)
-	wantRedirect(t, asBoss.post("/admin/admins/create", forged(accountFields("forged2", ""), "user", "second")), "/admin/admins")
+	wantRedirect(t, asBoss.post("/admin/admins/create", forged(accountFields("forged2", ""), "user", "second")), "/admin/admins?notice=account-created")
 	wantStatus(t, asBoss.post("/admin/resellers/create", forged(accountFields("forged3", resellerPackage), "admin", "second")), http.StatusOK)
 	created := []struct {
 		username string
@@ -189,8 +189,8 @@ func TestSubmittedRoleCreatorAndOwnerAreIgnored(t *testing.T) {
 		}
 	}
 
-	wantRedirect(t, asHostco.post("/reseller/user-packages/add", forged(packageFields("Forged"), "reseller", "webhaus")), "/reseller/user-packages")
-	wantRedirect(t, asBoss.post("/admin/reseller-packages/add", forged(packageFields("Forged"), "user", "second")), "/admin/reseller-packages")
+	wantRedirect(t, asHostco.post("/reseller/user-packages/add", forged(packageFields("Forged"), "reseller", "webhaus")), "/reseller/user-packages?notice=package-added")
+	wantRedirect(t, asBoss.post("/admin/reseller-packages/add", forged(packageFields("Forged"), "user", "second")), "/admin/reseller-packages?notice=package-added")
 	if names := panel.packageNames("hostco", accounts.KindUser); !strings.Contains(names, "Forged") {
 		t.Errorf("hostco's user packages are %q, want Forged among them", names)
 	}
@@ -203,7 +203,7 @@ func TestSubmittedRoleCreatorAndOwnerAreIgnored(t *testing.T) {
 		t.Errorf("a package went to the owner or the kind a form field named: %q", others)
 	}
 
-	wantRedirect(t, asHostco.post("/reseller/users/alice/modify", forged(url.Values{"package": {spareUserPackage}}, "reseller", "webhaus")), "/reseller/users/alice")
+	wantRedirect(t, asHostco.post("/reseller/users/alice/modify", forged(url.Values{"package": {spareUserPackage}}, "reseller", "webhaus")), "/reseller/users/alice?notice=account-modified")
 	if alice := panel.account("alice"); alice.PackageOwner != "hostco" || alice.Role != accounts.RoleUser || alice.Creator != "hostco" {
 		t.Errorf("after a forged modify alice is %+v", alice)
 	}

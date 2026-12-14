@@ -15,8 +15,15 @@ import (
 	"time"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/activity"
+	"serverpanel/internal/api"
+	"serverpanel/internal/apitokens"
+	"serverpanel/internal/messages"
+	"serverpanel/internal/notify"
 	"serverpanel/internal/rootapi"
+	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
+	"serverpanel/internal/welcome"
 )
 
 // fakeRootService stands in for the root service: it makes no system users, it refuses
@@ -61,7 +68,15 @@ type testPanel struct {
 	handler       http.Handler
 	store         *accounts.Store
 	service       *accounts.Service
+	messages      *messages.Service
 	sessions      *signin.Sessions
+	settings      *settings.Store
+	activity      *activity.Log
+	tokens        *apitokens.Service
+	notifications *notify.Service
+	// webhooks is where the panel's webhooks go: nowhere, until a test gives it a receiver.
+	webhooks      *testWebhooks
+	certificates  *fakeCertificates
 	rootService   *fakeRootService
 	setupCodePath string
 }
@@ -73,8 +88,24 @@ func newTestPanel(t *testing.T) *testPanel {
 
 const databaseFile = "panel.db"
 
+// panelHostname is the hostname of every test panel: the name httptest.NewRequest asks for.
+const panelHostname = "example.com"
+
 // newTestPanelIn starts a panel in a folder, on the database file that is there or on a new one.
 func newTestPanelIn(t *testing.T, folder string) *testPanel {
+	t.Helper()
+	return newTestPanelNamed(t, folder, panelHostname)
+}
+
+// newTestPanelNamed starts a panel whose hostname was set on the server, or one without a
+// hostname when the name is empty.
+func newTestPanelNamed(t *testing.T, folder, hostname string) *testPanel {
+	t.Helper()
+	return startTestPanel(t, folder, hostname, time.Now)
+}
+
+// startTestPanel starts a panel that reads the time from the clock given.
+func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time) *testPanel {
 	t.Helper()
 	ctx := context.Background()
 	database, err := accounts.OpenDatabase(filepath.Join(folder, databaseFile))
@@ -87,26 +118,121 @@ func newTestPanelIn(t *testing.T, folder string) *testPanel {
 		t.Fatal(err)
 	}
 	rootService := &fakeRootService{}
-	service := accounts.NewService(store, rootService, rootapi.ValidUsername, time.Now)
-	sessions, err := signin.NewSessions(ctx, database, store, time.Now)
+	service := accounts.NewService(store, rootService, rootapi.ValidUsername, now)
+	tableStatements := []string{
+		accounts.Schema, signin.Schema, settings.Schema, messages.Schema, welcome.Schema,
+		activity.Schema, apitokens.Schema, notify.Schema,
+	}
+	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
+		t.Fatal(err)
+	}
+	settingsStore, err := settings.Open(ctx, database)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if hostname != "" {
+		if err := settingsStore.SetHostname(ctx, hostname); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sessions := signin.NewSessions(database, store, settingsStore, now)
 	setupCodePath := filepath.Join(folder, "setup-code")
 	firstRun := signin.NewFirstRun(store, service, setupCodePath)
 	if _, err := firstRun.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
+	messageSystem := messages.New(database, store, now)
+	activityLog := activity.New(database, now)
+	tokens := apitokens.New(database, store, now)
+	webhooks := &testWebhooks{}
+	notifications := notify.New(database, settingsStore, notify.NewSender(webhooks))
+	sendUntilTheTestEnds(t, notifications)
+	certificates := &fakeCertificates{}
+	handler := NewHandler(Parts{
+		Accounts:        service,
+		Sessions:        sessions,
+		FirstRun:        firstRun,
+		Settings:        settingsStore,
+		Messages:        messageSystem,
+		Welcome:         welcome.NewStore(database),
+		Activity:        activityLog,
+		Tokens:          tokens,
+		Notifications:   notifications,
+		API:             api.NewHandler(service, tokens, sessions, activityLog, now),
+		KeepCertificate: certificates.keepSelfSigned,
+		Now:             now,
+		SetupCodePath:   setupCodePath,
+	})
 	return &testPanel{
 		t:             t,
 		database:      database,
-		handler:       NewHandler(service, sessions, firstRun, setupCodePath),
+		handler:       handler,
 		store:         store,
 		service:       service,
+		messages:      messageSystem,
 		sessions:      sessions,
+		settings:      settingsStore,
+		activity:      activityLog,
+		tokens:        tokens,
+		notifications: notifications,
+		webhooks:      webhooks,
+		certificates:  certificates,
 		rootService:   rootService,
 		setupCodePath: setupCodePath,
 	}
+}
+
+// fakeCertificates stands in for the panel's certificates: it writes down for which names the
+// self-signed one was to be kept.
+type fakeCertificates struct {
+	lock     sync.Mutex
+	keptFor  [][]string
+	failWith error
+}
+
+func (fake *fakeCertificates) keepSelfSigned(hostnames []string) error {
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	fake.keptFor = append(fake.keptFor, hostnames)
+	return fake.failWith
+}
+
+// testWebhooks is the way out of the panel's webhook sender in a test. It leads nowhere until
+// a test sets the transport to a receiver of its own.
+type testWebhooks struct {
+	lock      sync.Mutex
+	transport http.RoundTripper
+}
+
+func (webhooks *testWebhooks) RoundTrip(request *http.Request) (*http.Response, error) {
+	webhooks.lock.Lock()
+	transport := webhooks.transport
+	webhooks.lock.Unlock()
+	if transport == nil {
+		return nil, errors.New("this test has no receiver for webhooks")
+	}
+	return transport.RoundTrip(request)
+}
+
+func (webhooks *testWebhooks) goTo(transport http.RoundTripper) {
+	webhooks.lock.Lock()
+	defer webhooks.lock.Unlock()
+	webhooks.transport = transport
+}
+
+// sendUntilTheTestEnds runs the goroutine that sends the notifications of sign-ins, as
+// panel-web does, and ends it with the test.
+func sendUntilTheTestEnds(t *testing.T, notifications *notify.Service) {
+	ctx, stop := context.WithCancel(context.Background())
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		notifications.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		stop()
+		<-finished
+	})
 }
 
 // passwordOf is the password every test account gets.
@@ -166,10 +292,16 @@ func (panel *testPanel) addAlice(hostco accounts.Account) accounts.Account {
 	return alice
 }
 
-// visitor is a browser: it keeps the session cookie it was given and sends it with every request.
+// visitor is a browser: it keeps the cookies it was given and sends them with every request.
 type visitor struct {
-	panel  *testPanel
+	panel *testPanel
+	// cookie is the session cookie, nil while the visitor has none.
 	cookie *http.Cookie
+	// otherCookies holds the cookie of a sign-in that waits for its second step and the one the
+	// device is known by, each by its name.
+	otherCookies map[string]*http.Cookie
+	// userAgent is the User-Agent header the visitor sends; empty: none.
+	userAgent string
 }
 
 func (panel *testPanel) newVisitor() *visitor {
@@ -195,23 +327,44 @@ func formRequest(path string, fields url.Values) *http.Request {
 	return request
 }
 
-// send sends a request with the visitor's cookie and keeps the cookie the answer sets or clears.
+// send sends a request with the visitor's cookies and keeps the cookies the answer sets or clears.
 func (visitor *visitor) send(request *http.Request) *httptest.ResponseRecorder {
 	if visitor.cookie != nil {
 		request.AddCookie(visitor.cookie)
 	}
+	for _, cookie := range visitor.otherCookies {
+		request.AddCookie(cookie)
+	}
+	if visitor.userAgent != "" {
+		request.Header.Set("User-Agent", visitor.userAgent)
+	}
 	answer := httptest.NewRecorder()
 	visitor.panel.handler.ServeHTTP(answer, request)
 	for _, cookie := range answer.Result().Cookies() {
-		if cookie.Name != sessionCookieName {
-			continue
-		}
-		visitor.cookie = cookie
-		if cookie.MaxAge < 0 {
-			visitor.cookie = nil
-		}
+		visitor.keep(cookie)
 	}
 	return answer
+}
+
+// keep does with a cookie of an answer what a browser does: it replaces the one of that name,
+// or drops it when the answer clears it.
+func (visitor *visitor) keep(cookie *http.Cookie) {
+	isCleared := cookie.MaxAge < 0
+	if cookie.Name == sessionCookieName {
+		visitor.cookie = cookie
+		if isCleared {
+			visitor.cookie = nil
+		}
+		return
+	}
+	if isCleared {
+		delete(visitor.otherCookies, cookie.Name)
+		return
+	}
+	if visitor.otherCookies == nil {
+		visitor.otherCookies = map[string]*http.Cookie{}
+	}
+	visitor.otherCookies[cookie.Name] = cookie
 }
 
 // signIn signs the visitor in through the form and fails the test when that is refused.
@@ -230,14 +383,14 @@ func (visitor *visitor) signedInAs() string {
 	if visitor.cookie == nil {
 		return ""
 	}
-	account, err := visitor.panel.sessions.Account(context.Background(), visitor.cookie.Value)
+	session, err := visitor.panel.sessions.Session(context.Background(), visitor.cookie.Value, "192.0.2.1:1234")
 	if errors.Is(err, signin.ErrNotSignedIn) {
 		return ""
 	}
 	if err != nil {
 		visitor.panel.t.Fatal(err)
 	}
-	return account.Username
+	return session.Account.Username
 }
 
 func wantStatus(t *testing.T, answer *httptest.ResponseRecorder, status int) {
@@ -277,7 +430,7 @@ func (panel *testPanel) setupCode() string {
 // It asks from an address of its own, so its failures do not count against a visitor.
 func (panel *testPanel) canSignIn(username string) bool {
 	panel.t.Helper()
-	_, err := panel.sessions.SignIn(context.Background(), username, passwordOf(username), "198.51.100.1:1000")
+	_, _, err := panel.sessions.SignIn(context.Background(), username, passwordOf(username), false, signin.Browser{RemoteAddr: "198.51.100.1:1000"})
 	if err != nil && !errors.Is(err, signin.ErrWrongNameOrPassword) {
 		panel.t.Fatal(err)
 	}
@@ -398,8 +551,11 @@ func TestSessionCookie(t *testing.T) {
 	first := panel.newVisitor()
 	first.signIn("boss")
 	cookie := first.cookie
-	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" {
-		t.Errorf("the cookie is %q, want HttpOnly, SameSite=Lax and Path=/", cookie.String())
+	if cookie.Name != "__Host-panel_session" {
+		t.Errorf("the cookie is named %q, want __Host-panel_session", cookie.Name)
+	}
+	if !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" {
+		t.Errorf("the cookie is %q, want Secure, HttpOnly, SameSite=Lax and Path=/", cookie.String())
 	}
 	if cookie.Domain != "" || cookie.MaxAge != 0 || !cookie.Expires.IsZero() {
 		t.Errorf("the cookie is %q, want one without a domain or an end date", cookie.String())
@@ -431,9 +587,22 @@ func TestCrossSitePostIsRefused(t *testing.T) {
 		{"Sec-Fetch-Site": {"same-site"}},
 		{"Origin": {"https://evil.example"}},
 		{"Origin": {"null"}},
+		{"Origin": {""}},
+		{"Origin": {"http://example.com"}},
+		{"Origin": {"https://example.com:2222"}},
+		{"Origin": {"https://example.com.evil.example"}},
+		{"Origin": {"https://example.com/"}},
+		{"Origin": {"https://EXAMPLE.com"}},
+		{"Origin": {"https://example.com", "https://evil.example"}},
 		{"Referer": {"http://evil.example/page"}},
-		{"Referer": {"http://example.com.evil.example/"}},
+		{"Referer": {"https://example.com.evil.example/"}},
+		{"Referer": {"https://example.com@evil.example/"}},
+		{"Referer": {"https://example.com:2222/admin"}},
+		{"Referer": {"http://example.com/admin"}},
+		{"Referer": {"https://example.com"}},
+		{"Referer": {""}},
 		{"Referer": {"::not an address"}},
+		{"Origin": {"https://example.com"}, "Referer": {"https://evil.example/"}},
 		// A browser cannot send this pair; the header that names another site decides.
 		{"Sec-Fetch-Site": {"same-origin"}, "Origin": {"https://evil.example"}},
 	}
@@ -460,8 +629,8 @@ func TestCrossSitePostIsRefused(t *testing.T) {
 	// What a browser sends with a form of the panel itself.
 	request = formRequest("/sign-out", nil)
 	request.Header.Set("Sec-Fetch-Site", "same-origin")
-	request.Header.Set("Origin", "http://"+request.Host)
-	request.Header.Set("Referer", "http://"+request.Host+"/admin")
+	request.Header.Set("Origin", "https://"+request.Host)
+	request.Header.Set("Referer", "https://"+request.Host+"/admin")
 	wantRedirect(t, visitor.send(request), "/signed-out")
 }
 
