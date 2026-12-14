@@ -188,6 +188,12 @@ type FailedError struct {
 	cause error
 }
 
+// Failed returns the failure of a change whose reason is all that is known of it: the reason the
+// API answered to a page that called it.
+func Failed(reason string) *FailedError {
+	return &FailedError{Reason: reason, cause: errors.New(reason)}
+}
+
 func (failed *FailedError) Error() string {
 	return failed.cause.Error()
 }
