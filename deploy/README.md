@@ -33,6 +33,10 @@ What is here:
   Operating system updates, which panel-root starts.
 - `server-panel-update.service`: replaces the panel's two programs with a release panel-root has checked, and puts
   the previous ones back when the new ones do not keep running.
+- `install-monitoring.sh`: installs smartmontools, whose `smartctl` reads the disks' own reports, and sets up
+  Apache's worker count on a listener of its own, the sites' log format and MariaDB's limit of a slow query.
+- `server-panel-smart@.service`: `smartctl` on one disk, which panel-root starts once an hour.
+- `server-panel-mail-send@.service`: one delivery try of one queued message, which panel-root starts for "Send now".
 - `try-out/`: an Ubuntu 26.04 container with systemd to try the panel in.
 - `release/`: the scripts GitHub Actions runs to build a release (`.github/workflows/release.yml`).
 
@@ -110,6 +114,7 @@ Then, on the server, as root, inside that folder:
     ./install-certificates.sh admin@example.com
     ./install-backups-cron-git.sh
     ./install-server-care.sh
+    ./install-monitoring.sh
 
 `install-web-server.sh` takes Apache, PHP-FPM 8.5, suexec and logrotate from Ubuntu's archive, switches on the
 Apache modules the sites need, switches off Ubuntu's default site, its `/cgi-bin/` for every site and the
@@ -189,6 +194,24 @@ if someone enables it, it clears every table at its start, which is why the pane
 script installs no SSH server: a server has one. Run it once, after `install-backups-cron-git.sh`, from this
 folder: it installs the files beside it.
 
+`install-monitoring.sh` takes smartmontools from Ubuntu's archive and disables its daemon `smartd`: the panel
+runs `smartctl` once an hour as a reader, through `server-panel-smart@.service`, which writes into
+`/var/lib/server-panel-smart` (root's alone). It installs that unit and `server-panel-mail-send@.service`. It
+loads Apache's status module for one listener of its own, at 127.0.0.1 port 81 (`server-panel-status.conf` in
+`conf-available`), under a path of 32 random hexadecimal digits kept in `/etc/server-panel/web-status-path`
+(readable for root and panel-web only). That listener answers on 127.0.0.1 only and holds numbers of workers, no
+request line, site name or visitor's address; Ubuntu's own `status.conf` stays off. It writes the sites' log format
+`panel` (`server-panel-log-format.conf` in `conf-available`): Apache's combined format with the microseconds an
+answer took as the last field. It writes `/etc/mysql/mariadb.conf.d/91-server-panel-monitoring.cnf`, which makes a
+query of more than 2 seconds a slow one, and restarts MariaDB, Apache and the panel. Run it once, after
+`install-server-care.sh`, from this folder: it installs the files beside it.
+
+The panel pings with an unprivileged ICMP socket, which the kernel allows to the groups in
+`net.ipv4.ping_group_range`; Ubuntu's `linux-sysctl-defaults` opens it to every group. `sysctl
+net.ipv4.ping_group_range` shows it: `0 2147483647` lets the panel ping, `1 0` lets nobody, and then the panel
+refuses to save a Ping check. The heartbeat on Alert rules calls an address once a minute or less often; the
+service that notices when the calls stop has to run on another machine, and is the admin's to choose.
+
 The panel now answers on the server itself only, over HTTPS. To reach it from your own machine:
 
     ssh -L 2222:127.0.0.1:2222 root@the-server
@@ -248,9 +271,10 @@ code. Running it again replaces the container, so the accounts made in it are go
 The image is installed with the same steps as a real server (see `try-out/Containerfile`), the drop-in that
 opens the panel to the network included, so that the published port reaches it. The script's last steps run
 `install-ftp-server.sh`, `install-database-server.sh`, `install-mail-server.sh`, `install-certificates.sh`,
-`install-backups-cron-git.sh`, `install-server-care.sh` and then `try-out/check-install.sh` in the container,
-which fails when the web server, the name server, the FTP server, the database server, the mail servers, certbot,
-cron, git, the backup transfers or the server's care are not set up as the panel expects. In the container certbot asks
+`install-backups-cron-git.sh`, `install-server-care.sh`, `install-monitoring.sh` and then `try-out/check-install.sh`
+in the container, which fails when the web server, the name server, the FTP server, the database server, the mail
+servers, certbot, cron, git, the backup transfers, the server's care or monitoring are not set up as the panel
+expects. In the container certbot asks
 `pebble` (`try-out/pebble.service`), a small test server that speaks Let's Encrypt's protocol and checks the names
 on port 80 of the container, so certificates come without the internet; a real install has no pebble. The image also has `dig`, to ask the name
 server from inside the container, and starts ProFTPD from a copy of its program; `try-out/try-out-proftpd.conf`
@@ -287,6 +311,14 @@ starts on `localhost:8443` in the container, with try-out builds (`GOFLAGS=-tags
 `release/build.sh` in a throw-away clone of this folder and signed with a key made for the run; two releases
 carry `try-out/stub-panel-web` in place of `panel-web`. It needs `curl`, `git`, `python3` and `nsenter` on this
 machine, replaces the container's programs and takes about forty minutes.
+
+`try-out/walk-monitoring.sh` does the same for monitoring: the look every minute under loops of shell and a slow
+PHP page, processes stopped from the pages, site checks of every kind going down and up, their alerts by mail and
+webhook, the heartbeat, a service stopped four times, the mail queue, the daily mail limit, failed sign-ins on
+SSH, IMAP and SMTP ending in blocks, and a renewal from Certificates. Its machines outside sit in the container,
+with addresses the panel takes for public ones that the container never routes out, a CA the container is made
+to trust, and the container's own name server as its resolver. The firewall is off again at its end and never
+closes port 2222. It needs `curl` and `nsenter` on this machine and takes about twenty minutes.
 
 A shell in the container: `podman exec -it server-panel-try bash`.
 

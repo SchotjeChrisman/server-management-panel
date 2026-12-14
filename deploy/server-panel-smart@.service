@@ -1,0 +1,23 @@
+# smartctl's report on one disk, the instance's name in /dev. Installed as
+# /etc/systemd/system/server-panel-smart@.service by install-monitoring.sh.
+#
+# panel-root starts it with "systemctl start" once an hour for each disk and reads the JSON from
+# /var/lib/server-panel-smart when the start returns; panel-root itself sees no disk
+# (PrivateDevices). It has no [Install] section: nothing else starts it.
+[Unit]
+Description=Server panel, SMART report of /dev/%i
+
+[Service]
+Type=oneshot
+# panel-root gives the start 30 seconds.
+TimeoutStartSec=25
+StandardOutput=truncate:/var/lib/server-panel-smart/%i.json
+StandardError=null
+# The "-": smartctl's exit status is a set of bits that is not 0 for a disk with a past error
+# (its man page), and what it found is in the JSON.
+ExecStart=-/usr/sbin/smartctl --json=c --info --health --attributes /dev/%i
+
+ProtectSystem=strict
+ReadWritePaths=/var/lib/server-panel-smart
+ProtectHome=yes
+PrivateNetwork=yes

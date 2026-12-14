@@ -1,0 +1,12 @@
+# One delivery try of one queued message, the instance's name its Exim number. Installed as
+# /etc/systemd/system/server-panel-mail-send@.service by install-monitoring.sh.
+#
+# panel-root starts it with "systemctl start --no-block" for "Send now" on the mail queue: panel-root
+# has no network, and a try from there would fail and count against the receiver. No sandbox, as
+# Exim's own queue runner has none. It has no [Install] section: nothing else starts it.
+[Unit]
+Description=Server panel, delivery of queued message %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/exim4 -M %i

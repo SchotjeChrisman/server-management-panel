@@ -42,9 +42,11 @@ podman build --tag "$image" --file deploy/try-out/Containerfile deploy
 
 # The three capabilities let systemd inside the container apply the sandboxing of the two units
 # the way it does on a real server; without them it skips most of it. Podman runs without root
-# here, so they reach no further than the container.
+# here, so they reach no further than the container. The image has no linux-sysctl-defaults,
+# which lets every group ping on a real server; the range ends at the last group the container maps.
 podman run --detach --replace --name "$container" \
     --cap-add=SYS_ADMIN,NET_ADMIN,SYS_PTRACE \
+    --sysctl "net.ipv4.ping_group_range=0 65536" \
     --publish "$port:$port" \
     "$image" >/dev/null
 
@@ -79,6 +81,7 @@ podman exec "$container" sh -c \
 podman exec "$container" systemctl reset-failed panel-web.service
 podman exec "$container" /root/server-panel/install-backups-cron-git.sh
 podman exec "$container" /root/server-panel/install-server-care.sh
+podman exec "$container" /root/server-panel/install-monitoring.sh
 podman exec --interactive "$container" sh -s <deploy/try-out/check-install.sh
 
 echo "The panel answers on port $port of this machine, on all its addresses, under one name:"

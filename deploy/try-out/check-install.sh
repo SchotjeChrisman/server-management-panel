@@ -233,7 +233,50 @@ check "panel-web reads /proc/uptime, loadavg, meminfo and net/dev (no ProcSubset
     ProcSubset all
 check "panel-web still sees no other user's process" unit_has panel-web.service ProtectProc invisible
 
+status_path="$(cat /etc/server-panel/web-status-path 2>/dev/null || true)"
+
+# The HTTP status of one GET, from the container itself.
+status_of() {
+    php -r '$c = stream_context_create(["http" => ["ignore_errors" => true]]); @file_get_contents($argv[1], false, $c); echo explode(" ", $http_response_header[0] ?? "- 000")[1];' "$1"
+}
+
+check "smartctl is installed" test -x /usr/sbin/smartctl
+check "smartd does not run" not systemctl is-enabled --quiet smartmontools.service
+check "/var/lib/server-panel-smart is root's alone" is_folder_of root:root 700 /var/lib/server-panel-smart
+check "A SMART report has no network" unit_has server-panel-smart@sda.service PrivateNetwork yes
+# systemctl show names the kind of output and not its file.
+check "A SMART report is written for panel-root" grep --quiet --line-regexp --fixed-strings -- \
+    'StandardOutput=truncate:/var/lib/server-panel-smart/%i.json' /etc/systemd/system/server-panel-smart@.service
+check "A delivery runs exim4 -M on its message" unit_has server-panel-mail-send@1xbrX5-0000000010w-0Xh5.service \
+    ExecStart 1xbrX5-0000000010w-0Xh5
+for unit in server-panel-smart@sda.service server-panel-mail-send@x.service; do
+    check "$unit is started by panel-root alone" test "$(systemctl is-enabled "$unit")" = static
+done
+check "The status path is for root and panel" is_file_of root:panel 640 /etc/server-panel/web-status-path
+check "The status path is a slash and 32 hexadecimal digits" grep --quiet --line-regexp -E '/[0-9a-f]{32}' \
+    /etc/server-panel/web-status-path
+check "The status listener's file is root's alone" is_file_of root:root 600 \
+    /etc/apache2/conf-available/server-panel-status.conf
+check "The status listener is on" a2query -c server-panel-status
+check "Ubuntu's status.conf stays off" not a2query -m status
+check "The status listener answers its path with the worker count" sh -c \
+    "php -r 'echo file_get_contents(\"http://127.0.0.1:81$status_path?auto\");' | grep --quiet '^BusyWorkers: '"
+check "The status listener refuses every other path" test "$(status_of http://127.0.0.1:81/server-status)" = 403
+check "No site answers the status path" test "$(status_of "http://127.0.0.1$status_path")" = 404
+check "The sites' log format is on" a2query -c server-panel-log-format
+check "The sites' log format ends in the microseconds" grep --quiet --fixed-strings -- '\"%{User-Agent}i\" %D" panel' \
+    /etc/apache2/conf-available/server-panel-log-format.conf
+# The kernel lets a group open an unprivileged ICMP socket when it lies within this range.
+panel_may_ping() {
+    awk -v group="$(getent group panel | cut --delimiter : --fields 3)" \
+        '{ exit !($1 <= group && group <= $2) }' /proc/sys/net/ipv4/ping_group_range
+}
+
+check "panel-web may ping (net.ipv4.ping_group_range holds the group panel)" panel_may_ping
+check "MariaDB counts a query of more than 2 seconds as slow" \
+    test "$(database_server_answers 'SELECT @@long_query_time;')" = 2.000000
+
 if [ "$failures" -gt 0 ]; then
     exit 1
 fi
-echo "The web server, the name server, the FTP server, the database server, the mail servers, certbot, cron, git, the backup transfers and the server's care are installed as the panel expects."
+echo "The web server, the name server, the FTP server, the database server, the mail servers, certbot, cron, git, the backup transfers, the server's care and monitoring are installed as the panel expects."
