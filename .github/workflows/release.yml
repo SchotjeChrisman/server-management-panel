@@ -1,0 +1,81 @@
+# Three kinds of release, all on GitHub Releases:
+# - stable: a tag vX.Y.0, never patched (a fix is the next minor version);
+# - testing: a tag vX.Y.0-alpha.N or vX.Y.0-beta.N, a pre-release whose fixes raise N;
+# - rolling: every push to main replaces the one pre-release named "rolling".
+# Nothing is released unless the tests pass on the commit.
+name: Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+# Two pushes to main in a row must not delete and create "rolling" at the same time.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Work out the version and the kind of release
+        id: kind
+        run: |
+          release="$(deploy/release/kind.sh "$GITHUB_REF")"
+          echo "version=${release% *}" >> "$GITHUB_OUTPUT"
+          echo "kind=${release#* }" >> "$GITHUB_OUTPUT"
+
+      # A release tag on a commit that never reached main would release untried work.
+      - name: Check that a tagged commit is on main
+        if: steps.kind.outputs.kind != 'rolling'
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+
+      # Panels install only a release whose sums file is signed, so an unsigned one is no release.
+      - name: Check that the signing key is there
+        run: test -n "$RELEASE_SIGNING_KEY"
+
+      - name: Build
+        run: deploy/release/build.sh "${{ steps.kind.outputs.version }}" dist
+
+      - name: Publish a stable release
+        if: steps.kind.outputs.kind == 'stable'
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "${{ steps.kind.outputs.version }}" --generate-notes
+
+      - name: Publish a test release
+        if: steps.kind.outputs.kind == 'testing'
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease --latest=false --title "${{ steps.kind.outputs.version }}" --generate-notes
+
+      - name: Replace the rolling release
+        if: steps.kind.outputs.kind == 'rolling'
+        run: |
+          if gh release view rolling > /dev/null 2>&1; then
+              gh release delete rolling --cleanup-tag --yes
+          fi
+          gh release create rolling dist/* --target "$GITHUB_SHA" --prerelease --latest=false \
+              --title "Rolling ${{ steps.kind.outputs.version }}" \
+              --notes "Built from $GITHUB_SHA, the newest commit on main. For development and trying out only."
