@@ -12,6 +12,7 @@ import (
 
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/rootservice"
+	"serverpanel/internal/version"
 )
 
 func main() {
@@ -41,7 +42,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("cannot listen: %v", err)
 	}
-	log.Printf("listening on %s for requests from %q (uid %d)", *socketPath, rootapi.WebUser, webUid)
+	log.Printf("panel-root %s listening on %s for requests from %q (uid %d)", version.Number, *socketPath, rootapi.WebUser, webUid)
 	server := rootservice.NewServer(uint32(webUid), rootservice.Host{}, log.Default())
 	log.Fatal(server.Serve(listener))
 }
