@@ -4364,6 +4364,242 @@ Needs Chris after this round: nothing blocks. Three more choices are under "Wort
 transfers follow Timeout only up to 60 seconds; the FTP server's connection numbers; no link with an absolute
 target in the file manager), and `/user/ftp/main` is Claude's choice.
 
+### As built (2026-12-11, awaiting Chris's review)
+
+Built by agents in eleven stages. New packages: `filerules`, `accountwork`, `files` and `ftp`; the root service
+gained the thirteen home operations (`make_anonymous_folders` among them) and the six FTP operations, and `deploy/`
+gained `install-ftp-server.sh`. Stage 11 rebuilt `server-panel-try` and walked the milestone over HTTPS as admin,
+reseller (hostco) and three users, with the host's curl and Python's ftplib run in the container's network
+namespace as FTP clients; it found one fault, the browser's escapes in uploaded file names, fixed below.
+
+Stages 7 and 8 sent no report; a later check read their code and tests against this plan on 2026-12-11. Stage 7
+built the six FTP operations in `rootservice` (`ftpaccountfile.go`, `ftpaccounts.go`, `ftpserver.go`), their
+client methods in `rootapi`, `delete_user`'s refusal while the account file has a line of the account, and the
+template `proftpd.conf.tmpl` line for line as above, with the three golden files, the table of nasty values and
+the two `TimeoutStalled` ends. Stage 8 built `internal/ftp` (schema 5's two tables, the counting against the
+account's and the reseller's limit, the jobs under the lock of `sites`), pages 103 to 105 with `/user/ftp/main`,
+the real count on 079 and the row on 082. Both follow the plan; where the plan was silent:
+
+- The account file is held tighter than "seven fields": a name given twice, a uid or gid outside 1000 to 60000 or
+  written with a sign or leading zero, and a folder that the line's name and access would not give all make it
+  "not as the panel wrote it". `write_ftp_server` reads it before it writes anything, so such a file changes
+  nothing there either. Every line the root service builds is checked by the same rule before it is written.
+- The files are root:panel, because `panel-root` runs with `Group=panel`; the account file's mode 0600 gives
+  the group nothing.
+- Create, Modify and the password of the account named after the user write the line locked when the account is
+  kept out. The step phrases are "Write FTP
+  account <name>", "Remove FTP accounts <names>" and "Remove folder <path> when it is empty"; the notices are
+  `ftp-account-created`, `ftp-account-modified` and `ftp-accounts-deleted`. "Delete selected" with nothing ticked
+  goes back to 103 and changes nothing; a ticked name that is not a row of the domain, the account named after the
+  user included, answers 403.
+- The home's "FTP accounts" link opens `/user/ftp/main` also when the chosen domain is not finished, since 103
+  refuses such a domain. The plan says this only for an account without a domain.
+
+Nothing in the two stages went against the plan. The check added one test-only change: the three domain FTP
+POST routes were tried without a session only as GET, and `TestFTPRoutesOfAnotherAccountOrNoAccountAreRefused`
+now posts to them too (they answered the sign-in redirect already).
+
+Choices the agents made where the plan was silent:
+
+- Install: `ftpd.passwd` is made only when it is missing, as `install-name-server.sh` does with `zones.conf`, so a
+  second run keeps the FTP accounts. `start.sh` runs `install-ftp-server.sh` last, after the panel is up, and
+  `check-install.sh` has six FTP checks; `ftpd.passwd` is checked by owner and mode only, because what
+  `panel-root` writes is root:panel. The try-out image installs `proftpd-core` and `proftpd-mod-vroot` masked at
+  build time and starts a copy of the program, `/usr/local/sbin/proftpd-try-out`, through a second drop-in
+  `try-out-proftpd.conf` that sorts after `server-panel.conf`: the host's AppArmor profile for ProFTPD attaches by
+  path inside a rootless container too and refuses the signals of systemd there, so reload and stop failed.
+- `filerules`: a ticked list is 1 to 100 names by the name rule, none twice, the one check of the root service and
+  of the pages. A permission is exactly three octal digits; `ShowPermission` writes three, or four with setuid,
+  setgid or sticky. Each cap stands where it is first used: 50 upload files in `files`, the 65536-byte piece and
+  the 131072-byte line in `rootapi`, the room of 4 and 32 in `rootservice`.
+- Root service: a new code `stopped` for the 60-second limit and the idle time, so the page can say "This took too
+  long…"; a code the panel does not know shows the `failed` sentence. `Outcome.Skipped` counts the links and
+  special files a copy left out, and `set_permission` names those with `not_file`. A listing reads at most 10000
+  entries, unshowable names included; a copy reads each folder whole before the 100000 cap is checked. `os.Root`
+  renames over no folder at all, so `rename_entry` removes an empty target folder first and answers `not_empty`
+  for a full one. `duplicate_file` is refused when `copy-of-<name>` would pass 255 bytes; a destination inside a
+  ticked folder is refused by the root service's check with a sentence. Reads are logged only when refused or
+  failed, every refusal (busy included) is logged, and the path is `%q`-quoted.
+- File manager: ticked rows post as `ticked`, the panel's table field, which reuses the table template and the
+  guard against a field given twice. A path that breaks its rule, is missing or is `outside` answers 404 with "Open
+  the home folder"; busy 503 with Retry-After 10; a refusal 422; `stopped` 500. A link shows a link icon and gets
+  Rename only. Delete is entered in Activity only for an acting session and only once something was deleted; save
+  and upload ("Save a file", "Upload files") only for an acting session; no phrase names a file.
+- Upload and editor: the upload's body passes `capBody` unread and its handler reads it part by part: at most 50
+  files, each part that is not a file at most 4096 bytes (else 413), the body at most 50 × (Max file upload size +
+  4096) + 4096; no folder field, or the folder twice, answers 400; the 51st file is refused with 422 after the
+  first 50 were stored, and the page names those. `/user/files/edit` has its own cap of 6295552 bytes. The
+  download is `application/octet-stream` with `Content-Length` and a `Content-Disposition` built by
+  `mime.FormatMediaType`. "Preview HTML" on 095 shows only for a file under a finished domain's `public_html`.
+- Deadlines: each piece moves the upload's read deadline or the download's write deadline on by the idle time,
+  and only that one: Go's server clears the read deadline during a download's background read and the write
+  deadline after every request, and moving the write deadline during an upload could cut the answer page at
+  Timeout 1. `statusRecorder` got `Unwrap` so `http.ResponseController` reaches the connection.
+- Anonymous FTP (106): own sentences for a domain not finished, a suspended domain and a suspended account. The
+  welcome file is read and written with an idle time of 60 seconds as one piece of at most 4000 bytes; a file the
+  rule does not take, or one too large or not a file, shows an empty box with the note that saving replaces it.
+  Busy while reading it answers 503 through `sites.ErrBusy`. A refused step gets the panel's sentence ("The FTP
+  server did not accept the change. Nothing was changed."; busy gets the file-room sentence).
+- Suspension and start-up: the FTP steps of an account's suspension run unwatched, as milestone 3's
+  `WriteSitesOf`, and a failure shows "The change is stored, but the server does not follow it yet", which names
+  sites or FTP accounts. The hook cannot tell a suspension from a change of limits, so every follow sends
+  `lock_ftp` and ends the processes of kept-out accounts, and `end_account_processes` runs even when the lock or
+  the server write failed. The start-up run "Bring the FTP server in step" sends the locks first and
+  `write_ftp_server` last. A domain suspension whose FTP step fails keeps the suspension ("The domain is changed,
+  but the FTP server did not take the change; see Activity."); a failed FTP step in a domain delete says "The FTP
+  server did not accept the change.". A server-card save that changes Timeout or Max file upload size sends
+  `write_ftp_server` as its own Activity entry; on failure the setting stays saved with the notice "Saved. The FTP
+  server did not take the change; see Activity."
+- Deletes: an account goes FTP first (`RemoveAllOf`), then its sites, then its addresses; a domain delete runs
+  its FTP steps first, while the domain's record is there.
+
+Deviations from the plan, each with its reason:
+
+- `.htaccess` (worth Chris's eye): the site block has `AllowOverride None` and the plan's `AllowOverrideList`, not
+  `AllowOverride Options=Indexes,MultiViews`. In Apache 2.4.66 any `AllowOverride` category also lets in every
+  directive allowed under all categories: `<If "-f '/home/bobby/…'">` and `<IfFile>` answered by whether another
+  account's file exists, and `<IfDefine>`, `<IfDirective>`, `<IfSection>`, `<Else>`, XBitHack, ServerSignature,
+  LimitRequestBody and the SSI directives got in, which the plan refused `Require` for. With the list alone all 62
+  probes answered 500. The cost: a `.htaccess` cannot switch folder listings or MultiViews (`Options` answers
+  500); listings stay off by the site's `Options IncludesNOEXEC`.
+- The home copy has its own argument `home-work`; milestone 3's `account-work` copy is unchanged. `accountwork`
+  imports `rootapi` for the task, line and code types besides `filerules`.
+- The welcome text's rule is not in `filerules`: `ftp` uses milestone 2's `plaintext.Rule` (1000 characters,
+  several lines), because the root service never sees the text and a second copy of the rule has no use.
+- `rootapi.Client.ReadFile` returns `(FileHeader, io.ReadCloser, error)` in place of a concrete reader, which a
+  stand-in could not build.
+- Anonymous save: when the domain cannot have anonymous FTP the ticks are ignored and the row is kept, because the
+  greyed ticks would post "off" and delete it; the welcome message is still saved and `write_ftp_server` sent.
+  `make_anonymous_folders` runs on every save, so `public_ftp` exists for the welcome file while anonymous FTP is
+  off. An empty welcome removes `welcome.msg` only when it is a regular file, so a folder of that name is never
+  deleted with what it holds.
+- Uploaded file names: browsers send `"`, CR and LF as `%22`, `%0D` and `%0A`, and Go leaves them so; the name is
+  decoded first, and a decoded CR or LF is then refused by the name rule. The cost: a real name holding a literal
+  `%22` is stored with `"`.
+
+Checked: `filerules` has full statement coverage and each of 24 mutations made a test fail; eight mutations of the
+`ftp` logic did too. Stage 9 fixed `TestEveryOperationIsDoneWithItsAcceptedFields`, which failed because the six
+FTP operations had no accepted fields; they are tested in their own files. In the container walk a 200 MB file
+went up and came back with the same sha256 (`panel-web` peaked +2.7 MB, `panel-root` +0.5 MB); at Timeout 1 a
+paused upload was cut with no `.tmp` left and a moving one arrived; at 3600 a stalled upload stopped at 60 seconds
+while a 90-second FTP stall completed; the fifth upload of one account got 503. Each FTP access stayed in its
+folder (`../`, `%2e%2e`, `/home/alice`, links); anonymous `STOU`, `APPE`, `MFF`, `MFMT`, `DELE`, `MKD`, `RNFR`
+and `SITE CHMOD` were refused with upload off and on; of 30 idle connections the 11th from one address got 530;
+a suspension ran `lock_ftp`, `write_ftp_server`, `end_account_processes`, cut the running transfer, and sign-ins in
+the 180 ms before the lock were ended; `apt-get install --reinstall proftpd-core` left `proftpd.conf` unchanged. No
+report names a breaker rule check or a fresh verifier for this milestone.
+
+Known limits, not built:
+
+- Open for Chris: the check on a real Ubuntu 26.04 machine (ProFTPD under its AppArmor profile on port 21 from the
+  unit, a sign-in with mod_vroot, the reload, the configuration test started by the root service's unit). If it
+  fails, the profile is not loosened and FTP waits for Chris.
+- 096's chosen-files list (`panel.js`, Remove through `DataTransfer`) was not checked in a browser.
+- The install script has no automated test; the project has no shell test harness. With the unit masked the
+  package's `postinst` prints "deb-systemd-helper: error: systemctl preset failed"; the install still succeeds.
+- Before the FTP install `remove_all_ftp` fails (`/etc/proftpd/server-panel` is missing), so deleting an account,
+  and the start of `panel-web` with an unfinished account, need the install done.
+- After a failed FTP server step on 106 a new welcome text stays, although the sentence says nothing was changed:
+  the welcome file is written before the server step, as the plan orders.
+- 097 finds an entry by listing its folder, so an entry beyond the 10000 listed answers 404. A rename that fails
+  (not one refused with a code) shows the general failure page, not the form. A move across file systems answers
+  `failed`.
+- Seen in the container: listing `incoming` as an anonymous visitor answers 226 with an empty list, not a refusal;
+  a link whose target is an absolute path inside the account's own home is refused over FTP under mod_vroot.
+- From milestone 3, not fixed: `removeTree` makes folders writable with `fs.WalkDir` over `home.FS()`, which
+  refuses names that are not UTF-8, so `remove_site_folders` fails on a domain folder holding such a name.
+  `accountwork` has its own walk.
+
+Changed after the breakers (2026-12-11; 24 breaker runs on the 12 rules, two angles each, about 1,600 attempts;
+results in the session). Thirteen runs came back broken, and Claude judged them. Each change below was first shown
+by a test or check that failed, then made:
+
+- m5r1-shape: POST `/user/files/edit` with `path` a link that leads out of the home (`lsec -> ../bobby/secret.txt`)
+  and Save as `f4` answered 303 and wrote `/home/alice/f4`, while GET on the same path, and every other route,
+  answered 404. The save never looked at the file at `path`, only at the folder it lies in. `files.SaveText` now
+  reads that file as the editor's page does (`ReadText`) after the name and the text passed their rules and
+  before anything is written, and ends with whatever it answers but "cannot be edited here": a path through a
+  link that leads out, or a file that is not there, answers 404 and writes nothing
+  (`TestSaveTextBesideAFileThatIsNotFoundWritesNothing`; the web tests now give the edited file its content). A
+  save therefore reads the file once more, at most the editor's 1 MB. GET `/user/files/rename?path=<link>`
+  answering 200 is left as built: it is the rename of the link itself, which does not follow it and which the plan
+  allows; a path through a link in the middle answers 404 there as everywhere.
+- m5r7-hostile: a `.htaccess` that an account made a link to another account's file (`ln -s
+  /home/bobby/secret.txt .../public_html/.htaccess`) gave 500 when the target existed and 200 when not, and Apache
+  wrote `Invalid command 'SECRETWORD'`, the first word of the other account's file, into the site's error log,
+  which the account reads on the Logs page (both seen in the try-out). Apache 2.4.66 opens a `.htaccess` with
+  `ap_pcfg_openfile`, a plain `apr_file_open` that follows a link, and skips only ENOENT and ENOTDIR
+  (`ap_parse_htaccess` in `server/config.c`); no directive changes that, and SymLinksIfOwnerMatch applies only to
+  the request's own path. Apache reads every home through the group `www-data`. `install-web-server.sh` now
+  writes the drop-in `/etc/systemd/system/apache2.service.d/server-panel.conf`, which remounts `/home` in
+  Apache's own mount namespace (a mount of its own there through `ProtectHome=read-only`, which Ubuntu's unit has
+  and the drop-in repeats) with `nosymfollow` before `apachectl start`, so the kernel follows no link under
+  `/home` for Apache. Tried in the try-out: a `.htaccess` link to another account's file, to a missing one and to
+  the account's own file all answer 403, the error log names the `.htaccess` and "Too many levels of symbolic
+  links" and no content; a `.htaccess` with DirectoryIndex, ErrorDocument and Redirect still works (200, 302,
+  404), a link inside the site still answers 403 as before, and a reload keeps the mount. `check-install.sh`
+  checks the mount (it failed on the image before this change). The costs: a `.htaccess` that is a link to the
+  account's own file now answers 403, and a CGI script, which suexec starts from Apache, can follow no link under
+  `/home` either; the drop-in repeats Ubuntu's `ExecStart` line, so a later change of that line by the package is
+  not followed.
+- m5r9-hostile (not this milestone's rule): a POST to `/user/domains/alice.test/ftp/anonymous` without Origin was
+  accepted. Judged not a fault: milestone 1's check wraps every route, and with neither Origin nor Referer, or with
+  only the panel's own Referer, the FTP route, a file route and the older `/php/reset` all answered 303, and with a
+  foreign Referer all 403 (tried in a test, not kept). That a POST with neither header passes is milestone 1's
+  documented rule, next to net/http's own check.
+- Verifier, medium: `remove_all_ftp` for a domain removed every account-file line whose name ends in `@<domain>`,
+  whoever's it was; a line `stale@alice.test` with bobby's ids and folder was removed for username alice, domain
+  alice.test. The root service must never remove a line of another account, so the domain branch now removes only
+  a line that is the account's (`isOf`) and of the domain (`isOfDomain`)
+  (`TestRemoveAllFTPKeepsALineOfAnotherAccountInTheDomain`). `set_ftp_account`'s per-domain count of the cap of 100
+  has the same shape and now counts only the account's lines of the domain, which agrees with the cap, as a domain
+  belongs to one account (`TestSetFTPAccountCountsOnlyTheAccountsLinesTowardsTheDomainsCap`).
+- Round 2, m5r1-shape: a rename of a link that leads out renames the link itself inside the home and never follows
+  it, which the plan allows. "A path through a link" means a link that has to be followed to reach what the path
+  names, and a rename of the link does not follow it, so Claude judged this not a fault.
+
+Reported, judged by Claude not to be faults, and left as built (the breakers' sheet, "What the rules mean"):
+
+- Row Copy and Copy to keep the source's permission bits: the plan says "Copy takes files and folders with what
+  they hold and their permission bits".
+- An upload stops at the first file that fails; the files before it stay stored and are named on the 422 page,
+  as the plan says.
+- A 6 MB edit form held in memory while it is read: rule 4's 20 MB bound is the 200 MB transfer's.
+- A line's length in a conversation and a request's length on the socket count its line feed.
+- An unlisted directive inside an `<IfModule>` of a module that is not loaded answers 200: Apache does not read
+  that block, so the directive is never obeyed.
+- ProFTPD ends a USER name at a NUL, CR or LF byte; such a sign-in is still the name of the account file, with
+  its password.
+- A visitor signed in when anonymous FTP is switched off keeps the session until it ends; a reload ends no
+  session, rule 9 covers new sign-ins and the configuration, and ending kept-out accounts' sessions is rule 12's.
+- 106 saves the welcome text, the account's own file, while the ticks are greyed out; no anonymous row and no
+  block are stored.
+- `remove_all_ftp` for a domain without a record is valid (the record may be gone already at a delete); writing
+  an unchanged account file again changes nothing.
+
+Open for Chris's review, not fixed:
+
+- An upload stalled past the idle time answers 500 with no page, not the "stopped" page.
+- `write_ftp_server` on the socket does not check that an anonymous entry's address is one of the domain owner's
+  addresses; `panel-web` checks it before it sends.
+- An `anonymous_ftp` row stays in the database after the package loses the tick; nothing is served for it.
+- 106 shows the notice "saved" when the ticks were ignored.
+- The `nosymfollow` remount was tried in the rootless try-out container only, not on a real Ubuntu 26.04 machine.
+- A home-operation copy killed by `end_account_processes` or by a restart of the panel's root service leaves its
+  `.panel-<hex>.tmp` (mode 0600, the account's) for good; nothing sweeps them.
+- A Create whose `set_ftp_account` wrote the line but got no answer removes the row and leaves a line without a
+  row. Suspected from the code, not tried; a new Create of the same name overwrites the line.
+- A server-card save that fails in the certificate or log-rotation step returns before `write_ftp_server`, so
+  Timeout and Max file upload size reach ProFTPD only at the next FTP change or at the panel's start.
+- The rule text of R3 in `.claude/breaker-rules.md` still says an upload of 51 files changes nothing, while the
+  plan and the code keep the first 50. Approved rules are kept unchanged; the plan wins.
+- Page details from the browser look: the upload drop box overflows by 29 px at 400 px; the native file field is
+  unstyled next to PatternFly; the folder rename's tick still says "Overwrite if a file with that name exists";
+  the FTP username on 105 and `/user/ftp/main` is a low-contrast disabled box where the drawing shows plain text;
+  106's note and reason line are not indented under the label; 103's Password column has a sort arrow and an empty
+  select-all box for an account with only the main row; at 400 px the Access pills stretch and 094's icons sit
+  above the names.
+
 ## Milestone 6: databases (build plan, 2026-12-10, Claude's proposal within Chris's decisions)
 
 What works at the end: on a server set up with the install steps, MariaDB 11.8 from Ubuntu's archive runs beside
