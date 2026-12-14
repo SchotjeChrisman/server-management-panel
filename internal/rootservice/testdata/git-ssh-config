@@ -1,0 +1,15 @@
+Host *
+    BatchMode yes
+    StrictHostKeyChecking yes
+    UserKnownHostsFile /etc/server-panel/git/known_hosts
+    GlobalKnownHostsFile /dev/null
+    IdentitiesOnly yes
+    IdentityAgent none
+    ForwardAgent no
+    PreferredAuthentications publickey
+    ControlPath none
+    UpdateHostKeys no
+    CheckHostIP no
+    ConnectTimeout 15
+    ServerAliveInterval 15
+    ServerAliveCountMax 4

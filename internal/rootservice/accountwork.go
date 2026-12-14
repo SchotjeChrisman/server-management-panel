@@ -36,6 +36,8 @@ type AccountTask struct {
 	Text      string            `json:"text,omitempty"`
 	// Paths are the folders of the mail operations, counted from the home.
 	Paths []string `json:"paths,omitempty"`
+	// Replace has make_deploy_key make a new key in place of the one there is.
+	Replace bool `json:"replace,omitempty"`
 }
 
 // accountAnswer is the one line of JSON the copy answers with.
@@ -134,6 +136,8 @@ func doAccountTask(task AccountTask, endProcesses func() error) (result any, err
 		return nil, removeMailFolders(home, task.Paths)
 	case rootapi.ReadMailUsage:
 		return readMailUsage(home, task.Paths), nil
+	case rootapi.MakeDeployKey:
+		return makeDeployKeyInHome(home, task.Home, task.Domain, task.Replace)
 	}
 	return nil, errors.New("unknown account work")
 }

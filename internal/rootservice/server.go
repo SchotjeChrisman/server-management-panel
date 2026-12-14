@@ -43,13 +43,24 @@ type Server struct {
 	// sites and, apart, for the hostname, so that no account can use up the hostname's.
 	siteCertbotStarts     *startCount
 	hostnameCertbotStarts *startCount
-	// room counts the copies of home operations that run.
-	room *room
+	// transferLock lets one transfer to a backup storage run at a time (transfer.go).
+	transferLock sync.Mutex
+	// room counts the copies of home operations that run, deployRoom the deployments and
+	// longJobRoom the long jobs.
+	room        *room
+	deployRoom  *room
+	longJobRoom *room
 	// panelMail counts the messages of the panel that send_mail handed to Exim.
 	panelMail *panelMailCount
 	// homeWorkLimit and killGrace are a home operation's: see there. Only tests give them other values.
 	homeWorkLimit time.Duration
 	killGrace     time.Duration
+	// longJobSilence and longJobLimit are a long job's: see there. Only tests give them other values.
+	longJobSilence time.Duration
+	longJobLimit   time.Duration
+	// freeBlocks asks the filesystem of a run's folder for its free space; only tests give
+	// another.
+	freeBlocks func(path string) (available, total uint64, err error)
 }
 
 // NewServer makes a server that takes requests from the user with allowedUid and from nobody else.
@@ -60,7 +71,12 @@ func NewServer(allowedUid uint32, system System, logger *log.Logger) *Server {
 		logger:            logger,
 		requestTimeout:    requestTimeout,
 		userdelPause:      userdelPause,
-		room:              newRoom(),
+		room:              newRoom(maxHomeOperationsPerAccount, maxHomeOperations),
+		deployRoom:        newRoom(maxDeploysPerAccount, maxDeploys),
+		longJobRoom:       newRoom(maxLongJobsPerAccount, maxLongJobs),
+		longJobSilence:    longJobSilence,
+		longJobLimit:      longJobLimit,
+		freeBlocks:        statfsBlocks,
 		panelMail:         &panelMailCount{},
 		homeWorkLimit:     homeWorkLimit,
 		siteCertbotStarts: newStartCount(maxSiteCertbotStartsCount),
@@ -128,6 +144,21 @@ func (server *Server) serveRequest(conn *net.UnixConn) rootapi.Answer {
 	}
 	if order, startsCertbot := certbotOperations[request.Operation]; startsCertbot {
 		return server.operateWithCertbot(request, order)
+	}
+	if request.Operation == rootapi.Deploy {
+		return server.operateDeploy(request)
+	}
+	if order, isTransfer := transferOperations[request.Operation]; isTransfer {
+		return server.operateTransfer(request, order)
+	}
+	if request.Operation == rootapi.CreateBackup {
+		return server.serveCreateBackup(conn, request)
+	}
+	if request.Operation == rootapi.RestoreBackup {
+		return server.serveRestoreBackup(conn, request)
+	}
+	if request.Operation == rootapi.ExportDatabase || request.Operation == rootapi.ImportDatabase {
+		return server.serveDatabaseJob(conn, request)
 	}
 	if request.Operation == rootapi.KeepServerCertificate {
 		return server.operateAfterCertbot(request)

@@ -1,0 +1,19 @@
+Host storage
+    HostName u123456.storage.example
+    Port 23
+    User u123456
+    IdentityFile /var/lib/server-panel-backups/keys/2
+    IdentitiesOnly yes
+    IdentityAgent none
+    BatchMode yes
+    StrictHostKeyChecking yes
+    UserKnownHostsFile /var/lib/server-panel-backups/request/known_hosts
+    GlobalKnownHostsFile /dev/null
+    PreferredAuthentications publickey
+    ForwardAgent no
+    ControlPath none
+    UpdateHostKeys no
+    CheckHostIP no
+    ConnectTimeout 15
+    ServerAliveInterval 15
+    ServerAliveCountMax 4

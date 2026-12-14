@@ -83,7 +83,7 @@ func (server *Server) startHomeOperation(request rootapi.Request, check homeChec
 // logHomeOperation writes the line of an operation that changes something, and of a listing or
 // reading only when it was refused or failed. The path is quoted; no content is ever logged.
 func (server *Server) logHomeOperation(checked homeRequest, answer rootapi.Answer, problem error) {
-	isReading := checked.operation == rootapi.ListFolder || checked.operation == rootapi.ReadFile
+	isReading := checked.operation == rootapi.ListFolder || checked.operation == rootapi.ReadFile || checked.operation == rootapi.ReadBackupManifest
 	if answer.OK && isReading {
 		return
 	}
@@ -123,7 +123,7 @@ func (talk *relay) converse() rootapi.Answer {
 	switch talk.request.operation {
 	case rootapi.WriteFile:
 		return talk.writeFile()
-	case rootapi.ReadFile:
+	case rootapi.ReadFile, rootapi.ReadBackupManifest:
 		return talk.readFile()
 	case rootapi.ListFolder:
 		return talk.listFolder()

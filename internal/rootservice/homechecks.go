@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"serverpanel/internal/backupfile"
+	"serverpanel/internal/backuprules"
 	"serverpanel/internal/filerules"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/siterules"
@@ -72,6 +74,7 @@ var homeChecks = map[rootapi.Operation]homeCheck{
 	rootapi.SetPermission:        checking(checkSetPermission),
 	rootapi.RemoveEmptyFolder:    checking(checkRemoveEmptyFolder),
 	rootapi.MakeAnonymousFolders: checking(checkMakeAnonymousFolders),
+	rootapi.ReadBackupManifest:   checking(checkReadBackupManifest),
 }
 
 // checking reads the fields strictly into the operation's struct, checks them and then the
@@ -130,6 +133,16 @@ func checkReadFile(_ *job, fields rootapi.ReadFileFields) (homeRequest, error) {
 	var err error
 	request.idle, err = idleOf(fields.IdleSeconds)
 	return request, err
+}
+
+// checkReadBackupManifest takes a backup by the name 111 lists it under; the copy reads the
+// manifest within its cap and may stand still while it unpacks it.
+func checkReadBackupManifest(_ *job, fields rootapi.BackupFileFields) (homeRequest, error) {
+	request := homeRequest{
+		username: fields.Username, path: path.Join(backuprules.Folder, fields.File),
+		maxBytes: backupfile.MaxManifestBytes, idle: maxIdleSeconds * time.Second,
+	}
+	return request, checkBackupFileName(fields.File)
 }
 
 func checkWriteFile(_ *job, fields rootapi.WriteFileFields) (homeRequest, error) {

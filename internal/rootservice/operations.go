@@ -94,6 +94,17 @@ var operations = map[rootapi.Operation]operation{
 	rootapi.StoreCACertificates:       coded(reading((*job).storeCACertificates)),
 	rootapi.RemoveCertificate:         coded(changing((*job).removeCertificate)),
 	rootapi.ReadCertificate:           coded(reading((*job).readCertificate)),
+	rootapi.WriteCrontab:              coded(changing((*job).writeCrontab)),
+	rootapi.RemoveCrontab:             coded(changing((*job).removeCrontab)),
+	rootapi.WriteGitHosts:             coded(changing((*job).writeGitHosts)),
+	// It changes the account's home and answers with the public half of the key.
+	rootapi.MakeDeployKey: coded(reading((*job).makeDeployKey)),
+	// It changes the server's folder of keys and answers with the public half of the key.
+	rootapi.MakeStorageKey:   coded(reading((*job).makeStorageKey)),
+	rootapi.RemoveStorageKey: coded(changing((*job).removeStorageKey)),
+	rootapi.RemoveRun:        coded(changing((*job).removeRun)),
+
+	rootapi.CloseDatabaseDoors: coded(changing((*job).closeDatabaseDoors)),
 }
 
 // operate runs one request.
@@ -242,7 +253,13 @@ func (job *job) deleteUser(fields rootapi.UserFields) error {
 	}
 	// Nothing left to do counts as done, so a delete that stopped half-way can be asked for again.
 	if !userExists {
-		return job.removeMainMailboxOf(name)
+		if err := job.removeMainMailboxOf(name); err != nil {
+			return err
+		}
+		if err := job.removeCrontabOf(name); err != nil {
+			return err
+		}
+		return job.removeDeployTasksOf(name)
 	}
 	// Only create_user puts users into this group, so a user outside it was not made by the panel.
 	isPanelAccount, err := job.system.UserInGroup(name, rootapi.AccountsGroup)
@@ -253,6 +270,13 @@ func (job *job) deleteUser(fields rootapi.UserFields) error {
 		return errNotMadeByPanel
 	}
 	if err := job.removeMainMailboxOf(name); err != nil {
+		return err
+	}
+	// userdel --remove leaves the crontab behind, owned by a uid that is given again.
+	if err := job.removeCrontabOf(name); err != nil {
+		return err
+	}
+	if err := job.removeDeployTasksOf(name); err != nil {
 		return err
 	}
 	if err := job.endProcessesOf(name); err != nil {

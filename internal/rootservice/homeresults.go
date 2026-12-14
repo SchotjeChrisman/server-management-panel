@@ -15,7 +15,7 @@ import (
 // copyAnswerOf checks a line of the copy that must be an answer: ok, or a refusal with a code
 // from the fixed list and nothing else.
 func copyAnswerOf(line rootapi.Line) (rootapi.Answer, error) {
-	if !line.IsAnswer() {
+	if !line.IsAnswer() || line.Output != nil {
 		return rootapi.Answer{}, errCopyLine
 	}
 	if line.OK {

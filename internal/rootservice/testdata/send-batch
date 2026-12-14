@@ -1,0 +1,4 @@
+-mkdir /srv
+-mkdir /srv/backups
+put /var/lib/server-panel-backups/runs/20261212-030000/alice1.tar.gz /srv/backups/20261212-030000-alice1.tar.gz.part
+rename /srv/backups/20261212-030000-alice1.tar.gz.part /srv/backups/20261212-030000-alice1.tar.gz

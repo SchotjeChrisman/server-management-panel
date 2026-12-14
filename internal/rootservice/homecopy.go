@@ -40,9 +40,16 @@ func (Host) StartHomeWork(account Account) (*HomeCopy, error) {
 	return startHomeCopy(process)
 }
 
-// startHomeCopy starts the process with two pipes of its own. The process gets the far ends as
-// its standard input and output and nothing else; stderr goes nowhere.
+// startHomeCopy starts the process with two pipes of its own, in a process group of its own. The
+// process gets the far ends as its standard input and output and nothing else; stderr goes
+// nowhere.
 func startHomeCopy(process *exec.Cmd) (*HomeCopy, error) {
+	if process.SysProcAttr == nil {
+		process.SysProcAttr = &syscall.SysProcAttr{}
+	}
+	// A program the copy starts, such as a dump, is in the copy's group, so a kill of the group
+	// ends it with the copy.
+	process.SysProcAttr.Setpgid = true
 	copyInput, input, err := os.Pipe()
 	if err != nil {
 		return nil, err
@@ -64,12 +71,14 @@ func startHomeCopy(process *exec.Cmd) (*HomeCopy, error) {
 		process.Wait()
 		close(ended)
 	}()
-	return &HomeCopy{Input: input, Output: output, ended: ended, kill: process.Process.Kill}, nil
+	group := process.Process.Pid
+	kill := func() error { return syscall.Kill(-group, syscall.SIGKILL) }
+	return &HomeCopy{Input: input, Output: output, ended: ended, kill: kill}, nil
 }
 
 // end stops the copy: it closes the copy's input, which the copy watches and stops on, and its
 // output, so that a copy that still writes ends too. A copy that has not ended after the grace is
-// killed; end says whether it had to be.
+// killed with what it started; end says whether it had to be.
 func (homeCopy *HomeCopy) end(grace time.Duration) (wasKilled bool) {
 	homeCopy.Input.Close()
 	homeCopy.Output.Close()

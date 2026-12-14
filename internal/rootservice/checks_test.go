@@ -52,7 +52,8 @@ var acceptedFields = map[rootapi.Operation]fields{
 			{"name": "www", "type": "A", "value": address, "priority": 0},
 		},
 	},
-	rootapi.RemoveZones: {"username": alice, "domain": aliceDomain},
+	rootapi.RemoveZones:        {"username": alice, "domain": aliceDomain},
+	rootapi.CloseDatabaseDoors: {"username": alice},
 }
 
 // prepareMachine returns a machine with alice's home folder, bob's site and the password file
@@ -101,8 +102,10 @@ func TestEveryOperationIsDoneWithItsAcceptedFields(t *testing.T) {
 // (operations_test.go), the three reloads, which have no fields, the FTP operations
 // (ftpaccounts_test.go and ftpserver_test.go), the database operations (databases_test.go) and the
 // mail operations (mailserver_test.go, maildomain_test.go, mailpassword_test.go,
-// mailremoval_test.go and sendmail_test.go), and the certificate operations
-// (servercertificate_test.go and sitecertificates_test.go).
+// mailremoval_test.go and sendmail_test.go), the certificate operations
+// (servercertificate_test.go and sitecertificates_test.go), the cron operations
+// (crontab_test.go), the deploy operations (githosts_test.go and deploykey_test.go), and the
+// storage keys (storagekey_test.go).
 func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 	switch operation {
 	case rootapi.CreateUser, rootapi.DeleteUser, rootapi.ReloadPHP, rootapi.ReloadWebServer, rootapi.ReloadNameServer,
@@ -113,7 +116,8 @@ func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 		rootapi.SetMailPassword, rootapi.LockMainMailbox, rootapi.RemoveMailFolders, rootapi.RemoveMailDomain,
 		rootapi.ReadMailUsage, rootapi.SendMail, rootapi.KeepServerCertificate, rootapi.MakeSelfSignedCertificate,
 		rootapi.MakeCertificateRequest, rootapi.StoreCertificate, rootapi.StoreCACertificates, rootapi.RemoveCertificate,
-		rootapi.ReadCertificate:
+		rootapi.ReadCertificate, rootapi.WriteCrontab, rootapi.RemoveCrontab, rootapi.WriteGitHosts, rootapi.MakeDeployKey,
+		rootapi.MakeStorageKey, rootapi.RemoveStorageKey, rootapi.RemoveRun:
 		return true
 	}
 	return false

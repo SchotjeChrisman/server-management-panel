@@ -601,6 +601,7 @@ var acceptedHomeFields = map[rootapi.Operation]fields{
 	rootapi.SetPermission:        {"username": alice, "folder": "site", "names": []string{"index.html"}, "mode": "600"},
 	rootapi.RemoveEmptyFolder:    {"username": alice, "path": "site/images"},
 	rootapi.MakeAnonymousFolders: {"username": alice, "domain": aliceDomain, "upload": true},
+	rootapi.ReadBackupManifest:   {"username": alice, "file": "backup-Dec-12-2026-1.tar.gz"},
 }
 
 func TestHomeOperationsRefuseFieldsThatBreakARule(t *testing.T) {
@@ -669,6 +670,10 @@ func TestHomeOperationsRefuseFieldsThatBreakARule(t *testing.T) {
 		{rootapi.MakeAnonymousFolders, "domain", "example.net"},
 		{rootapi.MakeAnonymousFolders, "domain", "../example.org"},
 		{rootapi.MakeAnonymousFolders, "upload", "yes"},
+		{rootapi.ReadBackupManifest, "file", ""},
+		{rootapi.ReadBackupManifest, "file", "notes.txt"},
+		{rootapi.ReadBackupManifest, "file", "../backup-Dec-12-2026-1.tar.gz"},
+		{rootapi.ReadBackupManifest, "file", "backup-Dec-12-2026-1.tar.gz/x"},
 	}...)
 
 	for _, test := range tests {
