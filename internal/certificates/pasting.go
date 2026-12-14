@@ -116,3 +116,27 @@ func (service *Service) Authorities(ctx context.Context, owner accounts.Account,
 	}
 	return true, stored.Authorities, nil
 }
+
+// KeepRestored is what follows a restore that stored a domain's pair or request from a backup, as
+// what follows a paste: the row notes the request and the pair, the site is written to serve the
+// domain's own pair and the web server reloaded.
+func (service *Service) KeepRestored(ctx context.Context, owner accounts.Account, name string, restored rootapi.RestoredCertificate, watcher steps.Watcher) error {
+	return service.domains.RunAlone(ctx, func(ctx context.Context) error {
+		domain, err := service.domains.Finished(ctx, owner, name)
+		if err != nil {
+			return err
+		}
+		if restored.Request != "" {
+			if err := service.noteRequest(ctx, domain.Name, restored.Request, service.now()); err != nil {
+				return err
+			}
+		}
+		if !restored.HasPair {
+			return nil
+		}
+		note := steps.Step{Phrase: "Note the restored certificate", Run: func(ctx context.Context) ([]string, error) {
+			return nil, service.notePair(ctx, domain.Name, SourcePasted, restored.Facts)
+		}}
+		return service.domains.ChangePair(ctx, watcher, domain, rootapi.CertificateOwn, []steps.Step{note}, nil)
+	})
+}

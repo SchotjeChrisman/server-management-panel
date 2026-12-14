@@ -611,6 +611,37 @@ func TestStorePasted(t *testing.T) {
 	}
 }
 
+// Rule: a pair a restore stored is followed as a paste is: the row notes it as pasted, the site
+// serves its own pair and the web server reloads; a request it stored is noted and nothing else
+// is asked.
+func TestKeepRestored(t *testing.T) {
+	fixture := newFixture(t, "")
+	restored := rootapi.RestoredCertificate{Domain: sallyDomain, HasPair: true, Facts: factsWith("restored", 0)}
+	if err := fixture.service.KeepRestored(ctx, sallyAccount(), sallyDomain, restored, nil); err != nil {
+		t.Fatal(err)
+	}
+	fixture.wantAsked("write-site own", "reload-web")
+	if row := fixture.row(); row.Source != SourcePasted || row.Facts.Fingerprint != "restored" || fixture.served() != rootapi.CertificateOwn {
+		t.Errorf("the row is %+v and the domain serves %q", row, fixture.served())
+	}
+
+	key, _ := newKeyAndCertificate(t, "www."+sallyDomain)
+	request, err := certrules.NewRequest(key, pkix.Name{}, []string{"www." + sallyDomain}, rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := fixture.service.KeepRestored(ctx, sallyAccount(), sallyDomain, rootapi.RestoredCertificate{Domain: sallyDomain, Request: string(request)}, nil); err != nil {
+		t.Fatal(err)
+	}
+	fixture.wantAsked()
+	if row := fixture.row(); !row.HasRequest() || row.Facts.Fingerprint != "restored" {
+		t.Errorf("the row is %+v, want the request noted beside the pair", row)
+	}
+	if err := fixture.service.KeepRestored(ctx, accounts.Account{Username: "bob"}, sallyDomain, restored, nil); !errors.Is(err, accounts.ErrNotAllowed) {
+		t.Errorf("another account's domain answered %v", err)
+	}
+}
+
 // Rule: "CA root certificate" is for a pasted pair alone; unticked it sends no text, ticked with
 // an empty box it is refused, and the root service's missing pair is said as such.
 func TestStoreAuthorities(t *testing.T) {
