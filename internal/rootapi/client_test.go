@@ -48,6 +48,12 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 	const pageJSON = `{"username":"alice1","domain":"example.org","code":404}`
 	databaseUser := DatabaseUserFields{Username: "alice1", Database: "alice1_shop", User: "alice1_anna", Password: "correct-horse"}
 	const databaseUserJSON = `{"username":"alice1","database":"alice1_shop","user":"alice1_anna","password":"correct-horse"}`
+	subject := SubjectFields{
+		Username: "alice1", Domain: "example.org", Country: "NL", State: "Noord-Holland", City: "Amsterdam",
+		Company: "Example BV", Division: "", CommonName: "www.example.org", Email: "anna@example.net",
+	}
+	const subjectJSON = `{"username":"alice1","domain":"example.org","country":"NL","state":"Noord-Holland","city":"Amsterdam",` +
+		`"company":"Example BV","division":"","common_name":"www.example.org","email":"anna@example.net"}`
 	changing := func(call func(Client) ([]string, error)) func(Client) error {
 		return func(client Client) error {
 			_, err := call(client)
@@ -88,6 +94,7 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 					MimeTypes:  []MimeType{{Type: "text/plain", Extensions: []string{"log"}}},
 					Handlers:   []Handler{{Handler: "cgi-script", Extensions: []string{"cgi", "pl"}}},
 					Protected:  []ProtectedFolder{{Number: 2, Path: "members", Prompt: "Members"}},
+					SSL:        true, Certificate: CertificateOwn, HTTPSRedirect: 301,
 				})
 			}),
 			`{"username":"alice1","domain":"example.org","address":"203.0.113.10","suspended":false,"cgi":true,"subdomains":["blog"],` +
@@ -95,7 +102,7 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 				`"redirects":[{"path":"/old/*","destination":"https://elsewhere.example/$1","code":301}],` +
 				`"mime_types":[{"type":"text/plain","extensions":["log"]}],` +
 				`"handlers":[{"handler":"cgi-script","extensions":["cgi","pl"]}],` +
-				`"protected":[{"number":2,"path":"members","prompt":"Members"}]}`,
+				`"protected":[{"number":2,"path":"members","prompt":"Members"}],"ssl":true,"certificate":"own","https_redirect":301}`,
 		},
 		{RemoveSite, changing(func(client Client) ([]string, error) { return client.RemoveSite(ctx, inDomain) }), inDomainJSON},
 		{
@@ -249,6 +256,56 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 			`{"hostname":"server.example.net"}`,
 		},
 		{
+			MakeSelfSignedCertificate,
+			func(client Client) error { _, _, err := client.MakeSelfSignedCertificate(ctx, subject); return err },
+			subjectJSON,
+		},
+		{
+			MakeCertificateRequest,
+			func(client Client) error { _, _, err := client.MakeCertificateRequest(ctx, subject); return err },
+			subjectJSON,
+		},
+		{
+			StoreCertificate,
+			func(client Client) error {
+				_, _, err := client.StoreCertificate(ctx, CertificateTextFields{Username: "alice1", Domain: "example.org", Text: "pasted"})
+				return err
+			},
+			`{"username":"alice1","domain":"example.org","text":"pasted"}`,
+		},
+		{
+			StoreCACertificates,
+			func(client Client) error {
+				_, _, err := client.StoreCACertificates(ctx, CertificateTextFields{Username: "alice1", Domain: "example.org", Text: ""})
+				return err
+			},
+			`{"username":"alice1","domain":"example.org","text":""}`,
+		},
+		{
+			RemoveCertificate,
+			changing(func(client Client) ([]string, error) {
+				return client.RemoveCertificate(ctx, RemoveCertificateFields{Username: "alice1", Domain: "example.org", WithRequest: true})
+			}),
+			`{"username":"alice1","domain":"example.org","with_request":true}`,
+		},
+		{ReadCertificate, func(client Client) error { _, err := client.ReadCertificate(ctx, inDomain); return err }, inDomainJSON},
+		{
+			RequestCertificate,
+			func(client Client) error {
+				_, _, err := client.RequestCertificate(ctx, RequestCertificateFields{Username: "alice1", Domain: "example.org", Names: []string{"example.org"}})
+				return err
+			},
+			`{"username":"alice1","domain":"example.org","names":["example.org"]}`,
+		},
+		{
+			RequestServerCertificate,
+			func(client Client) error {
+				_, _, err := client.RequestServerCertificate(ctx, RequestServerCertificateFields{Hostname: "web-01.example.net", Pair: PairPanel})
+				return err
+			},
+			`{"hostname":"web-01.example.net","pair":"panel"}`,
+		},
+		{
 			WriteMailDomain,
 			changing(func(client Client) ([]string, error) {
 				return client.WriteMailDomain(ctx, MailDomainFields{
@@ -302,6 +359,14 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 			`{"to":"anna@example.net","subject":"Hello","text":"Some text."}`,
 		},
 		{ReadMailUsage, func(client Client) error { _, err := client.ReadMailUsage(ctx, inDomain); return err }, inDomainJSON},
+		{
+			KeepServerCertificate,
+			func(client Client) error {
+				_, _, err := client.KeepServerCertificate(ctx, ServerCertificateFields{Hostname: "server.example.net"})
+				return err
+			},
+			`{"hostname":"server.example.net"}`,
+		},
 		{ReadErrorPages, func(client Client) error { _, err := client.ReadErrorPages(ctx, inDomain); return err }, inDomainJSON},
 		{ReadErrorPage, func(client Client) error { _, err := client.ReadErrorPage(ctx, page); return err }, pageJSON},
 		{
@@ -324,6 +389,23 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 				t.Errorf("sent %q, want %q", line, wantLine)
 			}
 		})
+	}
+}
+
+func TestClientReturnsTheResultOfAChangeWithItsOutput(t *testing.T) {
+	done, _ := startRootService(t, `{"ok":true,"output":["made a self-signed certificate for server.example.net"],"result":{"server":{"facts":{"fingerprint":"ab"},"is_new":true},"panel":{"facts":{"fingerprint":"cd"},"is_new":false}}}`+"\n")
+	kept, output, err := Client{SocketPath: done}.KeepServerCertificate(context.Background(), ServerCertificateFields{})
+	if err != nil || kept.Server.Facts.Fingerprint != "ab" || !kept.Server.IsNew || kept.Panel.Facts.Fingerprint != "cd" || kept.Panel.IsNew {
+		t.Errorf("got %+v, %v", kept, err)
+	}
+	if !slices.Equal(output, []string{"made a self-signed certificate for server.example.net"}) {
+		t.Errorf("got the output %q", output)
+	}
+
+	failed, _ := startRootService(t, `{"ok":false,"error":"failed","output":["permission denied"]}`+"\n")
+	_, output, err = Client{SocketPath: failed}.KeepServerCertificate(context.Background(), ServerCertificateFields{})
+	if !isRefusal(err) || !slices.Equal(output, []string{"permission denied"}) {
+		t.Errorf("a refusal: got %q, %v", output, err)
 	}
 }
 
@@ -556,5 +638,8 @@ func TestClientWaitsNoLongerThanTheAnswerWait(t *testing.T) {
 	}
 	if (Client{}).wait() != 90*time.Second {
 		t.Errorf("a client waits %s for an answer, want 90 seconds", (Client{}).wait())
+	}
+	if wait := (Client{}).waitingForCertbot().wait(); wait != 230*time.Second {
+		t.Errorf("a client waits %s for an operation that starts certbot, want 230 seconds", wait)
 	}
 }

@@ -120,9 +120,10 @@ type MailUsage struct {
 }
 
 // WriteMailServer writes the whole configuration of Exim and Dovecot for the server's hostname,
-// makes their certificate when it is missing, names another hostname or ends within 30 days,
 // tests both configurations and reloads both servers, or starts them. When a test fails the
-// configuration and the hostname the mail servers know stay as they were.
+// configuration and the hostname the mail servers know stay as they were. Their certificate is
+// the server's pair, which KeepServerCertificate hands them; until it has, the answer is
+// CodeMissing.
 func (client Client) WriteMailServer(ctx context.Context, fields MailServerFields) ([]string, error) {
 	return client.change(ctx, WriteMailServer, fields)
 }

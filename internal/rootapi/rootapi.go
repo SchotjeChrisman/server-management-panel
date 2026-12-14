@@ -24,6 +24,10 @@ const MaxAnswerBytes = 131072
 // service starts is killed after 60 seconds, so an answer that has not come by then never will.
 const AnswerWait = 90 * time.Second
 
+// CertbotAnswerWait is how long the web part waits for the answer of an operation that starts
+// certbot: the root service gives the run of certbot's unit 200 seconds.
+const CertbotAnswerWait = 230 * time.Second
+
 // AccountsGroup holds exactly the system users create_user made; delete_user touches no one else.
 const AccountsGroup = "panel-accounts"
 
@@ -104,6 +108,20 @@ const (
 	RemoveMailDomain  Operation = "remove_mail_domain"
 	ReadMailUsage     Operation = "read_mail_usage"
 	SendMail          Operation = "send_mail"
+
+	// The certificate operations (certificates.go): the store of pairs and the copies the
+	// services read. Each of them that is not done answers with a code instead of a sentence.
+	KeepServerCertificate     Operation = "keep_server_certificate"
+	MakeSelfSignedCertificate Operation = "make_self_signed_certificate"
+	MakeCertificateRequest    Operation = "make_certificate_request"
+	StoreCertificate          Operation = "store_certificate"
+	StoreCACertificates       Operation = "store_ca_certificates"
+	RemoveCertificate         Operation = "remove_certificate"
+	ReadCertificate           Operation = "read_certificate"
+	// RequestCertificate and RequestServerCertificate start certbot, which asks Let's Encrypt,
+	// and wait for it.
+	RequestCertificate       Operation = "request_certificate"
+	RequestServerCertificate Operation = "request_server_certificate"
 )
 
 // Request is one line of JSON from the web part. Fields holds the fields of that one operation

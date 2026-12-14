@@ -67,6 +67,20 @@ func read[Result any](ctx context.Context, client Client, operation Operation, f
 	return result, nil
 }
 
+// changeAndRead asks for an operation that changes the system and answers with a result, and
+// returns what it did beside the result, also beside an error.
+func changeAndRead[Result any](ctx context.Context, client Client, operation Operation, fields any) (Result, []string, error) {
+	var result Result
+	answer, err := client.ask(ctx, operation, fields)
+	if err != nil {
+		return result, answer.Output, err
+	}
+	if err := json.Unmarshal(answer.Result, &result); err != nil {
+		return result, answer.Output, fmt.Errorf("read the root service's result: %w", err)
+	}
+	return result, answer.Output, nil
+}
+
 // ask returns the root service's answer, also beside a *RefusedError: a refusal has output too.
 func (client Client) ask(ctx context.Context, operation Operation, fields any) (Answer, error) {
 	line, err := requestLine(operation, fields)

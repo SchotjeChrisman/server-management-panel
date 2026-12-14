@@ -57,7 +57,22 @@ type SiteFields struct {
 	MimeTypes  []MimeType        `json:"mime_types"`
 	Handlers   []Handler         `json:"handlers"`
 	Protected  []ProtectedFolder `json:"protected"`
+	// SSL says whether the account's limits have SSL ticked. Its sites are then written for port
+	// 443 too, on a server whose web server has mod_ssl.
+	SSL bool `json:"ssl"`
+	// Certificate is the pair the sites on port 443 serve: CertificateServer or CertificateOwn.
+	Certificate string `json:"certificate"`
+	// HTTPSRedirect is 301 or 302 when the sites on port 80 send the names the domain's own pair
+	// covers to https, and 0 when they do not. Only with SSL and CertificateOwn.
+	HTTPSRedirect int `json:"https_redirect"`
 }
+
+// The pairs a domain's sites on port 443 can serve: the server's, or the domain's own in the
+// store, which must be there and load.
+const (
+	CertificateServer = "server"
+	CertificateOwn    = "own"
+)
 
 // Pointer is a second name of a domain. As an alias the domain's site answers on it; otherwise it
 // redirects to the domain.
