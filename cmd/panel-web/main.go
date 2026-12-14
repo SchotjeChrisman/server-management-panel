@@ -30,6 +30,8 @@ import (
 	"serverpanel/internal/files"
 	"serverpanel/internal/ftp"
 	"serverpanel/internal/ips"
+	"serverpanel/internal/lostpassword"
+	"serverpanel/internal/mail"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
 	"serverpanel/internal/perlmodules"
@@ -61,7 +63,7 @@ const (
 )
 
 // What every package that keeps tables hands the steps that bring a database file up to date:
-// the tables that came with milestone 2, and those of milestones 3, 4, 5 and 6.
+// the tables that came with milestone 2, and those of milestones 3 to 7.
 var (
 	tableStatements = []string{
 		accounts.Schema, signin.Schema, settings.Schema, messages.Schema, welcome.Schema,
@@ -71,6 +73,7 @@ var (
 	milestoneFourStatements  = []string{dns.Schema}
 	milestoneFiveStatements  = []string{ftp.Schema}
 	milestoneSixStatements   = []string{databases.Schema}
+	milestoneSevenStatements = []string{mail.Schema, lostpassword.Schema}
 )
 
 const (
@@ -78,6 +81,7 @@ const (
 	milestoneFour  = 4
 	milestoneFive  = 5
 	milestoneSix   = 6
+	milestoneSeven = 7
 )
 
 // upgradeSchema brings a database file up to date, one milestone's step after the other.
@@ -94,7 +98,10 @@ func upgradeSchema(ctx context.Context, database *sql.DB) error {
 	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneFive, milestoneFiveStatements...); err != nil {
 		return err
 	}
-	return accounts.UpgradeSchemaTo(ctx, database, milestoneSix, milestoneSixStatements...)
+	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneSix, milestoneSixStatements...); err != nil {
+		return err
+	}
+	return accounts.UpgradeSchemaTo(ctx, database, milestoneSeven, milestoneSevenStatements...)
 }
 
 // places is where the panel listens, where it reaches panel-root, where it keeps its files and
@@ -157,7 +164,7 @@ func main() {
 }
 
 // serve answers requests over HTTPS until it fails. Beside that it brings the web server, the
-// name server, the FTP server and then the database server in step once, sends the notifications that wait, and once a day it looks at what it also looks
+// name server, the FTP server, the database server and then the mail server in step once, sends the notifications that wait, and once a day it looks at what it also looks
 // at when it starts.
 func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service *accounts.Service, settingsStore *settings.Store, where places) error {
 	panel, err := newServer(ctx, database, store, service, settingsStore, where)
@@ -169,11 +176,13 @@ func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service
 	}
 	logOwnerCertificateRanOut(panel.certificates)
 	go panel.notifications.Run(ctx)
+	go panel.lostPasswords.Run(ctx)
 	go func() {
 		panel.bringInStep(ctx, whatBringsWebServerInStep, panel.sites.BringInStep)
 		panel.bringInStep(ctx, whatBringsNameServerInStep, panel.zones.BringInStep)
 		panel.bringInStep(ctx, whatBringsFTPServerInStep, panel.ftp.BringInStep)
 		panel.bringInStep(ctx, whatBringsDatabaseServerInStep, panel.databases.BringInStep)
+		panel.bringInStep(ctx, whatBringsMailServerInStep, panel.mail.BringInStep)
 	}()
 	go func() {
 		for range time.Tick(timeBetweenLooks) {
@@ -194,25 +203,28 @@ type panel struct {
 	certificates  *tlscert.Certificates
 	activity      *activity.Log
 	notifications *notify.Service
+	lostPasswords *lostpassword.Service
 	sessions      *signin.Sessions
 	sites         *sites.Service
 	zones         *dns.Service
 	ftp           *ftp.Service
 	databases     *databases.Service
+	mail          *mail.Service
 }
 
-// What the Activity log calls the four start-up runs.
+// What the Activity log calls the five start-up runs.
 const (
 	whatBringsWebServerInStep      = "Bring the web server in step"
 	whatBringsNameServerInStep     = "Bring the name server in step"
 	whatBringsFTPServerInStep      = "Bring the FTP server in step"
 	whatBringsDatabaseServerInStep = "Bring the database server in step"
+	whatBringsMailServerInStep     = "Bring the mail server in step"
 )
 
 // bringInStep is what the panel does once when it starts, for the web server, the name server,
-// the FTP server and then the database server: the root service gets what it is to hold, as one
-// Activity entry with its steps. A failure is logged and the panel serves all the same: the
-// sites, the zones, FTP and the databases answer as they did before.
+// the FTP server, the database server and then the mail server: the root service gets what it is
+// to hold, as one Activity entry with its steps. A failure is logged and the panel serves all the
+// same: the sites, the zones, FTP, the databases and the mail answer as they did before.
 func (panel *panel) bringInStep(ctx context.Context, what string, run func(ctx context.Context, watcher steps.Watcher) error) {
 	entry := activity.Entry{What: what, For: activity.ForServer, StartedBy: activity.StartedByPanel, Started: time.Now(), Result: activity.Failed}
 	watcher := panel.activity.Watch(func(string) activity.Entry { return entry })
@@ -264,14 +276,18 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	ftpAccounts := ftp.New(database, store, domains, addresses, settingsStore, rootService)
 	domains.UseFTP(ftpAccounts)
 	databaseService := databases.New(database, store, domains, rootService, time.Now)
+	mailService := mail.New(database, store, domains, addresses, zones, settingsStore, rootService, time.Now)
+	domains.UseMail(mailService)
+	zones.CallToFollowRecords(mailService.RecordsChanged)
 	// The databases are the step that can stop a delete halfway, so they are looked at before the
 	// first step of any account the delete removes.
 	service.CallToCheckDelete(databaseService.CheckRemovable)
 	// Before the accounts that were not finished are cleared away: one of them may have FTP
 	// accounts, sites, addresses and databases. The FTP accounts go first, while the account
-	// still has the domains its anonymous FTP is on, and the sites before the address they answer
-	// on. The databases go last, directly before the system user, whose delete the root service
-	// refuses while MariaDB holds anything under the account's prefix.
+	// still has the domains its anonymous FTP is on, and the sites, whose mail leaves with them,
+	// before the address they answer on. The databases go last, directly before the system user,
+	// whose delete the root service refuses while MariaDB holds anything under the account's
+	// prefix, as it does while the mail servers hold a domain of the account.
 	service.CallBeforeDelete(func(ctx context.Context, username string) error {
 		if err := ftpAccounts.RemoveAllOf(ctx, username); err != nil {
 			return err
@@ -284,10 +300,14 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		}
 		return databaseService.RemoveAllOf(ctx, username)
 	})
-	// The FTP accounts and the database users follow also when the sites did not: a kept-out
-	// account must lose its FTP and its database users.
+	// Each part follows also when the one before did not: a kept-out account must lose its FTP,
+	// its database users and its mail, and have what it still runs ended, last, so that a client
+	// that is cut off finds every sign-in closed already.
 	service.CallAfterChange(func(ctx context.Context, username string) error {
-		return errors.Join(domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username), databaseService.FollowAccount(ctx, username))
+		return errors.Join(
+			domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username), databaseService.FollowAccount(ctx, username),
+			mailService.FollowAccount(ctx, username), ftpAccounts.EndProcessesOf(ctx, username),
+		)
 	})
 	// Before first run is looked at: an admin that was not finished must not keep first run closed.
 	started := time.Now()
@@ -324,6 +344,10 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	}
 	tokens := apitokens.New(database, store, time.Now)
 	notifications := notify.New(database, settingsStore, notify.NewSender(notify.PublicTransport()))
+	notifications.CallToMail(mailService.Send)
+	messageSystem := messages.New(database, store, time.Now)
+	messageSystem.CallToMailCopies(mailService.Send, panelAddressOf(settingsStore, where.listenAddress))
+	lostPasswords := lostpassword.New(database, store, settingsStore, service.ResetPassword, mailService.Send, time.Now)
 	server := &http.Server{
 		Addr: where.listenAddress,
 		Handler: web.NewHandler(web.Parts{
@@ -331,7 +355,7 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			Sessions:        sessions,
 			FirstRun:        firstRun,
 			Settings:        settingsStore,
-			Messages:        messages.New(database, store, time.Now),
+			Messages:        messageSystem,
 			Welcome:         welcome.NewStore(database),
 			Activity:        activityLog,
 			Tokens:          tokens,
@@ -342,6 +366,8 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			Files:           files.New(rootService),
 			FTP:             ftpAccounts,
 			Databases:       databases.New(database, store, domains, rootService, time.Now),
+			Mail:            mailService,
+			LostPassword:    lostPasswords,
 			SiteLogs:        sitelogs.Folder{Path: where.siteLogsFolder, Zone: time.Local},
 			PerlModules:     perlmodules.New(perlmodules.LibraryFolders, time.Now),
 			API:             api.NewHandler(service, tokens, sessions, activityLog, time.Now),
@@ -354,9 +380,23 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		TLSConfig: &tls.Config{GetCertificate: certificates.Choose},
 	}
 	return &panel{
-		server: server, certificates: certificates, activity: activityLog, notifications: notifications, sessions: sessions,
-		sites: domains, zones: zones, ftp: ftpAccounts, databases: databaseService,
+		server: server, certificates: certificates, activity: activityLog, notifications: notifications, lostPasswords: lostPasswords, sessions: sessions,
+		sites: domains, zones: zones, ftp: ftpAccounts, databases: databaseService, mail: mailService,
 	}, nil
+}
+
+// panelAddressOf returns where accounts sign in, for the mail the panel sends: the hostname with
+// the port the panel listens on, or nothing while the panel has no hostname.
+func panelAddressOf(settingsStore *settings.Store, listenAddress string) messages.PanelAddress {
+	// The panel does not serve at all with a listen address that has no port.
+	_, port, _ := net.SplitHostPort(listenAddress)
+	return func() (string, string) {
+		hostname := settingsStore.Current().Text(settings.Hostname)
+		if hostname == "" {
+			return "", ""
+		}
+		return hostname, "https://" + net.JoinHostPort(hostname, port)
+	}
 }
 
 // lookUpIPv4 asks the server's resolver for the IPv4 addresses of a name, for "Points at this

@@ -67,9 +67,10 @@ func (root *fakeRootSocket) askedSince(soFar int) (asked []rootapi.Operation, al
 }
 
 // Rule: the panel that main starts lets the server follow its accounts. A change of an account
-// writes its sites again, then locks its FTP accounts and ends its processes, then locks its
-// database users; a deleted account first loses its FTP accounts, then its sites, then its
-// address, which is free again, and then its databases, directly before its system user.
+// writes its sites again, then locks its FTP accounts, then its database users, then its own
+// mailbox, then writes its domains' mail as suspended, and only then ends its processes; a
+// deleted account first loses its FTP accounts, then its mail, then its sites, then its address,
+// which is free again, and then its databases, directly before its system user.
 func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	ctx := context.Background()
 	data := openTestData(t, t.TempDir())
@@ -109,9 +110,10 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	}
 	asked, soFar := root.askedSince(soFar)
 	writeSite, lock, end := slices.Index(asked, rootapi.WriteSite), slices.Index(asked, rootapi.LockFTP), slices.Index(asked, rootapi.EndAccountProcesses)
-	lockDatabaseUsers := slices.Index(asked, rootapi.LockDatabaseUsers)
-	if writeSite < 0 || writeSite > lock || lock > end || end > lockDatabaseUsers {
-		t.Errorf("a suspension asked the root service for %q, want the sites written again, then the FTP accounts locked, then the processes ended, then the database users locked", asked)
+	lockDatabaseUsers, lockMailbox, writeMail := slices.Index(asked, rootapi.LockDatabaseUsers), slices.Index(asked, rootapi.LockMainMailbox), slices.Index(asked, rootapi.WriteMailDomain)
+	if !isInOrder(writeSite, lock, lockDatabaseUsers, lockMailbox, writeMail, end) {
+		t.Errorf("a suspension asked the root service for %q, want the sites written again, then the FTP accounts locked, then the database users, "+
+			"then the mailbox, then the mail written, then the processes ended", asked)
 	}
 
 	if err := service.Delete(ctx, boss, accounts.LevelAdmin, []string{"webadm"}); err != nil {
@@ -119,9 +121,9 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	}
 	asked, _ = root.askedSince(soFar)
 	removeFTP, removeSite, deleteUser := slices.Index(asked, rootapi.RemoveAllFTP), slices.Index(asked, rootapi.RemoveSite), slices.Index(asked, rootapi.DeleteUser)
-	removeDatabase := slices.Index(asked, rootapi.RemoveDatabase)
-	if removeFTP < 0 || removeFTP > removeSite || removeSite > removeDatabase || removeDatabase != deleteUser-1 {
-		t.Errorf("a deletion asked the root service for %q, want the FTP accounts removed, then the site, then the database, directly before the user", asked)
+	removeDatabase, removeMail := slices.Index(asked, rootapi.RemoveDatabase), slices.Index(asked, rootapi.RemoveMailDomain)
+	if !isInOrder(removeFTP, removeMail, removeSite, removeDatabase) || removeDatabase != deleteUser-1 {
+		t.Errorf("a deletion asked the root service for %q, want the FTP accounts removed, then the mail, then the site, then the database, directly before the user", asked)
 	}
 	var databasesLeft int
 	if err := data.database.QueryRowContext(ctx, "SELECT COUNT(*) FROM databases").Scan(&databasesLeft); err != nil {
@@ -137,6 +139,11 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	if status != "free" {
 		t.Errorf("after the deletion the address is %s, want free", status)
 	}
+}
+
+// isInOrder says whether every position was found and each lies before the next.
+func isInOrder(positions ...int) bool {
+	return !slices.Contains(positions, -1) && slices.IsSorted(positions)
 }
 
 // Rule 12 of milestone 6: the panel that main starts asks the database server whether an account
@@ -210,6 +217,46 @@ func TestServedPanelBringsTheDatabaseServerInStepAtStart(t *testing.T) {
 			t.Fatalf("serve returned %v before it locked the database users", err)
 		case <-deadline:
 			t.Fatal("serve did not ask the root service to lock the database users of a kept-out account")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// The start of the served panel brings the mail server in step after the database server: with a
+// hostname set the configuration files are written, then the mail of every finished domain, then
+// the own mailbox of every account is locked or opened.
+func TestServedPanelBringsTheMailServerInStepAtStart(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	data := openTestData(t, t.TempDir())
+	socketPath := filepath.Join(data.folder, "root.sock")
+	root := listenAsRoot(t, socketPath)
+	service := accounts.NewService(data.store, rootapi.Client{SocketPath: socketPath}, rootapi.ValidUsername, time.Now)
+	if _, err := service.CreateFirstAdmin(ctx, accounts.NewAccount{Username: "boss", Email: "boss@example.com", Password: "the password of boss"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := data.settings.SetHostname(ctx, "panel.example.com"); err != nil {
+		t.Fatal(err)
+	}
+	where := places{listenAddress: "127.0.0.1:0", socketPath: socketPath, setupCodePath: filepath.Join(data.folder, "setup-code"), tlsFolder: filepath.Join(data.folder, "tls")}
+	served := make(chan error, 1)
+	// serve returns only when its listener fails, so the goroutine ends with the test binary.
+	go func() { served <- serve(ctx, data.database, data.store, service, data.settings, where) }()
+
+	deadline := time.After(10 * time.Second)
+	for {
+		if asked, _ := root.askedSince(0); slices.Contains(asked, rootapi.LockMainMailbox) {
+			writeServer, lockMailbox := slices.Index(asked, rootapi.WriteMailServer), slices.Index(asked, rootapi.LockMainMailbox)
+			if !isInOrder(slices.Index(asked, rootapi.WriteDefaultSites), writeServer, lockMailbox) {
+				t.Errorf("the start asked the root service for %q, want the web server first, then the mail server configuration, then the mailboxes", asked)
+			}
+			return
+		}
+		select {
+		case err := <-served:
+			t.Fatalf("serve returned %v before it brought the mail server in step", err)
+		case <-deadline:
+			t.Fatal("serve did not ask the root service to lock or open the own mailbox of an account")
 		case <-time.After(20 * time.Millisecond):
 		}
 	}
