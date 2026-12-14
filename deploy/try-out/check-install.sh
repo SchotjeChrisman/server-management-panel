@@ -145,7 +145,7 @@ check "Dovecot's file locked is for root and Dovecot" is_file_of root:dovecot 64
 check "/var/spool/exim4/server-panel is Exim's" is_folder_of Debian-exim:Debian-exim 750 /var/spool/exim4/server-panel
 check "sendmail is Exim" test "$(readlink --canonicalize /usr/sbin/sendmail)" = /usr/sbin/exim4
 check "panel-root may queue mail (ReadWritePaths /var/spool/exim4)" unit_has panel-root.service ReadWritePaths \
-    /var/spool/exim4
+    -/var/spool/exim4
 
 acme=/var/lib/server-panel-acme
 

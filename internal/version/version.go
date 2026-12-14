@@ -14,7 +14,7 @@ var Built = ""
 // DeployNumber is raised by hand in the commit that changes a unit file, the sysusers file or an
 // install script in a way an installed server needs. The panel installs no release whose number
 // is higher than its own: such a release needs its install steps run by hand.
-const DeployNumber = 1
+const DeployNumber = 2
 
 // Line is what the argument "version" of both programs prints, and what build.sh compares with
 // the release's sums file.

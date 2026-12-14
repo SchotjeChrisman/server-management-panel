@@ -186,9 +186,10 @@ commit_at 18000 "0.12.0-alpha.1" && build 0.12.0-alpha.1
 commit_at 21600 "0.12.0" && build 0.12.0
 commit_at 25200 "0.13.0" && build 0.13.0
 commit_at 28800 "0.14.0" && build 0.14.0
-sed -i 's/^const DeployNumber = 1$/const DeployNumber = 2/' "$clone/internal/version/version.go"
+deploy_number="$(sed -n 's/^const DeployNumber = \([1-9][0-9]*\)$/\1/p' "$clone/internal/version/version.go")"
+sed -i "s/^const DeployNumber = $deploy_number\$/const DeployNumber = $((deploy_number + 1))/" "$clone/internal/version/version.go"
 git -C "$clone" add --all
-commit_at 32400 "0.12.0 with deploy number 2" && build 0.12.0 0.12.0-deploy-2
+commit_at 32400 "0.12.0 with a higher deploy number" && build 0.12.0 0.12.0-higher-deploy
 for variant in exit schema; do
     (cd "$project" && CGO_ENABLED=0 tools/go build -ldflags "-X main.variant=$variant" -o "$work/stub-$variant" ./deploy/try-out/stub-panel-web)
 done
@@ -258,7 +259,7 @@ EOF
 podman cp "$built/." "$container:$staging/"
 # sign <folder> [<key>]: signs the release's sums file as build.sh does, with the walk's key.
 sign() { inside openssl pkeyutl -sign -rawin -inkey "$keys/${2:-key}.pem" -in "$staging/$1/SHA256SUMS" -out "$staging/$1/SHA256SUMS.sig"; }
-for release in 0.10.0 "$old_rolling" 0.11.0-alpha.1 0.11.0-beta.1 0.11.0 "$rolling" 0.12.0-alpha.1 0.12.0 0.13.0 0.14.0 0.12.0-deploy-2 \
+for release in 0.10.0 "$old_rolling" 0.11.0-alpha.1 0.11.0-beta.1 0.11.0 "$rolling" 0.12.0-alpha.1 0.12.0 0.13.0 0.14.0 0.12.0-higher-deploy \
     stub-exit stub-schema dot-dot link hard-link no-panel-root other-version; do
     sign "$release"
 done
@@ -341,13 +342,13 @@ done
 # A release that needs its install steps ----------------------------------------------------------
 
 echo "A 0.12.0 with a higher deploy number."
-publish 0.12.0-deploy-2 v0.12.0
+publish 0.12.0-higher-deploy v0.12.0
 check_now
 check "024 says it needs its install steps" eval "get admin1 /admin/panel && page_text_says '0.12.0 needs its install steps run by hand: read its README.'"
 before="$(programs_sum)"
 post admin1 /admin/panel/update -d version=0.12.0
 check "Update panel refuses it" status_is 422
-put_fetched 0.12.0-deploy-2
+put_fetched 0.12.0-higher-deploy
 check "stage_panel_update sent by hand refuses it" answer_refused "$(stage_by_hand 0.12.0)"
 check "and changes no program" eval "[ \"\$(programs_sum)\" = '$before' ] && staged_is_empty"
 inside sh -c "rm -rf $fetched/*"

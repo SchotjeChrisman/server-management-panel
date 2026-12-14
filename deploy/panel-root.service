@@ -22,10 +22,11 @@ RuntimeDirectoryMode=0750
 # /etc too. /var/log holds the log folders of the sites, and php-fpm8.5 --test opens its own log
 # there for writing; the whole folder, because log rotation replaces that file. The panel's own
 # mail goes into Exim's queue in /var/spool/exim4, and the notes of the autoresponders lie there
-# too. Everything else on the machine is read-only or out of sight, and nothing in the
-# writable places can be run as a program.
+# too. The "-" lets the unit start on a server where install-mail-server.sh has not installed
+# Exim, which the install steps start it before. Everything else on the machine is read-only or
+# out of sight, and nothing in the writable places can be run as a program.
 ProtectSystem=strict
-ReadWritePaths=/etc /home /var/mail /var/log /var/spool/exim4
+ReadWritePaths=/etc /home /var/mail /var/log -/var/spool/exim4
 # The request folder of server-panel-acme.service: panel-root writes a certificate request there,
 # starts certbot's unit and reads the certificate back. The "-" lets the unit start on a server
 # where install-certificates.sh has not made the folder. certbot runs in its own unit with the
