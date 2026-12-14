@@ -14,7 +14,7 @@ var (
 )
 
 func TestCheckDomain(t *testing.T) {
-	if len(domain80) != 80 || len(domain81) != 81 || !isHostname(domain81) {
+	if len(domain80) != 80 || len(domain81) != 81 || !IsHostname(domain81) {
 		t.Fatalf("the long domains of this test have %d and %d bytes, want 80 and a hostname of 81", len(domain80), len(domain81))
 	}
 	taken := []string{
@@ -105,7 +105,7 @@ func TestLongestSubdomainSiteNameIsAHostname(t *testing.T) {
 	if want := strings.Repeat("s", 63) + "." + domain80; siteName != want {
 		t.Errorf("SubdomainSiteName = %q, want %q", siteName, want)
 	}
-	if len(siteName) > maxHostnameBytes || !isHostname(siteName) {
+	if len(siteName) > maxHostnameBytes || !IsHostname(siteName) {
 		t.Errorf("the site name of the longest label under the longest domain, %d bytes, is no hostname", len(siteName))
 	}
 }

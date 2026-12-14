@@ -91,6 +91,9 @@ func (store *Store) Save(ctx context.Context, card Card, typed map[Key]string) e
 	store.lock.Lock()
 	defer store.lock.Unlock()
 	if card == CardServer {
+		if err := checkNameServerPair(checked[NameServer1], checked[NameServer2]); err != nil {
+			return err
+		}
 		previous, err := previousHostnameAfter(store.current, checked[Hostname])
 		if err != nil {
 			return err
@@ -118,6 +121,20 @@ func checkCard(card Card, typed map[Key]string) (map[Key]string, error) {
 		checked[field.key] = value
 	}
 	return checked, nil
+}
+
+// checkNameServerPair is the rule of NS1 and NS2 together: a new zone names both or neither, so
+// both are set or both are empty, and two name servers are two different names.
+func checkNameServerPair(first, second string) error {
+	switch {
+	case first == "" && second != "":
+		return &FieldError{Field: NameServer1, Message: "Give NS1 as well, or leave both empty."}
+	case first != "" && second == "":
+		return &FieldError{Field: NameServer2, Message: "Give NS2 as well, or leave both empty."}
+	case first != "" && first == second:
+		return &FieldError{Field: NameServer2, Message: "NS2 must be another name than NS1."}
+	}
+	return nil
 }
 
 // previousHostnameAfter returns the previous hostname to keep when the page saves a hostname.

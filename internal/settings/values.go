@@ -58,3 +58,15 @@ func (values Values) Hostnames() []string {
 	}
 	return names
 }
+
+// ServerNames returns the server's own names: the names the panel answers under, and NS1 and
+// NS2 when they are set. Whoever holds the zone above one of them answers for it.
+func (values Values) ServerNames() []string {
+	names := values.Hostnames()
+	for _, key := range []Key{NameServer1, NameServer2} {
+		if name := values.text[key]; name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}

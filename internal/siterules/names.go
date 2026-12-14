@@ -29,7 +29,7 @@ var (
 // CheckDomain is the rule of a domain and of a domain pointer: a hostname of at most 80 bytes
 // whose first label is not "www".
 func CheckDomain(name string) error {
-	if !isHostname(name) {
+	if !IsHostname(name) {
 		return errNoDomain
 	}
 	if len(name) > maxDomainBytes {
@@ -44,7 +44,7 @@ func CheckDomain(name string) error {
 // CheckSubdomainLabel is the rule of the part a subdomain puts in front of its domain: one label
 // that is not "www".
 func CheckSubdomainLabel(label string) error {
-	if !isLabel(label) {
+	if !IsLabel(label) {
 		return errNoSubdomainLabel
 	}
 	if label == wwwLabel {
@@ -73,10 +73,10 @@ func AnsweredNames(domain string, pointers, subdomainLabels []string) []string {
 	return names
 }
 
-// isHostname is the panel's hostname rule, the one Administrator settings has for the server's
+// IsHostname is the panel's hostname rule, the one Administrator settings has for the server's
 // own name: 1 to 253 bytes in two or more labels joined by dots, a letter in the last label (so
 // it is no IP address), lower case only and no dot at the end.
-func isHostname(name string) bool {
+func IsHostname(name string) bool {
 	if name == "" || len(name) > maxHostnameBytes {
 		return false
 	}
@@ -85,7 +85,7 @@ func isHostname(name string) bool {
 		return false
 	}
 	for _, label := range labels {
-		if !isLabel(label) {
+		if !IsLabel(label) {
 			return false
 		}
 	}
@@ -93,9 +93,9 @@ func isHostname(name string) bool {
 	return strings.ContainsAny(lastLabel, lowerCaseLetters)
 }
 
-// isLabel says whether a text is one label of a hostname: 1 to 63 of a-z, 0-9 and "-", without
+// IsLabel says whether a text is one label of a hostname: 1 to 63 of a-z, 0-9 and "-", without
 // a "-" at either end.
-func isLabel(label string) bool {
+func IsLabel(label string) bool {
 	if label == "" || len(label) > maxLabelBytes {
 		return false
 	}

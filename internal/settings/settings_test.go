@@ -447,3 +447,56 @@ func storedRows(t *testing.T, database *sql.DB) map[string]string {
 	}
 	return stored
 }
+
+// Rule: NS1 and NS2 are saved as a pair: both set or both empty, and two different names. A
+// refused pair changes nothing.
+func TestNameServersAreSavedAsAPair(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	tests := []struct {
+		first, second string
+		refusedAt     Key
+	}{
+		{"ns1.example.net", "", NameServer2},
+		{"", "ns2.example.net", NameServer1},
+		{"ns1.example.net", "ns1.example.net", NameServer2},
+	}
+	for _, test := range tests {
+		server := validCard(CardServer)
+		server[NameServer1], server[NameServer2] = test.first, test.second
+		var fieldError *FieldError
+		if err := store.Save(ctx, CardServer, server); !errors.As(err, &fieldError) || fieldError.Field != test.refusedAt {
+			t.Errorf("NS1 %q and NS2 %q: %v, want a FieldError on %s", test.first, test.second, err, test.refusedAt)
+		}
+	}
+	if names := store.Current().ServerNames(); len(names) != 0 {
+		t.Errorf("a refused pair left the server names %v", names)
+	}
+
+	for _, pair := range [][2]string{{"ns1.example.net", "ns2.example.net"}, {"", ""}} {
+		server := validCard(CardServer)
+		server[NameServer1], server[NameServer2] = pair[0], pair[1]
+		if err := store.Save(ctx, CardServer, server); err != nil {
+			t.Errorf("NS1 %q and NS2 %q: %v", pair[0], pair[1], err)
+		}
+	}
+}
+
+// Rule: the server's own names are the hostname, the previous hostname while it is kept, NS1
+// and NS2.
+func TestServerNames(t *testing.T) {
+	ctx := context.Background()
+	store := newTestStore(t)
+	if err := store.SetHostname(ctx, "old.example.net"); err != nil {
+		t.Fatal(err)
+	}
+	server := validCard(CardServer)
+	server[Hostname], server[NameServer1], server[NameServer2] = "panel.example.net", "ns1.example.org", "ns2.example.org"
+	if err := store.Save(ctx, CardServer, server); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"panel.example.net", "old.example.net", "ns1.example.org", "ns2.example.org"}
+	if got := store.Current().ServerNames(); !slices.Equal(got, want) {
+		t.Errorf("the server's names are %v, want %v", got, want)
+	}
+}

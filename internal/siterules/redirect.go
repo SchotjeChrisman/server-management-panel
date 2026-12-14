@@ -81,7 +81,7 @@ func CheckRedirectDestination(destination, path string) error {
 		return errNoDestination
 	}
 	parts, hasScheme := splitDestination(destination)
-	if !hasScheme || !isHostname(parts.hostname) || (parts.hasPort && !isPort(parts.port)) {
+	if !hasScheme || !IsHostname(parts.hostname) || (parts.hasPort && !isPort(parts.port)) {
 		return errNoDestination
 	}
 	_, pathHasStar := SplitRedirectPath(path)
