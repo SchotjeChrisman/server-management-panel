@@ -6,7 +6,8 @@
 set -eu
 
 ref="$1"
-number='(0|[1-9][0-9]*)'
+# At most 9 digits, as maxNumberDigits in internal/releaserules/versions.go.
+number='(0|[1-9][0-9]{0,8})'
 
 refuse() {
     echo "$tag is not a release tag: use vX.Y.0 for a stable release, vX.Y.0-alpha.N or vX.Y.0-beta.N for a test release" >&2
@@ -16,7 +17,9 @@ refuse() {
 case "$ref" in
 refs/heads/main)
     stamp="$(TZ=UTC0 git log -1 --format=%cd --date=format-local:%Y%m%d%H%M%S)"
-    echo "rolling-$stamp-$(git rev-parse --short=7 HEAD) rolling"
+    # --short=7 gives more than 7 where 7 would be ambiguous; the version rule wants exactly 7.
+    commit="$(git rev-parse HEAD | cut -c 1-7)"
+    echo "rolling-$stamp-$commit rolling"
     exit 0
     ;;
 refs/tags/v*)
@@ -35,7 +38,7 @@ esac
 
 if echo "$tag" | grep -Eqx "v$number\.$number\.0"; then
     echo "${tag#v} stable"
-elif echo "$tag" | grep -Eqx "v$number\.$number\.0-(alpha|beta)\.[1-9][0-9]*"; then
+elif echo "$tag" | grep -Eqx "v$number\.$number\.0-(alpha|beta)\.[1-9][0-9]{0,8}"; then
     echo "${tag#v} testing"
 else
     refuse
