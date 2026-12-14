@@ -3,6 +3,7 @@ package web
 import (
 	"net/http"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -60,11 +61,12 @@ func TestAccountLists(t *testing.T) {
 		wantAll(t, html, test.wanted...)
 		wantAll(t, html,
 			`formaction="`+test.path+`/suspend"`, "Suspend / unsuspend",
-			`<button class="pf-v6-c-button pf-m-danger" type="submit" form="ticked-rows" formaction="`+test.path+`/delete">`,
-			`command="show-modal" commandfor="confirm-delete"`, `<dialog class="pf-v6-c-modal-box pf-m-sm" id="confirm-delete"`,
+			`<button class="pf-v6-c-button pf-m-danger pf-m-secondary" type="submit" form="ticked-rows" formaction="`+test.path+`/delete">`,
 			`<form id="ticked-rows" method="post">`, `<span class="pf-v6-c-table__text">Status</span>`,
 		)
 		wantNone(t, html, test.absent...)
+		// The question is only asked in answer to Delete.
+		wantNone(t, html, "<dialog")
 	}
 }
 
@@ -92,7 +94,7 @@ func TestListShowsTheStateOfAnAccount(t *testing.T) {
 		}
 	}
 
-	wantRedirect(t, asBoss.post("/admin/users/delete", url.Values{"ticked": {"bobby"}}), "/admin/users?notice=accounts-deleted")
+	wantRedirect(t, asBoss.post("/admin/users/delete", confirmedDelete("bobby")), "/admin/users?notice=accounts-deleted")
 	if panel.hasAccount("bobby") {
 		t.Error("the account that was not finished is still there")
 	}
@@ -152,7 +154,7 @@ func TestDeleteAccounts(t *testing.T) {
 	asBoss, asWebhaus, asAlice := panel.visitorAs("boss"), panel.visitorAs("webhaus"), panel.visitorAs("alice")
 
 	// A reseller goes with its users, each system user before the row; its packages go too.
-	wantRedirect(t, asBoss.post("/admin/resellers/delete", url.Values{"ticked": {"hostco"}}), "/admin/resellers?notice=accounts-deleted")
+	wantRedirect(t, asBoss.post("/admin/resellers/delete", confirmedDelete("hostco")), "/admin/resellers?notice=accounts-deleted")
 	if panel.hasAccount("hostco") || panel.hasAccount("alice") {
 		t.Error("deleting hostco left hostco or its user alice")
 	}
@@ -164,9 +166,9 @@ func TestDeleteAccounts(t *testing.T) {
 		t.Error("the packages of the deleted reseller are still there")
 	}
 
-	wantRedirect(t, asWebhaus.post("/reseller/users/delete", url.Values{"ticked": {"bobby"}}), "/reseller/users?notice=accounts-deleted")
-	wantRedirect(t, asBoss.post("/admin/admins/delete", url.Values{"ticked": {"second"}}), "/admin/admins?notice=accounts-deleted")
-	wantRedirect(t, asBoss.post("/admin/users/delete", url.Values{"ticked": {"carol"}}), "/admin/users?notice=accounts-deleted")
+	wantRedirect(t, asWebhaus.post("/reseller/users/delete", confirmedDelete("bobby")), "/reseller/users?notice=accounts-deleted")
+	wantRedirect(t, asBoss.post("/admin/admins/delete", confirmedDelete("second")), "/admin/admins?notice=accounts-deleted")
+	wantRedirect(t, asBoss.post("/admin/users/delete", confirmedDelete("carol")), "/admin/users?notice=accounts-deleted")
 	for _, username := range []string{"bobby", "second", "carol"} {
 		if panel.hasAccount(username) {
 			t.Errorf("%s was not deleted", username)
@@ -283,7 +285,7 @@ func TestAccountColumns(t *testing.T) {
 		{creatorColumn, onPackage, "hostco"},
 	}
 	for _, test := range tests {
-		if got := test.column.Cell(test.account); got != (Cell{Text: test.want}) {
+		if got := test.column.Cell(test.account); !reflect.DeepEqual(got, Cell{Text: test.want}) {
 			t.Errorf("the cell of the column %q is %+v, want the text %q", test.column.Title, got, test.want)
 		}
 	}

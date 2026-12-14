@@ -1,6 +1,9 @@
 package web
 
-import "net/http"
+import (
+	"net/http"
+	"strings"
+)
 
 // This file holds the messages a page shows in its corner after a POST that worked. The browser
 // is sent on with "?notice=<key>", and the page it lands on shows the message of that key. The
@@ -39,6 +42,40 @@ const (
 	noticeSettingsSaved      = "settings-saved"
 	noticeTokenRevoked       = "token-revoked"
 	noticeNotificationsSaved = "notifications-saved"
+
+	noticeIPAdded       = "ip-added"
+	noticeIPsAssigned   = "ips-assigned"
+	noticeIPsUnassigned = "ips-unassigned"
+	noticeIPsDeleted    = "ips-deleted"
+	noticeIPsShared     = "ips-shared"
+	noticeIPsFreed      = "ips-freed"
+
+	noticeDomainAdded      = "domain-added"
+	noticeDomainsSuspended = "domains-suspended"
+	noticeDomainsDeleted   = "domains-deleted"
+
+	noticeSubdomainCreated  = "subdomain-created"
+	noticeSubdomainsDeleted = "subdomains-deleted"
+	noticePointerAdded      = "pointer-added"
+	noticePointersDeleted   = "pointers-deleted"
+	noticeRedirectAdded     = "redirect-added"
+	noticeRedirectsDeleted  = "redirects-deleted"
+	noticeMimeTypeAdded     = "mime-type-added"
+	noticeMimeTypesDeleted  = "mime-types-deleted"
+	noticeHandlerAdded      = "handler-added"
+	noticeHandlersDeleted   = "handlers-deleted"
+
+	noticeDirectoryProtected    = "directory-protected"
+	noticeProtectionRemoved     = "protection-removed"
+	noticeDirectoryUsersDeleted = "directory-users-deleted"
+	noticeErrorPageSaved        = "error-page-saved"
+	noticeErrorPageReset        = "error-page-reset"
+
+	noticePHPSaved         = "php-saved"
+	noticePHPReset         = "php-reset"
+	noticePHPDefaultsSaved = "php-defaults-saved"
+
+	noticeEmailSaved = "email-saved"
 )
 
 var notices = map[string]Alert{
@@ -69,12 +106,50 @@ var notices = map[string]Alert{
 	noticeSettingsSaved:      {Kind: Success, Title: "Settings saved"},
 	noticeTokenRevoked:       {Kind: Success, Title: "Token revoked", Text: "A script that still sends it is refused from now on."},
 	noticeNotificationsSaved: {Kind: Success, Title: "Notification settings saved"},
+
+	noticeIPAdded:       {Kind: Success, Title: "Address added"},
+	noticeIPsAssigned:   {Kind: Success, Title: "Addresses assigned", Text: "The reseller can share them among its users or give one to a user."},
+	noticeIPsUnassigned: {Kind: Success, Title: "Addresses taken back", Text: "They are free and no reseller's."},
+	noticeIPsDeleted:    {Kind: Success, Title: "Addresses deleted"},
+	noticeIPsShared:     {Kind: Success, Title: "Addresses shared", Text: "Any number of your users can be given them."},
+	noticeIPsFreed:      {Kind: Success, Title: "Addresses freed"},
+
+	noticeDomainAdded:      {Kind: Success, Title: "Domain added", Text: "Its site answers on the account's IP address."},
+	noticeDomainsSuspended: {Kind: Success, Title: "Suspension changed", Text: "Each ticked domain that was active is suspended, and each that was suspended is active again."},
+	noticeDomainsDeleted:   {Kind: Success, Title: "Domains deleted", Text: "The ticked domains are gone, with their sites and folders."},
+
+	noticeSubdomainCreated:  {Kind: Success, Title: "Subdomain created", Text: "Its site answers from the folder of that name in the domain's site."},
+	noticeSubdomainsDeleted: {Kind: Success, Title: "Subdomains deleted"},
+	noticePointerAdded:      {Kind: Success, Title: "Pointer added"},
+	noticePointersDeleted:   {Kind: Success, Title: "Pointers deleted"},
+	noticeRedirectAdded:     {Kind: Success, Title: "Redirect saved"},
+	noticeRedirectsDeleted:  {Kind: Success, Title: "Redirects deleted"},
+	noticeMimeTypeAdded:     {Kind: Success, Title: "Mime type added"},
+	noticeMimeTypesDeleted:  {Kind: Success, Title: "Mime types deleted"},
+	noticeHandlerAdded:      {Kind: Success, Title: "Handler added"},
+	noticeHandlersDeleted:   {Kind: Success, Title: "Handlers deleted"},
+
+	noticeDirectoryProtected:    {Kind: Success, Title: "Protection saved", Text: "The folder asks for the password of one of its users."},
+	noticeProtectionRemoved:     {Kind: Success, Title: "Protection removed", Text: "The folder is open to everyone again, and its users are gone."},
+	noticeDirectoryUsersDeleted: {Kind: Success, Title: "Users deleted"},
+	noticeErrorPageSaved:        {Kind: Success, Title: "Error page saved", Text: "The site shows your page from now on."},
+	noticeErrorPageReset:        {Kind: Success, Title: "Error page removed", Text: "The site shows the server's page again."},
+
+	noticePHPSaved:         {Kind: Success, Title: "PHP settings saved", Text: "PHP is reloaded and runs the site with them."},
+	noticePHPReset:         {Kind: Success, Title: "PHP settings reset", Text: "The site has the server's defaults again, without extra lines."},
+	noticePHPDefaultsSaved: {Kind: Success, Title: "Defaults saved", Text: "A new site starts with them. The sites that exist keep their settings."},
+
+	noticeEmailSaved: {Kind: Success, Title: "E-mail address saved"},
 }
 
 // sendOnWithNotice answers a POST that worked: the browser goes on to the page at path, which
-// shows the notice of this key in its corner.
+// shows the notice of this key in its corner. path may carry a query of its own.
 func sendOnWithNotice(w http.ResponseWriter, r *http.Request, path, key string) {
-	http.Redirect(w, r, path+"?"+paramNotice+"="+key, http.StatusSeeOther)
+	separator := "?"
+	if strings.Contains(path, "?") {
+		separator = "&"
+	}
+	http.Redirect(w, r, path+separator+paramNotice+"="+key, http.StatusSeeOther)
 }
 
 // noticeOf returns the message the address of a request asks the page to show, or none.

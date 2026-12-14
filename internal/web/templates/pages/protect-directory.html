@@ -1,0 +1,21 @@
+{{/* Protect a directory: the form, then the users of a folder that is protected with the
+     button that deletes the ticked ones. Takes a Page whose Content is a ProtectDirectory. The
+     folder is posted along with the ticked users by a hidden field of their form. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">{{template "form" .Content.Form}}</div>
+  {{if .Content.IsProtected}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <h2 class="pf-v6-c-title pf-m-xl">{{.Content.Users.Label}}</h2>
+      <button class="pf-v6-c-button pf-m-secondary" type="submit" form="{{.Content.Users.Form}}" formaction="{{.Content.DeleteUsersPath}}">
+        <span class="pf-v6-c-button__text">Delete selected</span>
+      </button>
+    </div>
+    <input type="hidden" name="{{.Content.Folder.Name}}" value="{{.Content.Folder.Value}}" form="{{.Content.Users.Form}}">
+    {{template "table" .Content.Users}}
+  </div>
+  {{end}}
+</div>
+{{end}}

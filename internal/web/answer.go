@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/sites"
 )
 
 // showPage answers with a page: the name of its file in templates/pages and the data it takes.
@@ -134,7 +135,21 @@ func refuse(w http.ResponseWriter) {
 }
 
 // fail answers a request the panel could not carry out. Why goes to the log, not to the visitor.
+// Two failures have an answer of their own, because the request is not simply lost: a change
+// that is stored while the server does not follow it yet, and a server that was busy.
 func fail(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, accounts.ErrChangeNotFollowed):
+		log.Printf("a request failed: %v", err)
+		showProblem(w, http.StatusInternalServerError, Problem{
+			Title: "The change is stored, but the sites do not follow it yet",
+			Text:  "The server could not write the sites of the account again. They follow at the account's next change or when the panel starts; until then they answer as before. The log on the server says why.",
+		})
+		return
+	case errors.Is(err, sites.ErrBusy):
+		answerBusy(w)
+		return
+	}
 	log.Printf("a request failed: %v", err)
 	showProblem(w, http.StatusInternalServerError, Problem{
 		Title: "Something went wrong",

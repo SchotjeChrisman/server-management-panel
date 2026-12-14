@@ -2,9 +2,11 @@ package web
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"serverpanel/internal/accounts"
 )
@@ -138,8 +140,12 @@ func TestCreateAccount(t *testing.T) {
 			if form.ownPackage != "" && (created.PackageName != form.ownPackage || created.PackageOwner != form.session) {
 				t.Errorf("package %s of %s, want %s of %s", created.PackageName, created.PackageOwner, form.ownPackage, form.session)
 			}
-			if asked := panel.rootService.requests(); asked != "create newacc" {
-				t.Errorf("the root service was asked %q, want one system user made", asked)
+			wantAsked := "create newacc"
+			if form.role != accounts.RoleAdmin {
+				wantAsked += ", folders of newacc.example.org for newacc, pool of newacc.example.org, reload PHP, site of newacc.example.org on " + serverIP + ", reload the web server"
+			}
+			if asked := panel.rootService.requests(); asked != wantAsked {
+				t.Errorf("the root service was asked %q, want one system user made, and for all but an admin its first domain", asked)
 			}
 			if !panel.canSignIn("newacc") {
 				t.Error("the new account cannot sign in")
@@ -149,6 +155,29 @@ func TestCreateAccount(t *testing.T) {
 			wantStatus(t, again, statusRefusedForm)
 			wantAll(t, again.Body.String(), fieldErrorMark("username"), "This username is taken.")
 		})
+	}
+}
+
+// Rule: the address a create form chose is held for the create from its check until the new
+// account has it. An admin who takes it back from the reseller meanwhile waits for the create
+// and is then refused, since a user owns it; the account never stands without its address.
+func TestAnAddressTakenBackDuringACreateIsHeldForIt(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	boss := panel.visitorAs("boss")
+	takenBack := make(chan *httptest.ResponseRecorder, 1)
+	panel.rootService.whileUserIsCreated = func() {
+		go func() { takenBack <- boss.post("/admin/ips/unassign", ticked(thirdIP)) }()
+		// Long enough for the request to go through when nothing holds the address.
+		time.Sleep(300 * time.Millisecond)
+	}
+
+	created := panel.visitorAs("hostco").post("/reseller/users/create", with(accountFields("newuser", userPackage), "ip", thirdIP))
+	wantStatus(t, created, http.StatusOK)
+	wantNone(t, created.Body.String(), "could not be created")
+	wantStatus(t, <-takenBack, statusRefusedForm)
+	if list := panel.addressList(); !strings.Contains(list, thirdIP+" owned of hostco used by newuser") {
+		t.Errorf("the list is %q, want %s owned by newuser", list, thirdIP)
 	}
 }
 

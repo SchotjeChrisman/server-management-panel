@@ -337,6 +337,18 @@ func TestToolbarButtonKinds(t *testing.T) {
 	)
 }
 
+// The choice of a toolbar belongs to the form of the ticked rows, so every button posts it along.
+func TestToolbarSelect(t *testing.T) {
+	html := renderPart(t, "toolbar", Toolbar{
+		Form:    "addresses",
+		Select:  Field{Kind: Select, Name: "reseller", Label: "Reseller", Value: "webhaus", Options: []Option{{Value: "hostco", Label: "hostco"}, {Value: "webhaus", Label: "webhaus"}}},
+		Buttons: []ToolbarButton{{Label: "Assign to", PostsTo: "/admin/ips/assign"}},
+	})
+	wantAll(t, html, `<select name="reseller" form="addresses" aria-label="Reseller">`,
+		`<option value="hostco">hostco</option>`, `<option value="webhaus" selected>webhaus</option>`)
+	wantNone(t, renderPart(t, "toolbar", Toolbar{Form: "addresses"}), "<select")
+}
+
 func TestTableWithTickColumn(t *testing.T) {
 	html := renderPart(t, "table", Table{
 		Label: "Resellers", Form: "resellers", Columns: []Column{{Title: "Reseller"}, {Title: "Package"}, {Title: "Status"}},
@@ -373,7 +385,10 @@ func TestTableWithoutRowsSaysSo(t *testing.T) {
 }
 
 func TestStatusLabelColours(t *testing.T) {
-	colours := map[Status]string{Active: "pf-m-green", Suspended: "pf-m-yellow", NotFinished: "pf-m-red"}
+	colours := map[Status]string{
+		Active: "pf-m-green", Suspended: "pf-m-yellow", NotFinished: "pf-m-red",
+		Server: "pf-m-purple", Free: "pf-m-green", Shared: "pf-m-blue", Owned: "pf-m-teal",
+	}
 	for status, colour := range colours {
 		html := renderPart(t, "status-label", status)
 		wantAll(t, html, `class="pf-v6-c-label pf-m-filled `+colour+`"`, ">"+string(status)+"</span>")
@@ -515,6 +530,15 @@ func TestStylesheetLeavesEveryFormItsBox(t *testing.T) {
 	answer := httptest.NewRecorder()
 	StaticFiles().ServeHTTP(answer, httptest.NewRequest(http.MethodGet, "/static/panel.css", nil))
 	wantNone(t, answer.Body.String(), "display: contents")
+}
+
+// PatternFly takes the outline offset of a form control from a text area's padding inside a
+// calc(). A bare 0 there throws the whole value out, and the text sits on the border.
+func TestStylesheetGivesOutlineOffsetsAUnit(t *testing.T) {
+	answer := httptest.NewRecorder()
+	StaticFiles().ServeHTTP(answer, httptest.NewRequest(http.MethodGet, "/static/panel.css", nil))
+	wantAll(t, answer.Body.String(), "--pf-v6-c-form-control--OutlineOffset: 0px;", "--pf-v6-c-text-input-group__text-input--OutlineOffset: 0px;")
+	wantNone(t, answer.Body.String(), "OutlineOffset: 0;")
 }
 
 func TestStaticFilesDoNotListFolders(t *testing.T) {

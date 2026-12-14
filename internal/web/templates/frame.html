@@ -120,9 +120,24 @@
               <h1 class="pf-v6-c-title pf-m-2xl" id="page-title">{{.Title}}</h1>
               {{if .TitleLabel}}{{template "status-label" .TitleLabel}}{{end}}
             </div>
-            {{if or .Actions .Posts}}
+            {{if or .Choice.Path .Actions .Posts .DangerPost.Path}}
             <div class="pf-v6-c-action-list">
               <div class="pf-v6-c-action-list__group">
+                {{with .Choice}}{{if .Path}}
+                <form class="pf-v6-c-action-list__item panel-choice" method="get" action="{{.Path}}">
+                  <span class="pf-v6-c-form-control">
+                    <select name="{{.Select.Name}}" aria-label="{{.Select.Label}}">
+                      {{range .Select.Options}}<option value="{{.Value}}"{{if eq .Value $.Choice.Select.Value}} selected{{end}}>{{.Label}}</option>{{end}}
+                    </select>
+                    <span class="pf-v6-c-form-control__utilities">
+                      <span class="pf-v6-c-form-control__toggle-icon">{{template "icon-select-caret"}}</span>
+                    </span>
+                  </span>
+                  <button class="pf-v6-c-button pf-m-secondary" type="submit">
+                    <span class="pf-v6-c-button__text">{{.Submit}}</span>
+                  </button>
+                </form>
+                {{end}}{{end}}
                 {{range $position, $action := .Actions}}
                 <div class="pf-v6-c-action-list__item">
                   <a class="pf-v6-c-button {{if $position}}pf-m-secondary{{else}}pf-m-primary{{end}}" href="{{$action.Path}}">
@@ -137,6 +152,13 @@
                   </button>
                 </form>
                 {{end}}
+                {{with .DangerPost}}{{if .Path}}
+                <form class="pf-v6-c-action-list__item" method="post" action="{{.Path}}">
+                  <button class="pf-v6-c-button pf-m-secondary pf-m-danger" type="submit">
+                    <span class="pf-v6-c-button__text">{{.Name}}</span>
+                  </button>
+                </form>
+                {{end}}{{end}}
               </div>
             </div>
             {{end}}

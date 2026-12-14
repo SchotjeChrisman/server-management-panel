@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/sites"
 )
 
 // userMessages is the Message system of User level. A user's tickets go to the account that
@@ -20,38 +21,104 @@ func (site *site) userMessages() messagePages {
 // addUserRoutes registers every page of User level.
 func (site *site) addUserRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /user", site.at(accounts.LevelUser, site.userHome))
+	site.addDomainRoutes(mux)
+	for _, page := range domainRowsPages {
+		site.addRowsPageRoutes(mux, page)
+	}
+	site.addProtectedDirectoryRoutes(mux)
+	site.addErrorPageRoutes(mux)
+	site.addPHPSettingsRoutes(mux)
+	site.addStatisticsRoutes(mux)
+	site.addSiteLogRoutes(mux)
+	mux.Handle("GET "+perlModulesPage.Path, site.at(accounts.LevelUser, site.showPerlModules))
 	site.addOwnSignInRoutes(mux)
 	site.userMessages().addRoutes(mux)
 }
 
-// userHomeLinks is what the home page of User level leads to. The Message system of a reseller
-// or an admin is at its own level.
-func (site *site) userHomeLinks(actor accounts.Account) []Link {
-	links := []Link{{Name: "Password and sign-in", Path: passwordPath}}
-	if highestLevel(actor) == accounts.LevelUser {
-		links = append(links, site.userMessages().list())
+// domainRowsPages are the pages that list rows of the chosen domain.
+var domainRowsPages = []rowsPage{subdomainsPage, pointersPage, redirectsPage, mimeTypesPage, handlersPage}
+
+// userHomeGroups is what the home page of User level leads to, in the groups drawn. The pages
+// that work on a domain are there for an account that has one, each for the chosen domain. The
+// Message system of a reseller or an admin is at its own level.
+func (site *site) userHomeGroups(actor accounts.Account, domain string) []LinkGroup {
+	own := []Link{domainSetupPage}
+	if domain != "" {
+		own = append(own, statisticsPage.link(domain), subdomainsPage.link(domain),
+			Link{Name: errorPagesTitle, Path: errorPagesPath(domain)},
+			Link{Name: protectedDirectoriesTitle, Path: protectedDirectoriesPath(domain)})
 	}
-	return links
+	own = append(own, Link{Name: "Password and sign-in", Path: passwordPath})
+	if highestLevel(actor) == accounts.LevelUser {
+		own = append(own, site.userMessages().list())
+	}
+	advanced := []Link{perlModulesPage}
+	if domain != "" {
+		advanced = []Link{
+			mimeTypesPage.link(domain), handlersPage.link(domain), redirectsPage.link(domain), pointersPage.link(domain),
+			perlModulesPage, {Name: phpSettingsTitle, Path: phpSettingsPath(domain)},
+		}
+	}
+	return []LinkGroup{{Title: "Your account", Links: own}, {Title: "Advanced tools", Links: advanced}}
 }
 
+// userHome is the home page of User level. Its address may name the domain the account works
+// on; a domain of another account is refused like a page of another account.
 func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	own, err := site.sites.Of(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	domain, isOwn := chosenDomain(r, own)
+	if !isOwn {
+		refuse(w)
+		return
+	}
+	subdomainCounts, err := site.sites.SubdomainCounts(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	description := signedInAs(actor)
+	if domain != "" {
+		description += " · the pages below work on the chosen domain"
+	}
 	limits := actor.Limits
 	showInFrame(w, r, http.StatusOK, actor, accounts.LevelUser, "level-home", Page{
 		Title:       UserLevel.Name,
-		Description: signedInAs(actor),
+		Description: description,
+		Choice:      domainChoice(own, domain),
 		Content: Home{
-			Groups:     []LinkGroup{{Title: "Your account", Links: site.userHomeLinks(actor)}},
+			Groups:     site.userHomeGroups(actor, domain),
 			PanelTitle: "Your account",
-			// Usage does not exist yet, so the limits stand alone where the drawing has "3 of 25".
+			// Usage does not exist yet, so most limits stand alone where the drawing has "3 of 25".
 			Figures: []Detail{
 				figure("Disk space", megabytesText(limits.DiskSpaceMB)),
 				figure("Bandwidth", megabytesText(limits.BandwidthMB)),
 				figure("E-mail accounts", limitText(limits.EmailAccounts)),
 				figure("FTP accounts", limitText(limits.FTPAccounts)),
 				figure("Databases", limitText(limits.MySQLDatabases)),
-				figure("Subdomains", limitText(limits.Subdomains)),
-				figure("Domains", limitText(limits.Domains)),
+				figure("Subdomains", usedOfLimit(total(subdomainCounts), limits.Subdomains)),
+				figure("Domains", usedOfLimit(len(own), limits.Domains)),
 			},
 		},
 	})
+}
+
+// domainChoice is the list beside the title of the home page that chooses the domain its
+// pages work on. An account without a domain has none.
+func domainChoice(own []sites.Domain, chosen string) ChoiceForm {
+	if len(own) == 0 {
+		return ChoiceForm{}
+	}
+	choice := ChoiceForm{
+		Path:   UserLevel.Path,
+		Select: Field{Kind: Select, Name: paramDomain, Label: "Domain", Value: chosen},
+		Submit: "Choose",
+	}
+	for _, domain := range own {
+		choice.Select.Options = append(choice.Select.Options, Option{Value: domain.Name, Label: domain.Name})
+	}
+	return choice
 }

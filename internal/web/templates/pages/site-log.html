@@ -1,0 +1,32 @@
+{{/* Logs: the choices of what is shown, on one line with the button that sends them, then the
+     lines of the log. Takes a Page whose Content is a SiteLog. The lines hold what visitors
+     sent: they are text inside a pre element, escaped like every text of a page. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    <form class="pf-v6-c-form panel-inline-form panel-row-form" method="get" action="{{.Content.Path}}">
+      {{range .Content.Kept}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+      {{range .Content.Choices}}{{template "field" .}}{{end}}
+      <div class="pf-v6-c-form__group">
+        <div class="pf-v6-c-form__group-control">
+          <button class="pf-v6-c-button pf-m-secondary" type="submit">
+            <span class="pf-v6-c-button__text">Show</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{if .Content.Lines}}
+    <div class="pf-v6-c-code-block">
+      <div class="pf-v6-c-code-block__content">
+        <pre class="pf-v6-c-code-block__pre"><code class="pf-v6-c-code-block__code">{{.Content.Lines}}</code></pre>
+      </div>
+    </div>
+    {{else}}
+    <p class="panel-description">No lines.</p>
+    {{end}}
+  </div>
+</div>
+{{end}}

@@ -29,6 +29,13 @@
             </a>
           </div>
           {{end}}
+          {{range .LinkSubmits}}
+          <div class="pf-v6-c-action-list__item">
+            <button class="pf-v6-c-button pf-m-link" type="submit" formaction="{{.Path}}" formnovalidate>
+              <span class="pf-v6-c-button__text">{{.Name}}</span>
+            </button>
+          </div>
+          {{end}}
           {{range .Links}}
           <div class="pf-v6-c-action-list__item">
             <a class="pf-v6-c-button pf-m-link" href="{{.Path}}">
@@ -41,6 +48,27 @@
     </div>
   </div>
 </form>
+{{end}}
+
+{{/* "settings-card" takes a SettingsCard: a card that is a form of its own. */}}
+{{define "settings-card"}}
+{{template "card-start" .Title}}
+<form class="pf-v6-c-form" method="post" action="{{.Action}}">
+  {{if .Error}}<div class="pf-v6-c-form__alert">{{template "alert" .ErrorAlert}}</div>{{end}}
+  {{/* The fields of a row share the 12 columns of PatternFly's grid from its md width on,
+       each as wide as the next; below that width they stack. */}}
+  {{range .Rows}}
+  <div class="pf-v6-l-grid pf-m-gutter{{if eq (len .) 3}} pf-m-all-4-col-on-md{{else if eq (len .) 4}} pf-m-all-3-col-on-md{{end}}">{{range .}}{{template "field" .}}{{end}}</div>
+  {{end}}
+  <div class="pf-v6-c-form__group pf-m-action">
+    <div class="pf-v6-c-form__group-control">
+      <button class="pf-v6-c-button pf-m-primary" type="submit">
+        <span class="pf-v6-c-button__text">Save</span>
+      </button>
+    </div>
+  </div>
+</form>
+{{template "card-end"}}
 {{end}}
 
 {{/* "field" takes a Field. */}}
@@ -113,7 +141,7 @@
 </div>
 {{else}}
 <div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}">
-  <div class="pf-v6-c-form__group-label">
+  <div class="pf-v6-c-form__group-label{{if .HidesLabel}} pf-v6-screen-reader{{end}}">
     <label class="pf-v6-c-form__label" for="field-{{.Name}}">
       <span class="pf-v6-c-form__label-text">{{.Label}}</span>{{if .Required}}&nbsp;<span class="pf-v6-c-form__label-required" aria-hidden="true">&#42;</span>{{end}}
     </label>
@@ -130,7 +158,7 @@
       <textarea id="field-{{.Name}}" name="{{.Name}}" rows="{{if .Rows}}{{.Rows}}{{else}}4{{end}}"{{template "field-attributes" .}}>
 {{.Value}}</textarea>
       {{else}}
-      <input type="{{.Kind}}" id="field-{{.Name}}" name="{{.Name}}"{{if ne .Kind "password"}} value="{{.Value}}"{{end}}{{if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}{{if .Numeric}} inputmode="numeric"{{end}}{{template "field-attributes" .}}>
+      <input type="{{.Kind}}" id="field-{{.Name}}" name="{{.Name}}"{{if ne .Kind "password"}} value="{{.Value}}"{{end}}{{if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}{{if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}{{if .Numeric}} inputmode="numeric"{{end}}{{template "field-attributes" .}}>
       {{end}}
       {{if or .Error (eq .Kind "select")}}
       <span class="pf-v6-c-form-control__utilities">
@@ -146,7 +174,7 @@
 {{end}}
 
 {{/* The attributes a text box, a text area and a select share. Takes a Field. */}}
-{{define "field-attributes"}}{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if or .Error .Help}} aria-describedby="field-{{.Name}}-help"{{end}}{{if .Disabled}} disabled{{end}}{{end}}
+{{define "field-attributes"}}{{if .Required}} required{{end}}{{if .Error}} aria-invalid="true"{{end}}{{if or .Error .Help}} aria-describedby="field-{{.Name}}-help"{{end}}{{if .Disabled}} disabled{{end}}{{if .Autofocus}} autofocus{{end}}{{end}}
 
 {{/* The line under a control: the error if there is one, else the helper text. Takes a Field. */}}
 {{define "field-help"}}

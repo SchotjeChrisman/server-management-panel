@@ -13,7 +13,7 @@ import (
 func TestTypedMarkupComesOutEscaped(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
-	visitors := map[string]*visitor{"boss": panel.visitorAs("boss"), "hostco": panel.visitorAs("hostco")}
+	visitors := map[string]*visitor{"boss": panel.visitorAs("boss"), "hostco": panel.visitorAs("hostco"), "alice": panel.visitorAs("alice")}
 	before := panel.state()
 
 	// everyFieldMarkup fills every field of a form with markup.
@@ -24,7 +24,7 @@ func TestTypedMarkupComesOutEscaped(t *testing.T) {
 		}
 		return fields
 	}
-	accountFieldNames := []string{"username", "email", "password", "package"}
+	accountFieldNames := []string{"username", "email", "password", "package", "domain", "domain_ip", "ip"}
 	packageFieldNames := append([]string{"package_name", "ips", "name_servers"}, limitFieldNames...)
 	passwordFieldNames := []string{"username", "password", "repeat_password"}
 	tests := []struct {
@@ -51,6 +51,10 @@ func TestTypedMarkupComesOutEscaped(t *testing.T) {
 		{"hostco", "/reseller/users/delete", everyFieldMarkup("ticked"), false},
 		{"boss", "/admin/reseller-packages/delete", everyFieldMarkup("ticked"), false},
 		{"hostco", "/reseller/user-packages/delete", everyFieldMarkup("ticked"), false},
+		{"alice", "/user/domains/add", url.Values{"domain": {markup}, "php_version": {"8.5"}}, true},
+		{"alice", "/user/domains/add", everyFieldMarkup("domain", "php_version"), true},
+		{"alice", "/user/domains/suspend", everyFieldMarkup("ticked"), false},
+		{"alice", "/user/domains/delete", everyFieldMarkup("ticked", "confirmation"), false},
 		{"boss", "/admin/settings/administrator", everyFieldMarkup("backup_max_disk_usage_percent"), true},
 		{"boss", "/admin/settings/server", everyFieldMarkup(slices.Collect(maps.Keys(serverCardFields("")))...), true},
 		{"boss", "/admin/api-tokens/create", everyFieldMarkup("name", "can", "lasts", "current_password"), true},
@@ -105,7 +109,7 @@ func TestHomePagesLeadToPagesThatExist(t *testing.T) {
 	asBoss := panel.visitorAs("boss")
 	linkToAPage := regexp.MustCompile(`<li class="pf-v6-l-grid__item"><a href="([^"]+)">`)
 	// An admin at Reseller level has neither Contact server admin nor a Message system there.
-	wantLinks := map[string]int{"/admin": 12, "/reseller": 6}
+	wantLinks := map[string]int{"/admin": 14, "/reseller": 7}
 	for home, want := range wantLinks {
 		links := linkToAPage.FindAllStringSubmatch(asBoss.get(home).Body.String(), -1)
 		if len(links) != want {

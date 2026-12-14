@@ -16,6 +16,7 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
+	"serverpanel/internal/sites"
 )
 
 // logged is an entry of the Activity log without its moments.
@@ -130,6 +131,26 @@ func TestAPostRouteWithoutAPhraseFailsBeforeItsHandlerRuns(t *testing.T) {
 	}
 }
 
+// Rule 12: a request that waited in vain for the running job did nothing, so no route writes an
+// entry for it, not even from an acting session, which every written route is written for.
+func TestABusyRequestIsNotWrittenToActivity(t *testing.T) {
+	t.Parallel()
+	panel := newTestPanel(t)
+	site := &site{activity: panel.activity, now: time.Now}
+	acting := signin.Session{Account: accounts.Account{Username: "alice"}, ActingFor: "boss"}
+	answerBusy := func(w http.ResponseWriter, _ *http.Request, _ accounts.Account) {
+		fail(w, sites.ErrBusy)
+	}
+	for pattern := range activityPhrases {
+		request := httptest.NewRequest(http.MethodPost, "/", nil)
+		request.Pattern = pattern
+		answer := httptest.NewRecorder()
+		site.recorded(answer, request, acting, answerBusy)
+		wantStatus(t, answer, http.StatusServiceUnavailable)
+		wantLogged(t, panel, pattern+" answered busy")
+	}
+}
+
 // Rule: what is always written, from the account's own session, with one entry for each
 // ticked row.
 func TestWhatIsAlwaysWrittenToActivity(t *testing.T) {
@@ -147,15 +168,17 @@ func TestWhatIsAlwaysWrittenToActivity(t *testing.T) {
 	byBoss := func(what, forWhom string) logged { return did(what, forWhom, "boss") }
 
 	step("create an admin", "/admin/admins/create", accountFields("newadmin", ""), byBoss("Create admin newadmin", "newadmin"))
-	step("create a reseller", "/admin/resellers/create", accountFields("newres", resellerPackage), byBoss("Create reseller newres", "newres"))
+	// The first domain is a job of its own, with an entry of its own.
+	step("create a reseller", "/admin/resellers/create", accountFields("newres", resellerPackage),
+		byBoss("Create reseller newres", "newres"), byBoss("Add domain newres.example.org", "newres"))
 	step("suspend two resellers", "/admin/resellers/suspend", url.Values{"ticked": {"webhaus", "hostco"}},
 		byBoss("Suspend reseller hostco", "hostco"), byBoss("Suspend reseller webhaus", "webhaus"))
 	step("turn one around and suspend another", "/admin/resellers/suspend", url.Values{"ticked": {"hostco", "newres", "hostco"}},
 		byBoss("Unsuspend reseller hostco", "hostco"), byBoss("Suspend reseller newres", "newres"))
 	step("suspend a user", "/admin/users/suspend", url.Values{"ticked": {"alice"}}, byBoss("Suspend user alice", "alice"))
-	step("delete an admin and a reseller's user", "/admin/users/delete", url.Values{"ticked": {"bobby", "carol"}},
+	step("delete an admin and a reseller's user", "/admin/users/delete", confirmedDelete("bobby", "carol"),
 		byBoss("Delete user bobby", "bobby"), byBoss("Delete user carol", "carol"))
-	step("delete an admin", "/admin/admins/delete", url.Values{"ticked": {"newadmin"}}, byBoss("Delete admin newadmin", "newadmin"))
+	step("delete an admin", "/admin/admins/delete", confirmedDelete("newadmin"), byBoss("Delete admin newadmin", "newadmin"))
 	step("set a password", "/admin/passwords", setPasswordFields("hostco", "a new long password"), byBoss("Set the password of hostco", "hostco"))
 	step("set a password and turn two-step off", "/admin/passwords", with(setPasswordFields("alice", "a new long password"), "turn_off_two_step", "on"),
 		byBoss("Set the password of alice", "alice"), byBoss("Turn off the two-step sign-in of alice", "alice"))
@@ -166,6 +189,7 @@ func TestWhatIsAlwaysWrittenToActivity(t *testing.T) {
 		byBoss("Delete reseller package Extra", "boss"), byBoss("Delete reseller package "+spareResellerPackage, "boss"))
 	step("save the first card", "/admin/settings/administrator", administratorCardFields(), byBoss("Save Administrator settings", activity.ForServer))
 	step("save the second card", "/admin/settings/server", serverCardFields(panelHostname), byBoss("Save Server settings", activity.ForServer))
+	step("save the PHP defaults", "/admin/php/defaults", phpDefaultFields("512M", "128M", "120"), byBoss("Save the PHP defaults for new sites", activity.ForServer))
 	step("create a token", "/admin/api-tokens/create", tokenFields("Deploy from CI", "everything", passwordOf("boss")),
 		byBoss("Create API token Deploy from CI", "boss"))
 	tokens, err := panel.tokens.Tokens(context.Background(), panel.account("boss"))

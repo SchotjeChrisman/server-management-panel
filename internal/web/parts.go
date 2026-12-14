@@ -30,8 +30,11 @@ type Form struct {
 	Submit  string // the text on the submit button
 	// OtherSubmits are further buttons that post the same fields, each to its own path.
 	OtherSubmits []Link
-	CancelPath   string // where the Cancel link leads; empty: no Cancel link
-	Links        []Link // other pages, as plain links after the buttons
+	// LinkSubmits are buttons drawn as links that post to their own path whatever the fields
+	// hold: the browser does not check the fields first, since what they do needs none of them.
+	LinkSubmits []Link
+	CancelPath  string // where the Cancel link leads; empty: no Cancel link
+	Links       []Link // other pages, as plain links after the buttons
 	// Hidden are values the form sends along without showing them. A name may come more than
 	// once, as the ticked rows of a list do.
 	Hidden []HiddenField
@@ -58,6 +61,11 @@ type Field struct {
 	Inputs []Field
 	After  string // inside a Sentence: the words behind the control
 
+	// Placeholder is what an empty Text box says it takes, such as "example.org"; empty: nothing.
+	Placeholder string
+	// HidesLabel leaves the label of a Text or Select to screen readers: the box stands in a
+	// row of boxes that say themselves what they take.
+	HidesLabel   bool
 	Help         string // helper text under the control; empty: none
 	Error        string // shown under the control in place of Help; empty: none
 	Required     bool
@@ -66,6 +74,7 @@ type Field struct {
 	Rows         int    // Textarea: the lines it shows before it scrolls; 0 means 4
 	Wide         bool   // spans all columns of the form
 	Autocomplete string // the autocomplete hint for browsers and password managers; empty: none
+	Autofocus    bool   // Text: has the focus when its page or its dialog opens
 }
 
 // Option is one choice of a Select field.
@@ -82,7 +91,9 @@ type Tick struct {
 }
 
 // Status is the state of an account, of a switch, of a ticket or of an API token, the priority
-// of a ticket, or how an entry of the Activity log ended, drawn as a coloured label.
+// of a ticket, how an entry of the Activity log ended or how far one of its steps is, who may
+// use an IP address, the kind of a domain pointer and where it leads, whose page a site shows
+// on an error, or what a version of PHP is used for, drawn as a coloured label.
 type Status string
 
 const (
@@ -99,7 +110,22 @@ const (
 	Running     Status = "Running"
 	Done        Status = "Done"
 	Failed      Status = "Failed"
+	Stopped     Status = "Stopped"
+	Waiting     Status = "Waiting"
+	NotDone     Status = "Not done"
 	Expired     Status = "Expired"
+	Server      Status = "Server"
+	Free        Status = "Free"
+	Shared      Status = "Shared"
+	Owned       Status = "Owned"
+	Alias       Status = "Alias"
+	Redirecting Status = "Redirect"
+	Yes         Status = "Yes"
+	NoAddress   Status = "No address"
+	YourPage    Status = "Your page"
+	ServersPage Status = "Server's page"
+	// DefaultForNewSites is the version of PHP a new site gets.
+	DefaultForNewSites Status = "Default for new sites"
 )
 
 // TickedField is the name under which a table's ticked rows are posted: one
@@ -150,24 +176,34 @@ type RowMenu struct {
 	Items []MenuItem
 }
 
-// MenuItem is one entry of a RowMenu. Set exactly one of Path, PostsTo and Opens.
+// MenuItem is one entry of a RowMenu. Set exactly one of Path and PostsTo.
 type MenuItem struct {
 	Label   string
 	Path    string // a link to another page
 	PostsTo string // posts to this path, with Field=Value when Field is set
 	Field   string
 	Value   string
-	// Opens is the id of the list's confirm dialog. The entry ticks the row whose key is Value,
-	// unticks every other row and opens the dialog. It is drawn in red under a line.
-	Opens string
+	// IsDanger says the entry posts something that cannot be undone, such as Delete. It is
+	// drawn in red under a line.
+	IsDanger bool
 }
 
 // Cell is one value in a table or a description list: a status label when
-// Status is set, else a link when Path is set, else plain text.
+// Status is set, else links beside each other when Links is set, else a link
+// when Path is set, else plain text.
 type Cell struct {
 	Text   string
 	Path   string
 	Status Status
+	Links  []CellLink
+}
+
+// CellLink is one of the links of a Cell that has several, such as "Edit" and "View" of a row.
+type CellLink struct {
+	Name string
+	Path string
+	// IsOutside says the link leads out of the panel, to a site: it opens in a new tab.
+	IsOutside bool
 }
 
 // Toolbar is the data of the template "toolbar": what stands above a table.
@@ -175,6 +211,9 @@ type Toolbar struct {
 	Form    string // id of the table's form, the same as Table.Form
 	Search  Search // the box that searches the list, before the buttons; no Path: none
 	Filters []Filter
+	// Select is a choice the buttons post along with the ticked rows, such as the reseller of
+	// "Assign to": a Field of the kind Select whose Label is read to screen readers. No Name: none.
+	Select  Field
 	Buttons []ToolbarButton
 	Links   []Link // other pages, as plain links after the buttons
 	Paging  Paging // which rows are shown, at the end; no Count: none
@@ -231,6 +270,9 @@ type ToolbarButton struct {
 	Path    string // a link to another page, drawn as the main button
 	PostsTo string // posts the ticked rows to this path
 	Opens   string // opens the confirm dialog with this id, drawn in red
+	// IsDanger says that PostsTo leads to something that cannot be undone: the button is drawn
+	// in red, and the server asks before it does it.
+	IsDanger bool
 }
 
 // ConfirmDialog is the data of the template "confirm-dialog": the question

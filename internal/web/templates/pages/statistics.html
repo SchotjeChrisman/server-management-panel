@@ -1,0 +1,32 @@
+{{/* Statistics / logs: the links to the logs, the table of what the domain and the account
+     have, the card of the account, and the form of its e-mail address on one line. Takes a
+     Page whose Content is a Statistics. The button stands in a group with an empty label, so
+     it keeps the height of the box beside it. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{template "toolbar" .Content.Logs}}
+    {{template "table" .Content.Usage}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Account"}}
+    {{template "description-list" .Content.Account}}
+    {{template "card-end"}}
+  </div>
+  {{if .Content.Email.Error}}<div class="pf-v6-l-stack__item">{{template "alert" .Content.Email.ErrorAlert}}</div>{{end}}
+  <div class="pf-v6-l-stack__item">
+    <form class="pf-v6-c-form panel-inline-form panel-row-form" method="post" action="{{.Content.Email.Action}}">
+      {{range .Content.Email.Fields}}{{template "field" .}}{{end}}
+      <div class="pf-v6-c-form__group">
+        <div class="pf-v6-c-form__group-label" aria-hidden="true">&nbsp;</div>
+        <div class="pf-v6-c-form__group-control">
+          <button class="pf-v6-c-button pf-m-secondary" type="submit">
+            <span class="pf-v6-c-button__text">{{.Content.Email.Submit}}</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+{{end}}

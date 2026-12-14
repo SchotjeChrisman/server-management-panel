@@ -14,6 +14,11 @@ func statusLabel(colour, status string) string {
 	return `<span class="pf-v6-c-label pf-m-filled ` + colour + `"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">` + status + `</span></span></span>`
 }
 
+// whatLink is the What cell of an entry in the list: what it did, leading to the entry's page.
+func whatLink(number int, what string) string {
+	return fmt.Sprintf(`data-label="What"><a href="/admin/activity/%d">%s</a></td>`, number, what)
+}
+
 // record writes entries to the Activity log, each a minute after the one before.
 func (panel *testPanel) record(entries ...activity.Entry) {
 	panel.t.Helper()
@@ -55,25 +60,25 @@ func TestActivityPage(t *testing.T) {
 		"1 - 5 of 5",
 		">What</", ">For</", ">Started by</", ">Started</", ">Took</", ">Result</",
 		// Newest first. What still runs has taken no time yet.
-		`data-label="What">Create API token &lt;script&gt;`, `data-label="For">boss</td>`, `data-label="Started by">boss</td>`,
+		`data-label="What"><a href="/admin/activity/5">Create API token &lt;script&gt;`, `data-label="For">boss</td>`, `data-label="Started by">boss</td>`,
 		`data-label="Started">12 May 09:04</td>`, `data-label="Took"></td>`, statusLabel("pf-m-blue", "Running"),
-		`data-label="What">Unsuspend user alice</td>`, `data-label="Started by">boss (token &lt;script&gt;`, `data-label="Took">0 s</td>`,
-		`data-label="What">Suspend user alice</td>`, `data-label="Started by">boss as hostco</td>`,
-		`data-label="What">Save Server settings</td>`, `data-label="For">Server</td>`, `data-label="Took">6 min</td>`, statusLabel("pf-m-red", "Failed"),
-		`data-label="What">Create user alice</td>`, `data-label="Started by">hostco</td>`, `data-label="Took">42 s</td>`, statusLabel("pf-m-green", "Done"),
+		whatLink(4, "Unsuspend user alice"), `data-label="Started by">boss (token &lt;script&gt;`, `data-label="Took">0 s</td>`,
+		whatLink(3, "Suspend user alice"), `data-label="Started by">boss as hostco</td>`,
+		whatLink(2, "Save Server settings"), `data-label="For">Server</td>`, `data-label="Took">6 min</td>`, statusLabel("pf-m-red", "Failed"),
+		whatLink(1, "Create user alice"), `data-label="Started by">hostco</td>`, `data-label="Took">42 s</td>`, statusLabel("pf-m-green", "Done"),
 	)
 	wantNone(t, html, markup, `type="checkbox"`)
 
 	// Rule: the search looks at What, and a choice narrows its own column.
 	found := boss.get("/admin/activity?q=SUSPEND").Body.String()
-	wantAll(t, found, `data-label="What">Suspend user alice</td>`, `data-label="What">Unsuspend user alice</td>`, "1 - 2 of 2",
+	wantAll(t, found, whatLink(3, "Suspend user alice"), whatLink(4, "Unsuspend user alice"), "1 - 2 of 2",
 		// The choices are the values of the whole log and keep the search.
 		`href="/admin/activity?for=Server&amp;q=SUSPEND"`)
-	wantNone(t, found, "Create user alice", `data-label="What">Save Server settings`)
+	wantNone(t, found, "Create user alice", "Save Server settings</a>")
 	wantNone(t, boss.get("/admin/activity?q=hostco").Body.String(), `data-label="What"`)
 
 	narrowed := boss.get("/admin/activity?for=alice&result=Done&by=hostco&sort=took&page=3").Body.String()
-	wantAll(t, narrowed, `data-label="What">Create user alice</td>`, "1 - 1 of 1",
+	wantAll(t, narrowed, whatLink(1, "Create user alice"), "1 - 1 of 1",
 		`<span class="pf-v6-c-menu-toggle__text">For: alice</span>`, `<span class="pf-v6-c-menu-toggle__text">Started by: hostco</span>`,
 		`<span class="pf-v6-c-menu-toggle__text">Result: Done</span>`,
 		`<input type="hidden" name="for" value="alice">`, `<input type="hidden" name="by" value="hostco">`, `<input type="hidden" name="result" value="Done">`,
@@ -88,7 +93,7 @@ func TestActivityPage(t *testing.T) {
 	wantNone(t, byResult, "Create user alice")
 
 	acting := boss.get("/admin/activity?by=boss+as+hostco").Body.String()
-	wantAll(t, acting, `data-label="What">Suspend user alice</td>`, "1 - 1 of 1", `<span class="pf-v6-c-menu-toggle__text">Started by: boss as hostco</span>`)
+	wantAll(t, acting, whatLink(3, "Suspend user alice"), "1 - 1 of 1", `<span class="pf-v6-c-menu-toggle__text">Started by: boss as hostco</span>`)
 
 	// Rule: a value that occurs in no entry counts as not given.
 	unknown := boss.get("/admin/activity?for=nobody&by=" + markup + "&result=done").Body.String()

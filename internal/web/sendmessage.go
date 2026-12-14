@@ -28,7 +28,7 @@ func (pages accountPages) writeMessage(w http.ResponseWriter, r *http.Request, a
 	ticked := r.PostForm[TickedField]
 	if len(ticked) == 0 {
 		nobodyTicked := Alert{Kind: Failure, Title: "Tick the accounts to write to first."}
-		pages.showListWith(w, r, actor, statusRefusedForm, nil, nobodyTicked)
+		pages.showListWith(w, r, actor, statusRefusedForm, nil, nobodyTicked, TypedConfirm{})
 		return
 	}
 	pages.showMessageForm(w, r, actor, http.StatusOK, ticked, messages.Draft{}, nil)

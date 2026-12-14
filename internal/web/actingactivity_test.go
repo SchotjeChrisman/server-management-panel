@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"serverpanel/internal/ips"
 )
 
 // actingStep is one POST route as an acting session uses it.
@@ -18,11 +20,13 @@ type actingStep struct {
 	// what and doneFor are the entry the request leaves; no what: the route leaves none.
 	what    string
 	doneFor string
+	// alsoWhat is a second entry the request leaves for the same account: that of a job it runs.
+	alsoWhat string
 }
 
 func (step actingStep) path() string {
 	_, path, _ := strings.Cut(step.pattern, " ")
-	return strings.NewReplacer("{username}", step.in, "{name}", step.in, "{number}", step.in).Replace(path)
+	return strings.NewReplacer("{username}", step.in, "{name}", step.in, "{number}", step.in, "{domain}", step.in, "{code}", "404").Replace(path)
 }
 
 // Rule: every POST route done from an acting session leaves an Activity entry started by
@@ -50,23 +54,51 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /reseller/support/{number}/reply", in: "1", fields: answerFields("Try again now.", "open"), what: "Answer ticket 1", doneFor: "hostco"},
 		{pattern: "POST /reseller/support/options", fields: url.Values{"tickets_enabled": {"on"}, "text_when_off": {"Call us."}}, what: "Save the ticket options", doneFor: "hostco"},
 		{pattern: "POST /reseller/message-all-users", fields: message, what: "Send a message to all users", doneFor: "hostco"},
+		{pattern: "POST /reseller/ips/share", fields: url.Values{"ticked": {thirdIP}}, what: "Share the IP address " + thirdIP, doneFor: "hostco"},
+		{pattern: "POST /reseller/ips/free", fields: url.Values{"ticked": {thirdIP}}, what: "Free the IP address " + thirdIP, doneFor: "hostco"},
 		{pattern: "POST /reseller/users/message", fields: url.Values{"ticked": {"alice"}}},
 		{pattern: "POST /reseller/users/message/send", fields: messageTo("Maintenance", "alice"), what: "Send a message to users", doneFor: "hostco"},
 		{pattern: "POST /reseller/users/welcome-message", fields: welcomeText, what: "Save the welcome message of users", doneFor: "hostco"},
 		{pattern: "POST /reseller/users/welcome-message/reset", what: "Reset the welcome message of users", doneFor: "hostco"},
-		{pattern: "POST /reseller/users/create", fields: accountFields("newuser", userPackage), what: "Create user newuser", doneFor: "newuser"},
+		{pattern: "POST /reseller/users/create", fields: accountFields("newuser", userPackage), what: "Create user newuser", doneFor: "newuser", alsoWhat: "Add domain newuser.example.org"},
 		{pattern: "POST /reseller/users/suspend", fields: url.Values{"ticked": {"newuser"}}, what: "Suspend user newuser", doneFor: "newuser"},
 		{pattern: "POST /reseller/users/suspend", fields: url.Values{"ticked": {"newuser"}}, what: "Unsuspend user newuser", doneFor: "newuser"},
 		{pattern: "POST /reseller/users/{username}/modify", in: "newuser", fields: limitValues(), what: "Modify user newuser", doneFor: "newuser"},
 		{pattern: "POST /reseller/users/{username}/comments", in: "newuser", fields: url.Values{"comment": {"Pays late."}}, what: "Save the comments on user newuser", doneFor: "newuser"},
 		{pattern: "POST /reseller/passwords", fields: setPasswordFields("newuser", "a new long password"), what: "Set the password of newuser", doneFor: "newuser"},
-		{pattern: "POST /reseller/users/delete", fields: url.Values{"ticked": {"newuser"}}, what: "Delete user newuser", doneFor: "newuser"},
+		{pattern: "POST /reseller/users/delete", fields: confirmedDelete("newuser"), what: "Delete user newuser", doneFor: "newuser"},
 		{pattern: "POST /reseller/user-packages/add", fields: packageFields("Extra"), what: "Add user package Extra", doneFor: "hostco"},
 		{pattern: "POST /reseller/user-packages/edit/{name}", in: "Extra", fields: limitValues(), what: "Edit user package Extra", doneFor: "hostco"},
 		{pattern: "POST /reseller/user-packages/delete", fields: url.Values{"ticked": {"Extra"}}, what: "Delete user package Extra", doneFor: "hostco"},
 		{pattern: "POST /sign-out", what: "Sign out", doneFor: "hostco"},
 	}
+	// alice needs an address before it can have a domain.
+	panel.putAddress(fourthIP, ips.Owned, "hostco", "alice")
 	asAlice := []actingStep{
+		{pattern: "POST /user/domains/add", fields: url.Values{"domain": {"alice.example.org"}, "php_version": {"8.5"}}, what: "Add domain alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/suspend", fields: url.Values{"ticked": {"alice.example.org"}}, what: "Suspend domain alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/suspend", fields: url.Values{"ticked": {"alice.example.org"}}, what: "Unsuspend domain alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/subdomains/create", in: "alice.example.org", fields: url.Values{"subdomain": {"blog"}}, what: "Create subdomain blog.alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/subdomains/delete", in: "alice.example.org", fields: url.Values{"ticked": {"blog"}}, what: "Delete subdomains of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/pointers/add", in: "alice.example.org", fields: url.Values{"pointer": {"alice.example.net"}}, what: "Add pointer alice.example.net to alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/pointers/delete", in: "alice.example.org", fields: url.Values{"ticked": {"alice.example.net"}}, what: "Delete pointers of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/redirects/add", in: "alice.example.org", fields: url.Values{"path": {"/old"}, "destination": {"https://example.net/"}, "code": {"301"}}, what: "Add redirect /old to alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/redirects/delete", in: "alice.example.org", fields: url.Values{"ticked": {"/old"}}, what: "Delete redirects of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mime-types/add", in: "alice.example.org", fields: url.Values{"mime_type": {"text/x-example"}, "extensions": {"abc"}}, what: "Add mime type text/x-example to alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mime-types/delete", in: "alice.example.org", fields: url.Values{"ticked": {"text/x-example"}}, what: "Delete mime types of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/handlers/add", in: "alice.example.org", fields: url.Values{"handler": {"server-parsed"}, "extensions": {"shtml"}}, what: "Add handler server-parsed to alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/handlers/delete", in: "alice.example.org", fields: url.Values{"ticked": {"server-parsed"}}, what: "Delete handlers of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/protected-directories/protect", in: "alice.example.org", fields: url.Values{"path": {"members"}, "protect": {"on"}, "prompt": {"Members only"}, "user": {"betauser"}, "password": {"a long password"}}, what: "Protect /domains/alice.example.org/public_html/members", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/protected-directories/users/delete", in: "alice.example.org", fields: url.Values{"path": {"members"}, "ticked": {"betauser"}}, what: "Delete users of /domains/alice.example.org/public_html/members", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/protected-directories/protect", in: "alice.example.org", fields: url.Values{"path": {"members"}}, what: "Remove the protection of /domains/alice.example.org/public_html/members", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/error-pages/{code}", in: "alice.example.org", fields: url.Values{"text": {"Not here."}}, what: "Save error page 404 of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/error-pages/{code}/reset", in: "alice.example.org", what: "Reset error page 404 of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/php", in: "alice.example.org", fields: phpFields(), what: "Save PHP settings of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/php/reset", in: "alice.example.org", what: "Reset PHP settings of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/statistics/email", in: "alice.example.org", fields: url.Values{"email": {"alice@example.net"}}, what: "Change the own e-mail address", doneFor: "alice"},
+		// Delete asks for the word first, which changes nothing and is not written down.
+		{pattern: "POST /user/domains/delete", fields: url.Values{"ticked": {"alice.example.org"}}},
+		{pattern: "POST /user/domains/delete", fields: confirmedDelete("alice.example.org"), what: "Delete domain alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/messages/create", fields: message, what: "Create a ticket", doneFor: "alice"},
 		{pattern: "POST /user/messages/{number}/reply", in: "1", fields: replyFields("Works."), what: "Reply to ticket 1", doneFor: "alice"},
 		{pattern: "POST /user/messages/copy-address", fields: copyAddress, what: "Save the copy address", doneFor: "alice"},
@@ -97,6 +129,9 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 			var want []logged
 			if step.what != "" {
 				want = []logged{did(step.what, step.doneFor, startedBy)}
+			}
+			if step.alsoWhat != "" {
+				want = append(want, did(step.alsoWhat, step.doneFor, startedBy))
 			}
 			count = wantLoggedNext(t, panel, count, step.path()+" as "+startedBy, want...)
 		}

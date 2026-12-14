@@ -4,11 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,18 +22,49 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/ips"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
+	"serverpanel/internal/perlmodules"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
+	"serverpanel/internal/sitelogs"
+	"serverpanel/internal/siterules"
+	"serverpanel/internal/sites"
 	"serverpanel/internal/welcome"
 )
 
-// fakeRootService stands in for the root service: it makes no system users, it refuses
-// the one name the system is said to have already, and it writes down what it was asked.
+// fakeRootService stands in for the root service: it makes no system users and writes no
+// files, it refuses the one name the system is said to have already, and it writes down what it
+// was asked.
 type fakeRootService struct {
 	nameTheSystemHas string
+	// failReload is what reload_web_server answers; nil: done.
+	failReload error
+	// failWriteSite is what write_site answers; nil: done.
+	failWriteSite error
+	// whileFoldersAreMade runs while make_site_folders is answered, and so while a job is at
+	// its first step, and whileUserIsCreated while create_user is; nil: nothing.
+	whileFoldersAreMade func()
+	whileUserIsCreated  func()
+	// failDirectoryUsers is what set_directory_user and remove_directory_users answer, and
+	// failErrorPage what write_error_page and remove_error_page do; nil: done.
+	failDirectoryUsers error
+	failErrorPage      error
+	// foldersIn is what list_folders answers for a folder, by "<domain>/<path>"; a folder that
+	// is not in it is there and empty.
+	foldersIn map[string]rootapi.FolderList
+	// errorPages are the files of the accounts' own error pages, by "<domain>/<code>".
+	errorPages map[string]string
+	// failPool is what write_php_pool answers and failPHPReload what reload_php does; nil: done.
+	failPool      error
+	failPHPReload error
+	// failLogRotation is what write_log_rotation answers; nil: done.
+	failLogRotation error
+	// pools are the PHP pools as they were last written, by domain: "256/64/60 opcache=true
+	// errors=false", and behind it " extra=name:value+name:value" for a pool with extra lines.
+	pools map[string]string
 
 	lock  sync.Mutex
 	asked []string // "create alice", "delete alice", in the order they came
@@ -37,6 +72,9 @@ type fakeRootService struct {
 
 func (fake *fakeRootService) CreateUser(ctx context.Context, username string) error {
 	fake.noteDown("create " + username)
+	if fake.whileUserIsCreated != nil {
+		fake.whileUserIsCreated()
+	}
 	if username == fake.nameTheSystemHas {
 		return &rootapi.RefusedError{Reason: "the system already has a user of that name"}
 	}
@@ -46,6 +84,216 @@ func (fake *fakeRootService) CreateUser(ctx context.Context, username string) er
 func (fake *fakeRootService) DeleteUser(ctx context.Context, username string) error {
 	fake.noteDown("delete " + username)
 	return nil
+}
+
+func (fake *fakeRootService) WriteDefaultSites(ctx context.Context, fields rootapi.DefaultSitesFields) ([]string, error) {
+	fake.noteDown("default sites " + strings.Join(fields.Addresses, " "))
+	return nil, nil
+}
+
+func (fake *fakeRootService) ReloadWebServer(ctx context.Context) ([]string, error) {
+	fake.noteDown("reload the web server")
+	if fake.failReload != nil {
+		return []string{"AH00526: Syntax error on line 3 of /etc/apache2/sites-enabled/panel-secret.example.conf"}, fake.failReload
+	}
+	return nil, nil
+}
+
+func (fake *fakeRootService) MakeSiteFolders(ctx context.Context, fields rootapi.DomainFields) ([]string, error) {
+	fake.noteDown("folders of " + fields.Domain + " for " + fields.Username)
+	if fake.whileFoldersAreMade != nil {
+		fake.whileFoldersAreMade()
+	}
+	return []string{"made /home/" + fields.Username + "/domains/" + fields.Domain + "/public_html"}, nil
+}
+
+func (fake *fakeRootService) RemoveSiteFolders(ctx context.Context, fields rootapi.DomainFields) ([]string, error) {
+	fake.noteDown("remove the folders of " + fields.Domain + " for " + fields.Username)
+	return nil, nil
+}
+
+func (fake *fakeRootService) WritePHPPool(ctx context.Context, fields rootapi.PHPPoolFields) ([]string, error) {
+	fake.noteDown("pool of " + fields.Domain)
+	if fake.failPool != nil {
+		return nil, fake.failPool
+	}
+	pool := fmt.Sprintf("%d/%d/%d opcache=%t errors=%t", fields.MemoryMB, fields.UploadMB, fields.RunSeconds, fields.OPcache, fields.ShowErrors)
+	var extra []string
+	for _, setting := range fields.Extra {
+		extra = append(extra, setting.Name+":"+setting.Value)
+	}
+	if len(extra) > 0 {
+		pool += " extra=" + strings.Join(extra, "+")
+	}
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	if fake.pools == nil {
+		fake.pools = map[string]string{}
+	}
+	fake.pools[fields.Domain] = pool
+	return nil, nil
+}
+
+// poolOf returns the PHP pool of a domain as it was last written.
+func (fake *fakeRootService) poolOf(domain string) string {
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	return fake.pools[domain]
+}
+
+func (fake *fakeRootService) ReloadPHP(ctx context.Context) ([]string, error) {
+	fake.noteDown("reload PHP")
+	if fake.failPHPReload != nil {
+		return []string{"ERROR: [/etc/php/8.5/fpm/pool.d/panel-secret.example.conf:12] unknown entry"}, fake.failPHPReload
+	}
+	return nil, nil
+}
+
+// WriteSite notes the site as "site of shop.example.org on 203.0.113.10", with "suspended"
+// and "with CGI" behind it where the request says so.
+func (fake *fakeRootService) WriteSite(ctx context.Context, fields rootapi.SiteFields) ([]string, error) {
+	request := "site of " + fields.Domain + " on " + fields.Address
+	if fields.Suspended {
+		request += " suspended"
+	}
+	if fields.CGI {
+		request += " with CGI"
+	}
+	fake.noteDown(request + rowsOfSite(fields))
+	return nil, fake.failWriteSite
+}
+
+// rowsOfSite names what hangs on the domain of a write_site request, each kind that has rows
+// as " with" and its rows: " with subdomains blog shop", " with pointers alias.example.net
+// (alias) other.example.net", " with redirects /old to https://example.net/ (301)", " with
+// mime types text/x-one for abc xyz", " with handlers server-parsed for shtml", " with
+// protected 1 /members (Members only)".
+func rowsOfSite(fields rootapi.SiteFields) string {
+	var pointers, redirects, mimeTypes, handlers []string
+	for _, pointer := range fields.Pointers {
+		if pointer.Alias {
+			pointer.Name += " (alias)"
+		}
+		pointers = append(pointers, pointer.Name)
+	}
+	for _, redirect := range fields.Redirects {
+		redirects = append(redirects, fmt.Sprintf("%s to %s (%d)", redirect.Path, redirect.Destination, redirect.Code))
+	}
+	for _, mimeType := range fields.MimeTypes {
+		mimeTypes = append(mimeTypes, mimeType.Type+" for "+strings.Join(mimeType.Extensions, " "))
+	}
+	for _, handler := range fields.Handlers {
+		handlers = append(handlers, handler.Handler+" for "+strings.Join(handler.Extensions, " "))
+	}
+	var protected []string
+	for _, folder := range fields.Protected {
+		protected = append(protected, fmt.Sprintf("%d /%s (%s)", folder.Number, folder.Path, folder.Prompt))
+	}
+	text := ""
+	for _, kind := range []struct {
+		name string
+		rows []string
+	}{{"subdomains", fields.Subdomains}, {"pointers", pointers}, {"redirects", redirects}, {"mime types", mimeTypes}, {"handlers", handlers}, {"protected", protected}} {
+		if len(kind.rows) > 0 {
+			text += " with " + kind.name + " " + strings.Join(kind.rows, " ")
+		}
+	}
+	return text
+}
+
+func (fake *fakeRootService) MakeSubdomainFolder(ctx context.Context, fields rootapi.SubdomainFields) ([]string, error) {
+	fake.noteDown("folder of " + fields.Label + "." + fields.Domain + " for " + fields.Username)
+	return nil, nil
+}
+
+func (fake *fakeRootService) RemoveSubdomainFolder(ctx context.Context, fields rootapi.SubdomainFields) ([]string, error) {
+	fake.noteDown("remove the folder of " + fields.Label + "." + fields.Domain + " for " + fields.Username)
+	return nil, nil
+}
+
+func (fake *fakeRootService) RemoveSite(ctx context.Context, fields rootapi.DomainFields) ([]string, error) {
+	fake.noteDown("remove the site of " + fields.Domain + " for " + fields.Username)
+	return nil, nil
+}
+
+func (fake *fakeRootService) WriteLogRotation(ctx context.Context, fields rootapi.LogRotationFields) ([]string, error) {
+	fake.noteDown("log rotation keeping " + strconv.Itoa(fields.Keep))
+	return nil, fake.failLogRotation
+}
+
+func (fake *fakeRootService) ListFolders(ctx context.Context, fields rootapi.FolderFields) (rootapi.FolderList, error) {
+	fake.noteDown("folders in /" + fields.Path + " of " + fields.Domain + " for " + fields.Username)
+	if list, isSet := fake.foldersIn[fields.Domain+"/"+fields.Path]; isSet {
+		return list, nil
+	}
+	return rootapi.FolderList{Exists: true, Folders: []rootapi.Folder{}}, nil
+}
+
+// SetDirectoryUser notes the user without the password, as the root service's log does.
+func (fake *fakeRootService) SetDirectoryUser(ctx context.Context, fields rootapi.DirectoryUserFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("password of %s in %d of %s", fields.Name, fields.Number, fields.Domain))
+	return nil, fake.failDirectoryUsers
+}
+
+func (fake *fakeRootService) RemoveDirectoryUsers(ctx context.Context, fields rootapi.DirectoryUsersFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("remove %s from %d of %s", strings.Join(fields.Names, " "), fields.Number, fields.Domain))
+	return nil, fake.failDirectoryUsers
+}
+
+func errorPageKey(domain string, code int) string {
+	return fmt.Sprintf("%s/%d", domain, code)
+}
+
+func (fake *fakeRootService) ReadErrorPages(ctx context.Context, fields rootapi.DomainFields) (rootapi.ErrorPages, error) {
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	pages := rootapi.ErrorPages{Codes: []int{}}
+	for _, code := range siterules.ErrorPageCodes() {
+		if _, isThere := fake.errorPages[errorPageKey(fields.Domain, code)]; isThere {
+			pages.Codes = append(pages.Codes, code)
+		}
+	}
+	return pages, nil
+}
+
+// ReadErrorPage answers as the root service does: a file whose text the page would not take
+// is there and cannot be edited.
+func (fake *fakeRootService) ReadErrorPage(ctx context.Context, fields rootapi.ErrorPageFields) (rootapi.ErrorPage, error) {
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	text, isThere := fake.errorPages[errorPageKey(fields.Domain, fields.Code)]
+	if !isThere {
+		return rootapi.ErrorPage{}, nil
+	}
+	if siterules.CheckErrorPageText(text) != nil {
+		return rootapi.ErrorPage{Exists: true}, nil
+	}
+	return rootapi.ErrorPage{Exists: true, IsEditable: true, Text: text}, nil
+}
+
+func (fake *fakeRootService) WriteErrorPage(ctx context.Context, fields rootapi.ErrorPageTextFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("error page %d of %s for %s", fields.Code, fields.Domain, fields.Username))
+	if fake.failErrorPage != nil {
+		return []string{"open /home/secret/domains/panel-secret.example/public_html: permission denied"}, fake.failErrorPage
+	}
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	if fake.errorPages == nil {
+		fake.errorPages = map[string]string{}
+	}
+	fake.errorPages[errorPageKey(fields.Domain, fields.Code)] = fields.Text
+	return []string{"wrote the page"}, nil
+}
+
+func (fake *fakeRootService) RemoveErrorPage(ctx context.Context, fields rootapi.ErrorPageFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("remove error page %d of %s for %s", fields.Code, fields.Domain, fields.Username))
+	if fake.failErrorPage != nil {
+		return nil, fake.failErrorPage
+	}
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	delete(fake.errorPages, errorPageKey(fields.Domain, fields.Code))
+	return nil, nil
 }
 
 func (fake *fakeRootService) noteDown(request string) {
@@ -61,6 +309,16 @@ func (fake *fakeRootService) requests() string {
 	return strings.Join(fake.asked, ", ")
 }
 
+// addressesInTestDNS stands in for DNS: it knows two names and has no address for any other.
+func addressesInTestDNS(ctx context.Context, name string) ([]netip.Addr, error) {
+	known := map[string]string{"here.example.net": fourthIP, "elsewhere.example.net": "192.0.2.8"}
+	address, isKnown := known[name]
+	if !isKnown {
+		return nil, errors.New("no such host")
+	}
+	return []netip.Addr{netip.MustParseAddr(address)}, nil
+}
+
 // testPanel is the whole panel on a database file of its own, as panel-web wires it.
 type testPanel struct {
 	t             *testing.T
@@ -74,11 +332,17 @@ type testPanel struct {
 	activity      *activity.Log
 	tokens        *apitokens.Service
 	notifications *notify.Service
+	ips           *ips.Service
+	sites         *sites.Service
 	// webhooks is where the panel's webhooks go: nowhere, until a test gives it a receiver.
 	webhooks      *testWebhooks
 	certificates  *fakeCertificates
 	rootService   *fakeRootService
 	setupCodePath string
+	// siteLogs is where the panel reads the logs of the sites, and perlFolder the one library
+	// folder its Perl has; a test puts into them what it wants shown.
+	siteLogs   sitelogs.Folder
+	perlFolder string
 }
 
 func newTestPanel(t *testing.T) *testPanel {
@@ -126,10 +390,22 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
 		t.Fatal(err)
 	}
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema); err != nil {
+		t.Fatal(err)
+	}
 	settingsStore, err := settings.Open(ctx, database)
 	if err != nil {
 		t.Fatal(err)
 	}
+	addresses := ips.New(database, store, rootService, carriedByTheServer, func(ctx context.Context) (bool, error) { return sites.AnyExists(ctx, database) })
+	domains := sites.New(database, store, addresses, settingsStore, rootService, addressesInTestDNS, now)
+	service.CallBeforeDelete(func(ctx context.Context, username string) error {
+		if err := domains.RemoveSitesOf(ctx, username); err != nil {
+			return err
+		}
+		return addresses.Release(ctx, username)
+	})
+	service.CallAfterChange(domains.WriteSitesOf)
 	if hostname != "" {
 		if err := settingsStore.SetHostname(ctx, hostname); err != nil {
 			t.Fatal(err)
@@ -148,6 +424,8 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	notifications := notify.New(database, settingsStore, notify.NewSender(webhooks))
 	sendUntilTheTestEnds(t, notifications)
 	certificates := &fakeCertificates{}
+	siteLogs := sitelogs.Folder{Path: filepath.Join(folder, "site-logs"), Zone: serverZone}
+	perlFolder := filepath.Join(folder, "perl5")
 	handler := NewHandler(Parts{
 		Accounts:        service,
 		Sessions:        sessions,
@@ -158,6 +436,10 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		Activity:        activityLog,
 		Tokens:          tokens,
 		Notifications:   notifications,
+		IPs:             addresses,
+		Sites:           domains,
+		SiteLogs:        siteLogs,
+		PerlModules:     perlmodules.New([]string{perlFolder}, now),
 		API:             api.NewHandler(service, tokens, sessions, activityLog, now),
 		KeepCertificate: certificates.keepSelfSigned,
 		Now:             now,
@@ -175,11 +457,73 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		activity:      activityLog,
 		tokens:        tokens,
 		notifications: notifications,
+		ips:           addresses,
+		sites:         domains,
 		webhooks:      webhooks,
 		certificates:  certificates,
 		rootService:   rootService,
 		setupCodePath: setupCodePath,
+		siteLogs:      siteLogs,
+		perlFolder:    perlFolder,
 	}
+}
+
+// serverZone is the time zone the web server of every test panel writes its error log in.
+var serverZone = time.FixedZone("CET", 3600)
+
+// The addresses the server of every test panel carries, each with the netmask 255.255.255.0.
+const (
+	serverIP     = "203.0.113.10"
+	secondIP     = "203.0.113.11"
+	thirdIP      = "203.0.113.12"
+	fourthIP     = "203.0.113.13"
+	netmaskOfIPs = "255.255.255.0"
+)
+
+// carriedByTheServer stands in for net.InterfaceAddrs.
+func carriedByTheServer() ([]net.Addr, error) {
+	var carried []net.Addr
+	for _, address := range []string{serverIP, secondIP, thirdIP, fourthIP} {
+		carried = append(carried, &net.IPNet{IP: net.ParseIP(address), Mask: net.CIDRMask(24, 32)})
+	}
+	return carried, nil
+}
+
+// putAddress writes an address into the IP manager as it stands, with the accounts whose
+// address it is. The root service is not asked, so a test can tell what its own request asked.
+func (panel *testPanel) putAddress(address string, status ips.Status, reseller string, usedBy ...string) {
+	panel.t.Helper()
+	const statement = "INSERT INTO ips (address, netmask, status, reseller) VALUES (?, ?, ?, NULLIF(?, ''))"
+	if _, err := panel.database.Exec(statement, address, netmaskOfIPs, string(status), reseller); err != nil {
+		panel.t.Fatal(err)
+	}
+	for _, username := range usedBy {
+		if _, err := panel.database.Exec("INSERT INTO account_ips (username, address) VALUES (?, ?)", username, address); err != nil {
+			panel.t.Fatal(err)
+		}
+	}
+}
+
+// addressList is the IP manager's list as a text to compare: "203.0.113.10 server; 203.0.113.12
+// free of hostco used by alice".
+func (panel *testPanel) addressList() string {
+	panel.t.Helper()
+	all, err := panel.ips.All(context.Background(), panel.account("boss"))
+	if err != nil {
+		panel.t.Fatal(err)
+	}
+	var lines []string
+	for _, address := range all {
+		line := address.Address + " " + string(address.Status)
+		if address.Reseller != "" {
+			line += " of " + address.Reseller
+		}
+		if len(address.Accounts) > 0 {
+			line += " used by " + strings.Join(address.Accounts, " ")
+		}
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "; ")
 }
 
 // fakeCertificates stands in for the panel's certificates: it writes down for which names the
@@ -267,7 +611,8 @@ func (panel *testPanel) addBoss() accounts.Account {
 func (panel *testPanel) addHostco(boss accounts.Account) accounts.Account {
 	panel.t.Helper()
 	ctx := context.Background()
-	limits := accounts.LimitsForm{DiskSpaceMB: "100000", NameServers: string(accounts.NameServersNone)}
+	// With "Share server IP", so that every user hostco creates can answer on the server's address.
+	limits := accounts.LimitsForm{DiskSpaceMB: "100000", NameServers: string(accounts.NameServersNone), ShareServerIP: true}
 	if _, err := panel.service.AddPackage(ctx, boss, accounts.KindReseller, accounts.PackageForm{Name: resellerPackage, Limits: limits}); err != nil {
 		panel.t.Fatal(err)
 	}

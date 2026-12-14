@@ -47,10 +47,11 @@ var (
 
 const (
 	greeting = "Dear customer,\n\n"
-	// details has one %s: what kind of account was created.
+	// details has two %s: what kind of account was created, and the line of its domain.
 	details = "Your %s has been created with the following details:\n\n" +
-		"Username: |username|\n\n" +
+		"Username: |username|\n%s\n" +
 		"To sign in, follow this link: |panel|\n"
+	domainLine     = "Domain: |domain|\n"
 	resellerLimits = "\n" +
 		"Bandwidth: |bandwidth| megabytes\n" +
 		"Disk space: |quota| megabytes\n" +
@@ -63,21 +64,21 @@ const (
 )
 
 // Default returns the text for new accounts of a role that applies until the creator saves
-// its own. An admin has no limits, so its text names none.
+// its own. An admin has no limits and is created without a domain, so its text names neither.
 func Default(role accounts.Role) Text {
 	switch role {
 	case accounts.RoleAdmin:
-		return defaultFor("admin account", "")
+		return defaultFor("admin account", "", "")
 	case accounts.RoleReseller:
-		return defaultFor("reseller account", resellerLimits)
+		return defaultFor("reseller account", domainLine, resellerLimits)
 	}
-	return defaultFor("account", userLimits)
+	return defaultFor("account", domainLine, userLimits)
 }
 
-func defaultFor(account, limits string) Text {
+func defaultFor(account, domain, limits string) Text {
 	return Text{
 		Subject: "Your " + account + " is now ready for use.",
-		Message: greeting + fmt.Sprintf(details, account) + limits,
+		Message: greeting + fmt.Sprintf(details, account, domain) + limits,
 	}
 }
 

@@ -38,8 +38,8 @@ type AdminSettings struct {
 	Cards       []SettingsCard
 }
 
-// SettingsCard is one card of Administrator settings: a form whose rows hold their fields
-// beside each other.
+// SettingsCard is the data of the template "settings-card": one card of settings, a form whose
+// rows hold their fields beside each other.
 type SettingsCard struct {
 	Title  string
 	Action string
@@ -61,6 +61,16 @@ type shownSettings struct {
 
 func storedSettings(stored settings.Values) shownSettings {
 	return shownSettings{text: stored.Text, isTicked: stored.IsOn}
+}
+
+// settingsOfForm returns the fields of a posted form by the key of their setting. The settings
+// take those of the card that is saved and look at no other.
+func settingsOfForm(r *http.Request) map[settings.Key]string {
+	typed := make(map[settings.Key]string, len(r.PostForm))
+	for name := range r.PostForm {
+		typed[settings.Key(name)] = r.PostForm.Get(name)
+	}
+	return typed
 }
 
 func typedSettings(r *http.Request) shownSettings {
@@ -187,11 +197,19 @@ func (site *site) unconfirmedHostname(r *http.Request) Alert {
 // saveSettings returns the handler that saves one card.
 func (site *site) saveSettings(card settings.Card) levelHandler {
 	return func(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-		// The form's fields by the key of their setting; the settings take those of the card and
-		// look at no other.
-		typed := make(map[settings.Key]string, len(r.PostForm))
-		for name := range r.PostForm {
-			typed[settings.Key(name)] = r.PostForm.Get(name)
+		typed := settingsOfForm(r)
+		// No site and the panel answer on one name: the panel would hand its session cookie to
+		// that site.
+		if card == settings.CardServer {
+			isOfSite, err := site.sites.Answers(r.Context(), typed[settings.Hostname])
+			if err != nil {
+				fail(w, err)
+				return
+			}
+			if isOfSite {
+				site.showRefusedCard(w, r, actor, card, &settings.FieldError{Field: settings.Hostname, Message: "A site on this server answers on this name."})
+				return
+			}
 		}
 		err := site.settings.Save(r.Context(), card, typed)
 		var fieldError *settings.FieldError
@@ -206,6 +224,12 @@ func (site *site) saveSettings(card settings.Card) levelHandler {
 		if card == settings.CardServer {
 			// The certificate the panel made itself must be one for the names it now answers under.
 			if err := site.keepCertificate(site.settings.Current().Hostnames()); err != nil {
+				fail(w, err)
+				return
+			}
+			// The card holds how many rotated logs of a site are kept, which logrotate reads
+			// from the file the root service writes.
+			if err := site.sites.WriteLogRotation(r.Context()); err != nil {
 				fail(w, err)
 				return
 			}

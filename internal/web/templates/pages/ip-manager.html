@@ -1,0 +1,27 @@
+{{/* The IP manager: the form that adds an address, on one line, then the list. Takes a Page
+     whose Content is an IPManager. The button stands in a group with an empty label, so it
+     keeps the height of the boxes beside it when one of them has an error under it. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{if .Content.Add.Error}}<div class="pf-v6-l-stack__item">{{template "alert" .Content.Add.ErrorAlert}}</div>{{end}}
+  <div class="pf-v6-l-stack__item">
+    <form class="pf-v6-c-form panel-inline-form" method="post" action="{{.Content.Add.Action}}">
+      {{range .Content.Add.Fields}}{{template "field" .}}{{end}}
+      <div class="pf-v6-c-form__group">
+        <div class="pf-v6-c-form__group-label" aria-hidden="true">&nbsp;</div>
+        <div class="pf-v6-c-form__group-control">
+          <button class="pf-v6-c-button pf-m-primary" type="submit">
+            <span class="pf-v6-c-button__text">{{.Content.Add.Submit}}</span>
+          </button>
+        </div>
+      </div>
+    </form>
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "toolbar" .Content.List.Toolbar}}
+    {{template "table" .Content.List.Table}}
+    {{template "confirm-dialog" .Content.List.Confirm}}
+  </div>
+</div>
+{{end}}

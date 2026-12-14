@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"strconv"
 
 	"serverpanel/internal/accounts"
 )
@@ -69,7 +70,9 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 
 	site.adminMessages().addRoutes(mux)
 	site.adminSupport().addRoutes(mux)
+	site.addIPManagerRoutes(mux)
 	site.addSettingsRoutes(mux)
+	site.addPHPVersionsRoutes(mux)
 	site.addActivityRoutes(mux)
 	site.addTokenRoutes(mux)
 	site.addNotificationRoutes(mux)
@@ -86,6 +89,11 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 		fail(w, err)
 		return
 	}
+	domainCounts, err := site.sites.Counts(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	showInFrame(w, r, http.StatusOK, actor, accounts.LevelAdmin, "level-home", Page{
 		Title:       AdminLevel.Name,
 		Description: signedInAs(actor),
@@ -97,7 +105,11 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 				},
 				{
 					Title: "Server",
-					Links: []Link{adminSettingsPage},
+					Links: []Link{ipManagerPage, adminSettingsPage},
+				},
+				{
+					Title: "Server care",
+					Links: []Link{phpVersionsPage},
 				},
 				{
 					Title: "Activity and automation",
@@ -108,6 +120,7 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 			Figures: []Detail{
 				figure("Resellers", countText(resellers)),
 				figure("Users", countText(users)),
+				figure("Domains", strconv.Itoa(total(domainCounts))),
 			},
 		},
 	})

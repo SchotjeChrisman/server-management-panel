@@ -1,0 +1,12 @@
+{{/* PHP versions: the versions of PHP the server has, then the card with what the PHP
+     settings of a new site start with. Takes a Page whose Content is a PHPVersions. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    <h2 class="pf-v6-c-title pf-m-xl">{{.Content.Versions.Label}}</h2>
+    {{template "table" .Content.Versions}}
+  </div>
+  <div class="pf-v6-l-stack__item">{{template "settings-card" .Content.Defaults}}</div>
+</div>
+{{end}}

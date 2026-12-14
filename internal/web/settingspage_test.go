@@ -1,11 +1,13 @@
 package web
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 
+	"serverpanel/internal/activity"
 	"serverpanel/internal/settings"
 )
 
@@ -93,6 +95,38 @@ func TestEachSettingsCardSavesItsOwnFields(t *testing.T) {
 	html := panel.visitorAs("second").get("/admin/settings?notice=settings-saved").Body.String()
 	wantAll(t, html, "Settings saved", `name="overselling" checked>`, `name="ns1" value="ns1.example.net"`, `name="never_block_loopback" checked>`,
 		`<option value="week" selected>Week</option>`, `name="lost_password_recovery">`)
+}
+
+// Rule: "Apache log backups to keep" takes effect: saving the server card has the root service
+// write the log rotation with the number that was saved. The other card, and a card that is
+// refused, write nothing. When the root service fails, the setting stays stored and the
+// request is a failure in Activity.
+func TestSavingTheServerCardWritesTheLogRotation(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	boss := panel.visitorAs("boss")
+
+	wantStatus(t, boss.post("/admin/settings/administrator", administratorCardFields()), http.StatusSeeOther)
+	wantStatus(t, boss.post("/admin/settings/server", with(serverCardFields(panelHostname), "apache_log_backups", "100")), statusRefusedForm)
+	if asked := panel.rootService.requests(); asked != "" {
+		t.Errorf("the first card and a refused card asked the root service %q", asked)
+	}
+
+	wantRedirect(t, boss.post("/admin/settings/server", with(serverCardFields(panelHostname), "apache_log_backups", "7")), "/admin/settings?notice=settings-saved")
+	wantRedirect(t, boss.post("/admin/settings/server", with(serverCardFields(panelHostname), "apache_log_backups", "0")), "/admin/settings?notice=settings-saved")
+	if asked := panel.rootService.requests(); asked != "log rotation keeping 7, log rotation keeping 0" {
+		t.Errorf("the root service was asked %q, want the log rotation of each save", asked)
+	}
+
+	panel.rootService.failLogRotation = errors.New("no answer")
+	wantStatus(t, boss.post("/admin/settings/server", with(serverCardFields(panelHostname), "apache_log_backups", "5")), http.StatusInternalServerError)
+	if got := settingsOf(panel, settings.ApacheLogBackups); got != "5" {
+		t.Errorf("after the root service failed the setting is %q, want it stored: the next start writes the rotation", got)
+	}
+	entries := panel.logged()
+	if last := entries[len(entries)-1]; last != (logged{What: "Save Server settings", For: activity.ForServer, StartedBy: "boss", Result: activity.Failed}) {
+		t.Errorf("the failed save is in Activity as %+v", last)
+	}
 }
 
 // Rule: a card with one field outside its rule is shown again with the reason under that field,

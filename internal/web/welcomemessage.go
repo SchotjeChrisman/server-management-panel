@@ -88,13 +88,13 @@ func (pages accountPages) resetWelcome(w http.ResponseWriter, r *http.Request, a
 const welcomeNotStored = "The welcome message was not stored in the new account's Message system. The log on the server says why."
 
 // welcome puts the creator's welcome message, with the new account's details in it, into the
-// Message system of the account that was just created. The account exists by now and stays
-// whatever happens here, so a failure goes to the log and the answer says that the message
-// was not stored.
-func (pages accountPages) welcome(r *http.Request, actor, created accounts.Account) (wasStored bool) {
+// Message system of the account that was just created. made is the domain and the address the
+// account got. The account exists by now and stays whatever happens here, so a failure goes to
+// the log and the answer says that the message was not stored.
+func (pages accountPages) welcome(r *http.Request, actor, created accounts.Account, made madeWithAccount) (wasStored bool) {
 	text, err := pages.site.welcome.Text(r.Context(), actor.Username, pages.role)
 	if err == nil {
-		filled := text.For(created, pages.site.panelAddress(r))
+		filled := text.For(created, welcome.Details{PanelAddress: pages.site.panelAddress(r), Domain: made.domain, IP: made.address})
 		err = pages.site.messages.SendWelcome(r.Context(), actor, created, filled.Subject, filled.Message)
 	}
 	if err != nil {

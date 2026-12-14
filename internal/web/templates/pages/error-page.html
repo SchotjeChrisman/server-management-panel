@@ -1,0 +1,37 @@
+{{/* One error page of a site: the box that holds its text, as wide as the page, with Save, the
+     link that opens the file on the site in a new tab, and the button that removes the file.
+     Takes a Page whose Content is an ErrorPageEditor. That last button posts without the box
+     being checked: an empty box does not keep it from removing the file. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{if .Content.Replaces.Title}}<div class="pf-v6-l-stack__item">{{template "alert" .Content.Replaces}}</div>{{end}}
+  <form class="pf-v6-l-stack__item pf-v6-c-form panel-code-form" method="post" action="{{.Content.Form.Action}}">
+    {{if .Content.Form.Error}}<div class="pf-v6-c-form__alert">{{template "alert" .Content.Form.ErrorAlert}}</div>{{end}}
+    {{range .Content.Form.Fields}}{{template "field" .}}{{end}}
+    <div class="pf-v6-c-form__group pf-m-action">
+      <div class="pf-v6-c-form__group-control">
+        <div class="pf-v6-c-action-list">
+          <div class="pf-v6-c-action-list__group">
+            <div class="pf-v6-c-action-list__item">
+              <button class="pf-v6-c-button pf-m-primary" type="submit">
+                <span class="pf-v6-c-button__text">{{.Content.Form.Submit}}</span>
+              </button>
+            </div>
+            <div class="pf-v6-c-action-list__item">
+              <a class="pf-v6-c-button pf-m-secondary" href="{{.Content.ViewPath}}" target="_blank" rel="noopener noreferrer">
+                <span class="pf-v6-c-button__text">View</span>
+              </a>
+            </div>
+            <div class="pf-v6-c-action-list__item">
+              <button class="pf-v6-c-button pf-m-link" type="submit" formaction="{{.Content.ResetPath}}" formnovalidate>
+                <span class="pf-v6-c-button__text">Use the server's page again</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </form>
+</div>
+{{end}}

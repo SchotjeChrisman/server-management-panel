@@ -38,6 +38,12 @@
 //	sendmessage.go     "Send a message" of a list of accounts
 //	welcomemessage.go  the welcome message of a create form, and giving it to a new account
 //
+// The IP addresses:
+//
+//	ipmanager.go       the IP manager of Admin level
+//	ipassignment.go    IP assignment of Reseller level
+//	ippages.go         what the two share
+//
 // Messages and tickets:
 //
 //	messagesystem.go   the Message system of a level: tickets sent, messages received, copy address

@@ -1,4 +1,5 @@
-{{/* "toolbar" takes a Toolbar: the search box, the buttons and the count above a table. */}}
+{{/* "toolbar" takes a Toolbar: the search box, the choice the buttons post along, the buttons
+     and the count above a table. */}}
 {{define "toolbar"}}
 <div class="pf-v6-c-toolbar">
   <div class="pf-v6-c-toolbar__content">
@@ -9,6 +10,18 @@
       {{range .Filters}}
       <div class="pf-v6-c-toolbar__item">{{template "filter" .}}</div>
       {{end}}
+      {{if .Select.Name}}
+      <div class="pf-v6-c-toolbar__item panel-toolbar-select">
+        <span class="pf-v6-c-form-control">
+          <select name="{{.Select.Name}}" form="{{.Form}}" aria-label="{{.Select.Label}}">
+            {{range .Select.Options}}<option value="{{.Value}}"{{if eq .Value $.Select.Value}} selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+          <span class="pf-v6-c-form-control__utilities">
+            <span class="pf-v6-c-form-control__toggle-icon">{{template "icon-select-caret"}}</span>
+          </span>
+        </span>
+      </div>
+      {{end}}
       {{range .Buttons}}
       <div class="pf-v6-c-toolbar__item">
         {{if .Opens}}
@@ -16,7 +29,7 @@
           <span class="pf-v6-c-button__text">{{.Label}}</span>
         </button>
         {{else if .PostsTo}}
-        <button class="pf-v6-c-button pf-m-secondary" type="submit" form="{{$.Form}}" formaction="{{.PostsTo}}">
+        <button class="pf-v6-c-button {{if .IsDanger}}pf-m-danger {{end}}pf-m-secondary" type="submit" form="{{$.Form}}" formaction="{{.PostsTo}}">
           <span class="pf-v6-c-button__text">{{.Label}}</span>
         </button>
         {{else}}
@@ -200,8 +213,7 @@
 {{end}}
 
 {{/* "row-menu" takes a RowMenu: the three dots at the end of a row and what they open, a
-     native popover like the user menu. An entry that posts is a form of its own. The entry
-     with Opens needs the script: it ticks its row alone before the dialog asks. */}}
+     native popover like the user menu. An entry that posts is a form of its own. */}}
 {{define "row-menu"}}
 <button class="pf-v6-c-menu-toggle pf-m-plain" type="button" popovertarget="{{.ID}}" aria-label="{{.Label}}">
   <span class="pf-v6-c-menu-toggle__icon">{{template "icon-kebab"}}</span>
@@ -210,17 +222,9 @@
   <div class="pf-v6-c-menu__content">
     <ul class="pf-v6-c-menu__list" role="list">
       {{range .Items}}
-      {{if .Opens}}
-      <li class="pf-v6-c-divider" role="separator"></li>
-      <li class="pf-v6-c-menu__list-item pf-m-danger">
-        <button class="pf-v6-c-menu__item" type="button" data-opens="{{.Opens}}" data-ticks-only="{{.Value}}">
-          <span class="pf-v6-c-menu__item-main">
-            <span class="pf-v6-c-menu__item-text">{{.Label}}</span>
-          </span>
-        </button>
-      </li>
-      {{else if .PostsTo}}
-      <li class="pf-v6-c-menu__list-item">
+      {{if .IsDanger}}<li class="pf-v6-c-divider" role="separator"></li>{{end}}
+      {{if .PostsTo}}
+      <li class="pf-v6-c-menu__list-item{{if .IsDanger}} pf-m-danger{{end}}">
         <form method="post" action="{{.PostsTo}}">
           {{if .Field}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}
           <button class="pf-v6-c-menu__item" type="submit">
@@ -246,10 +250,10 @@
 {{end}}
 
 {{/* "cell" takes a Cell. */}}
-{{define "cell"}}{{if .Status}}{{template "status-label" .Status}}{{else if .Path}}<a href="{{.Path}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}
+{{define "cell"}}{{if .Status}}{{template "status-label" .Status}}{{else if .Links}}<span class="panel-cell-links">{{range .Links}}<a href="{{.Path}}"{{if .IsOutside}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Name}}</a>{{end}}</span>{{else if .Path}}<a href="{{.Path}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}
 
 {{/* "status-label" takes a Status. */}}
-{{define "status-label"}}<span class="pf-v6-c-label pf-m-filled {{if or (eq . "Active") (eq . "On") (eq . "Done")}}pf-m-green{{else if or (eq . "Suspended") (eq . "Medium")}}pf-m-yellow{{else if or (eq . "Open") (eq . "Running")}}pf-m-blue{{else if not (or (eq . "Off") (eq . "Closed") (eq . "Low"))}}pf-m-red{{end}}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">{{.}}</span></span></span>{{end}}
+{{define "status-label"}}<span class="pf-v6-c-label pf-m-filled {{if or (eq . "Active") (eq . "On") (eq . "Done") (eq . "Free") (eq . "Yes")}}pf-m-green{{else if or (eq . "Suspended") (eq . "Medium") (eq . "Stopped")}}pf-m-yellow{{else if or (eq . "Open") (eq . "Running") (eq . "Shared") (eq . "Redirect") (eq . "Your page") (eq . "Default for new sites")}}pf-m-blue{{else if eq . "Server"}}pf-m-purple{{else if eq . "Owned"}}pf-m-teal{{else if not (or (eq . "Off") (eq . "Closed") (eq . "Low") (eq . "Waiting") (eq . "Not done") (eq . "Alias") (eq . "No address") (eq . "Server's page"))}}pf-m-red{{end}}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">{{.}}</span></span></span>{{end}}
 
 {{/* "confirm-dialog" takes a ConfirmDialog. It stays closed until a toolbar
      button opens it. Close and Cancel submit the small form with
@@ -274,6 +278,39 @@
     <button class="pf-v6-c-button pf-m-link" type="submit" form="{{.ID}}-close">
       <span class="pf-v6-c-button__text">Cancel</span>
     </button>
+  </footer>
+</dialog>
+{{end}}
+
+{{/* "typed-confirm-dialog" takes a TypedConfirm: the question a list asks before its ticked
+     rows are deleted for good. The server sends it open, with the ticked rows inside its form;
+     the script shows it as a modal dialog. Close and Cancel lead back to the list. */}}
+{{define "typed-confirm-dialog"}}
+<dialog class="pf-v6-c-modal-box pf-m-sm" id="confirm-typed" open data-modal aria-labelledby="confirm-typed-title" aria-describedby="confirm-typed-text">
+  <div class="pf-v6-c-modal-box__close">
+    <a class="pf-v6-c-button pf-m-plain" href="{{.ListPath}}" aria-label="Close">
+      <span class="pf-v6-c-button__icon">{{template "icon-close"}}</span>
+    </a>
+  </div>
+  <header class="pf-v6-c-modal-box__header">
+    <div class="pf-v6-c-modal-box__header-main">
+      <h2 class="pf-v6-c-modal-box__title" id="confirm-typed-title">{{.Title}}</h2>
+    </div>
+  </header>
+  <div class="pf-v6-c-modal-box__body">
+    <form class="pf-v6-c-form" id="confirm-typed-form" method="post" action="{{.PostsTo}}">
+      {{range .Ticked}}<input type="hidden" name="ticked" value="{{.}}">{{end}}
+      <p id="confirm-typed-text">{{.Text}}</p>
+      {{template "field" .WordField}}
+    </form>
+  </div>
+  <footer class="pf-v6-c-modal-box__footer">
+    <button class="pf-v6-c-button pf-m-danger" type="submit" form="confirm-typed-form">
+      <span class="pf-v6-c-button__text">{{.Confirm}}</span>
+    </button>
+    <a class="pf-v6-c-button pf-m-link" href="{{.ListPath}}">
+      <span class="pf-v6-c-button__text">Cancel</span>
+    </a>
   </footer>
 </dialog>
 {{end}}

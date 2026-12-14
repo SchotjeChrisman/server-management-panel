@@ -39,14 +39,16 @@ func newStore(t *testing.T) (*Store, *sql.DB) {
 }
 
 // Rule: the defaults are the drawn texts without the lines the panel cannot fill in yet, with
-// the link line of the panel; the admin message is the reseller one without its limits.
+// the link line of the panel; the admin message is the reseller one without its domain and
+// its limits.
 func TestDefaults(t *testing.T) {
 	reseller := Default(accounts.RoleReseller)
 	wantReseller := Text{
 		Subject: "Your reseller account is now ready for use.",
 		Message: "Dear customer,\n\n" +
 			"Your reseller account has been created with the following details:\n\n" +
-			"Username: |username|\n\n" +
+			"Username: |username|\n" +
+			"Domain: |domain|\n\n" +
 			"To sign in, follow this link: |panel|\n\n" +
 			"Bandwidth: |bandwidth| megabytes\n" +
 			"Disk space: |quota| megabytes\n" +
@@ -61,7 +63,8 @@ func TestDefaults(t *testing.T) {
 		Subject: "Your account is now ready for use.",
 		Message: "Dear customer,\n\n" +
 			"Your account has been created with the following details:\n\n" +
-			"Username: |username|\n\n" +
+			"Username: |username|\n" +
+			"Domain: |domain|\n\n" +
 			"To sign in, follow this link: |panel|\n\n" +
 			"Bandwidth: |bandwidth| megabytes\n" +
 			"Disk space: |quota| megabytes\n" +
@@ -71,12 +74,12 @@ func TestDefaults(t *testing.T) {
 		t.Errorf("the user default is %q, want %q", user, wantUser)
 	}
 	admin := Default(accounts.RoleAdmin)
-	if !strings.HasSuffix(admin.Message, "To sign in, follow this link: |panel|\n") || strings.Contains(admin.Message, "megabytes") {
-		t.Errorf("the admin default is %q, want the text without limits", admin.Message)
+	if !strings.HasSuffix(admin.Message, "Username: |username|\n\nTo sign in, follow this link: |panel|\n") || strings.Contains(admin.Message, "megabytes") {
+		t.Errorf("the admin default is %q, want the text without a domain and without limits", admin.Message)
 	}
 	for _, role := range []accounts.Role{accounts.RoleAdmin, accounts.RoleReseller, accounts.RoleUser} {
 		message := Default(role).Message
-		for _, left := range []string{"|password|", "|domain|", "|ip|", "Once your domain resolves", ":2222"} {
+		for _, left := range []string{"|password|", "|ip|", "Once your domain resolves", ":2222"} {
 			if strings.Contains(message, left) {
 				t.Errorf("the %s default still holds %q", role, left)
 			}
@@ -115,30 +118,30 @@ func TestWords(t *testing.T) {
 		{"|panel|", address},
 		{"|password|", "(not shown)"},
 		{"|username| and |username|", "alice and alice"},
-		{"|domain| on |ip|", "|domain| on |ip|"},
+		{"|domain| on |ip|", "shop.example.org on 203.0.113.11"},
 		{"|Username| |user name| |username |", "|Username| |user name| |username |"},
 		{"username| |username", "username| |username"},
 		{"||username||", "|alice|"},
 		{"no words at all", "no words at all"},
 	}
 	for _, test := range tests {
-		got := Text{Subject: test.typed, Message: test.typed}.For(account, address)
+		got := Text{Subject: test.typed, Message: test.typed}.For(account, Details{PanelAddress: address, Domain: "shop.example.org", IP: "203.0.113.11"})
 		if got.Subject != test.want || got.Message != test.want {
 			t.Errorf("%q becomes %q in the subject and %q in the message, want %q", test.typed, got.Subject, got.Message, test.want)
 		}
 	}
 
-	if got := (Text{Message: "Sign in at |panel|."}).For(account, ""); got.Message != "Sign in at the panel." {
+	if got := (Text{Message: "Sign in at |panel|."}).For(account, Details{}); got.Message != "Sign in at the panel." {
 		t.Errorf("without an address the link line is %q", got.Message)
 	}
 	// A detail that reads like a word between bars is not replaced a second time.
 	account.PackageName = "|username|"
 	account.Email = "|pass"
-	if got := (Text{Message: "|package| |email|word|"}).For(account, address); got.Message != "|username| |password|" {
+	if got := (Text{Message: "|package| |email|word|"}).For(account, Details{PanelAddress: address, Domain: "shop.example.org", IP: "203.0.113.11"}); got.Message != "|username| |password|" {
 		t.Errorf("a replaced value was looked through again: %q", got.Message)
 	}
 	admin := accounts.Account{Username: "sam", Limits: accounts.UnlimitedLimits()}
-	if got := (Text{Message: "|package|,|bandwidth|,|ips|"}).For(admin, address); got.Message != ",unlimited,unlimited" {
+	if got := (Text{Message: "|package|,|bandwidth|,|ips|"}).For(admin, Details{PanelAddress: address}); got.Message != ",unlimited,unlimited" {
 		t.Errorf("for an admin the words become %q", got.Message)
 	}
 }

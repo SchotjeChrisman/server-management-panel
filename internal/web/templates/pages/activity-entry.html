@@ -1,0 +1,38 @@
+{{/* One entry of the Activity log: its steps and what the root service answered. Takes a Page
+     whose Content is an ActivityEntry. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Steps"}}
+    {{if .Content.Steps}}
+    <ul class="pf-v6-c-list pf-m-plain pf-m-bordered" role="list">
+      {{range .Content.Steps}}
+      <li>
+        <div class="pf-v6-l-level pf-m-gutter">
+          <span>{{.Phrase}}</span>
+          {{template "status-label" .State}}
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{else}}
+    <p class="panel-description">This was done in one go, without steps.</p>
+    {{end}}
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Output"}}
+    {{if .Content.Output}}
+    <div class="pf-v6-c-code-block">
+      <div class="pf-v6-c-code-block__content">
+        <pre class="pf-v6-c-code-block__pre"><code class="pf-v6-c-code-block__code">{{.Content.Output}}</code></pre>
+      </div>
+    </div>
+    {{else}}
+    <p class="panel-description">No output.</p>
+    {{end}}
+    {{template "card-end"}}
+  </div>
+</div>
+{{end}}

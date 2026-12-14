@@ -80,7 +80,10 @@ func TestFeaturePagesBySession(t *testing.T) {
 		{"/reseller/users/nosuch", nobody},
 		{"/reseller/users/suspend", nobody},
 
+		{"/admin/ips", bothAdmins},
+		{"/reseller/ips", everyoneAtReseller},
 		{"/admin/settings", bothAdmins},
+		{"/admin/php", bothAdmins},
 		{"/admin/activity", bothAdmins},
 		{"/admin/api-tokens", bothAdmins},
 		{"/admin/api-tokens/create", bothAdmins},
@@ -171,6 +174,9 @@ func TestAddressesThatAreNoPages(t *testing.T) {
 		{"/admin/users/delete?ticked=alice", http.StatusMethodNotAllowed},
 		{"/admin/reseller-packages/delete?ticked=" + spareResellerPackage, http.StatusMethodNotAllowed},
 		{"/reseller/user-packages/delete?ticked=" + bossUserPackage, http.StatusMethodNotAllowed},
+		{"/admin/ips/add?address=" + fourthIP + "&netmask=" + netmaskOfIPs, http.StatusMethodNotAllowed},
+		{"/admin/ips/delete?ticked=" + secondIP, http.StatusMethodNotAllowed},
+		{"/reseller/ips/share?ticked=" + thirdIP, http.StatusMethodNotAllowed},
 		// These fall to the page of one account, for a name that no reseller or user of boss has.
 		{"/admin/resellers/suspend?ticked=hostco", statusOfLevelGuard},
 		{"/admin/resellers/delete?ticked=hostco", statusOfLevelGuard},
@@ -239,13 +245,13 @@ func TestChangesBySession(t *testing.T) {
 		{"create an admin", "/admin/admins/create", accountFields("newadmin", ""), byBothAdmins(done)},
 		{"suspend the admin second", "/admin/admins/suspend", url.Values{"ticked": {"second"}}, map[string]int{"boss": done}},
 		{"suspend the admin boss", "/admin/admins/suspend", url.Values{"ticked": {"boss"}}, map[string]int{"second": done}},
-		{"delete the admin second", "/admin/admins/delete", url.Values{"ticked": {"second"}}, map[string]int{"boss": done}},
+		{"delete the admin second", "/admin/admins/delete", confirmedDelete("second"), map[string]int{"boss": done}},
 		// boss still has accounts under it, which second is told; boss may not name itself at all.
-		{"delete the admin boss", "/admin/admins/delete", url.Values{"ticked": {"boss"}}, map[string]int{"second": statusRefusedForm}},
+		{"delete the admin boss", "/admin/admins/delete", confirmedDelete("boss"), map[string]int{"second": statusRefusedForm}},
 		// The package is one of boss's own, so second has none of that name.
 		{"create a reseller", "/admin/resellers/create", accountFields("newres", resellerPackage), map[string]int{"boss": doneHere, "second": statusRefusedForm}},
 		{"suspend a reseller", "/admin/resellers/suspend", url.Values{"ticked": {"hostco"}}, byBothAdmins(done)},
-		{"delete a reseller", "/admin/resellers/delete", url.Values{"ticked": {"hostco"}}, byBothAdmins(done)},
+		{"delete a reseller", "/admin/resellers/delete", confirmedDelete("hostco"), byBothAdmins(done)},
 		{"give a reseller a package", "/admin/resellers/hostco/modify", url.Values{"package": {spareResellerPackage}}, map[string]int{"boss": done, "second": statusRefusedForm}},
 		{"set a reseller's limits", "/admin/resellers/hostco/modify", limits, byBothAdmins(done)},
 		{"set a user's limits as if it were a reseller", "/admin/resellers/alice/modify", limits, nil},
@@ -253,7 +259,7 @@ func TestChangesBySession(t *testing.T) {
 		{"add a reseller package", "/admin/reseller-packages/add", packageFields("Extra"), byBothAdmins(done)},
 		{"delete a reseller package", "/admin/reseller-packages/delete", url.Values{"ticked": {spareResellerPackage}}, map[string]int{"boss": done}},
 		{"suspend a user at Admin level", "/admin/users/suspend", url.Values{"ticked": {"alice"}}, byBothAdmins(done)},
-		{"delete a user at Admin level", "/admin/users/delete", url.Values{"ticked": {"alice"}}, byBothAdmins(done)},
+		{"delete a user at Admin level", "/admin/users/delete", confirmedDelete("alice"), byBothAdmins(done)},
 		{"comment on a reseller", "/admin/resellers/hostco/comments", comment, byBothAdmins(done)},
 		{"comment on a user as if it were a reseller", "/admin/resellers/alice/comments", comment, nil},
 		{"comment on an admin", "/admin/resellers/second/comments", comment, nil},
@@ -267,11 +273,11 @@ func TestChangesBySession(t *testing.T) {
 			"hostco": doneHere, "webhaus": statusRefusedForm, "boss": statusRefusedForm, "second": statusRefusedForm,
 		}},
 		{"suspend the user of hostco", "/reseller/users/suspend", url.Values{"ticked": {"alice"}}, map[string]int{"hostco": done}},
-		{"delete the user of hostco", "/reseller/users/delete", url.Values{"ticked": {"alice"}}, map[string]int{"hostco": done}},
+		{"delete the user of hostco", "/reseller/users/delete", confirmedDelete("alice"), map[string]int{"hostco": done}},
 		{"suspend the user of boss", "/reseller/users/suspend", url.Values{"ticked": {"carol"}}, map[string]int{"boss": done}},
-		{"delete the user of boss", "/reseller/users/delete", url.Values{"ticked": {"carol"}}, map[string]int{"boss": done}},
+		{"delete the user of boss", "/reseller/users/delete", confirmedDelete("carol"), map[string]int{"boss": done}},
 		{"suspend a reseller at Reseller level", "/reseller/users/suspend", url.Values{"ticked": {"hostco"}}, nil},
-		{"delete an admin at Reseller level", "/reseller/users/delete", url.Values{"ticked": {"second"}}, nil},
+		{"delete an admin at Reseller level", "/reseller/users/delete", confirmedDelete("second"), nil},
 		{"give the user of hostco a package", "/reseller/users/alice/modify", url.Values{"package": {spareUserPackage}}, map[string]int{"hostco": done}},
 		{"set the limits of the user of hostco", "/reseller/users/alice/modify", limits, map[string]int{"hostco": done}},
 		{"set the limits of a reseller at Reseller level", "/reseller/users/webhaus/modify", limits, nil},
@@ -290,6 +296,23 @@ func TestChangesBySession(t *testing.T) {
 		}},
 		{"set a reseller's password at Reseller level", "/reseller/passwords", setPasswordFields("hostco", newPassword), map[string]int{
 			"hostco": statusRefusedForm, "webhaus": statusRefusedForm, "boss": statusRefusedForm, "second": statusRefusedForm,
+		}},
+
+		{"add an IP address", "/admin/ips/add", url.Values{"address": {fourthIP}, "netmask": {netmaskOfIPs}}, byBothAdmins(done)},
+		{"add an IP address the server does not carry", "/admin/ips/add", url.Values{"address": {"203.0.113.200"}, "netmask": {netmaskOfIPs}}, byBothAdmins(statusRefusedForm)},
+		{"assign an IP address to a reseller", "/admin/ips/assign", url.Values{"reseller": {"webhaus"}, "ticked": {secondIP}}, byBothAdmins(done)},
+		{"assign an IP address to a user", "/admin/ips/assign", url.Values{"reseller": {"alice"}, "ticked": {secondIP}}, byBothAdmins(statusRefusedForm)},
+		{"take an IP address back from a reseller", "/admin/ips/unassign", url.Values{"ticked": {thirdIP}}, byBothAdmins(done)},
+		{"delete an IP address", "/admin/ips/delete", url.Values{"ticked": {secondIP}}, byBothAdmins(done)},
+		{"delete the server's address before the others", "/admin/ips/delete", url.Values{"ticked": {serverIP}}, byBothAdmins(statusRefusedForm)},
+		{"delete an IP address nobody listed", "/admin/ips/delete", url.Values{"ticked": {secondIP, fourthIP}}, nil},
+		// An address is on the page of the reseller that has it, and on no other.
+		{"share an IP address of hostco", "/reseller/ips/share", url.Values{"ticked": {thirdIP}}, map[string]int{"hostco": done}},
+		{"free an IP address of hostco that is free", "/reseller/ips/free", url.Values{"ticked": {thirdIP}}, map[string]int{"hostco": statusRefusedForm}},
+		// The server's address is on the page of an admin, and on that of a reseller that may share
+		// it, which both resellers of the populated panel may.
+		{"share the server's address", "/reseller/ips/share", url.Values{"ticked": {serverIP}}, map[string]int{
+			"boss": statusRefusedForm, "second": statusRefusedForm, "hostco": statusRefusedForm, "webhaus": statusRefusedForm,
 		}},
 
 		{"turn the appearance around", "/appearance", url.Values{"return_to": {"/user"}}, everySession},
@@ -321,6 +344,7 @@ func TestChangesBySession(t *testing.T) {
 		{"save the welcome message for users", "/reseller/users/welcome-message", welcomeText, atReseller},
 		{"save the first card of the settings", "/admin/settings/administrator", administratorCardFields(), byBothAdmins(done)},
 		{"save the second card of the settings", "/admin/settings/server", serverCardFields(panelHostname), byBothAdmins(done)},
+		{"save the PHP defaults", "/admin/php/defaults", phpDefaultFields("512M", "128M", "120"), byBothAdmins(done)},
 		// The form asks for the password of the session's own account.
 		{"create an API token", "/admin/api-tokens/create", tokenFields("Deploy", "read", passwordOf("boss")), map[string]int{"boss": doneHere, "second": statusRefusedForm}},
 		{"revoke a token nobody has", "/admin/api-tokens/revoke", url.Values{"token": {"1"}}, nil},

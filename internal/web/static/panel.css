@@ -76,14 +76,16 @@
   --pf-v6-c-form__group--m-action--MarginBlockStart: 0;
 }
 
-/* PatternFly draws the focus outline of a text box, a select and a search box inside the field, a box in a
-   box. On the field's edge, where PatternFly has it for a text area, it is one box. */
+/* PatternFly draws the focus outline of a text box, a select and a search box inside the
+   field, a box in a box. On the field's edge, where PatternFly has it for a text area, it is
+   one box. The unit is needed: PatternFly takes the offset from a text area's padding in a
+   calc(), where a bare 0 makes the padding 0. */
 .pf-v6-c-form-control {
-  --pf-v6-c-form-control--OutlineOffset: 0;
+  --pf-v6-c-form-control--OutlineOffset: 0px;
 }
 
 .pf-v6-c-text-input-group {
-  --pf-v6-c-text-input-group__text-input--OutlineOffset: 0;
+  --pf-v6-c-text-input-group__text-input--OutlineOffset: 0px;
 }
 
 .panel-form.panel-columns-3 {
@@ -161,6 +163,59 @@
 .panel-search {
   flex: 1 1 12rem;
   max-width: 18.75rem;
+}
+
+/* The choice a toolbar's buttons post along, as wide as drawn. */
+.panel-toolbar-select {
+  width: 11.25rem;
+}
+
+/* A short form on one line, as drawn above the list of the IP manager: its boxes beside each
+   other, each as wide as drawn, and its button after them. */
+.panel-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--pf-t--global--spacer--md);
+}
+
+.panel-inline-form > .pf-v6-c-form__group:has(input) {
+  width: 13.75rem;
+}
+
+/* The short form above the rows of a domain: its boxes wide enough for what they say they
+   take, its list as wide as a toolbar's, and the words, the tick and the switch that stand
+   beside a box or the button at the middle of their height. The same for the tick beside the
+   button under the rows. */
+.panel-row-form > .pf-v6-c-form__group:has(input[type="text"]) {
+  width: 20rem;
+}
+
+.panel-row-form > .pf-v6-c-form__group:has(select) {
+  width: 11.25rem;
+}
+
+.panel-row-form > .pf-v6-c-form__group:has(.pf-v6-c-check, .pf-v6-c-switch) {
+  width: auto;
+  align-self: center;
+}
+
+.panel-row-form__text {
+  align-self: center;
+}
+
+.panel-rows-delete {
+  align-items: center;
+}
+
+/* The list beside a page's title with its button, such as the domain of User level. */
+.panel-choice {
+  display: flex;
+  gap: var(--pf-t--global--spacer--sm);
+}
+
+.panel-choice .pf-v6-c-form-control {
+  width: 13.75rem;
 }
 
 /* The confirm dialog is a native dialog dressed as PatternFly's modal box.
@@ -261,4 +316,15 @@ dialog.pf-v6-c-modal-box::backdrop {
 /* Tick boxes that follow each other stand closer than fields do. */
 .panel-ticks {
   row-gap: var(--pf-t--global--spacer--sm);
+}
+
+/* Links beside each other in one cell of a table, such as "Edit" and "View". */
+.panel-cell-links {
+  display: inline-flex;
+  gap: var(--pf-t--global--spacer--md);
+}
+
+/* A form whose box holds markup or code, such as an error page: letters of one width. */
+.panel-code-form textarea {
+  font-family: var(--pf-t--global--font--family--mono);
 }

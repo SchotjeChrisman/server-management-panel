@@ -22,6 +22,15 @@ func figure(term, value string) Detail {
 	return Detail{Term: term, Value: Cell{Text: value}}
 }
 
+// total adds up what each account has of something, such as its domains.
+func total(counts map[string]int) int {
+	sum := 0
+	for _, count := range counts {
+		sum += count
+	}
+	return sum
+}
+
 func countText(listed []accounts.Account) string {
 	return strconv.Itoa(len(listed))
 }
@@ -35,6 +44,12 @@ func limitText(limit accounts.Limit) string {
 		return unlimitedText
 	}
 	return limit.String()
+}
+
+// usedOfLimit is how much of a limit is used, as the drawings have it: "2 of 3", and "2 of
+// Unlimited" where there is no number to stay under.
+func usedOfLimit(used int, limit accounts.Limit) string {
+	return strconv.Itoa(used) + " of " + limitText(limit)
 }
 
 // megabytesText is limitText for the two limits counted in megabytes.

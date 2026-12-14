@@ -97,7 +97,7 @@ func TestPagesHoldNoInlineScriptOrStyle(t *testing.T) {
 	wantRedirect(t, boss.post("/user/two-step/start", nil), "/user/two-step")
 
 	// The Content-Security-Policy lets none of these work, so a page must not need them.
-	for _, path := range []string{"/sign-in", "/admin", "/admin/resellers", "/admin/resellers/hostco", "/reseller/users", "/user", "/user/password", "/user/two-step"} {
+	for _, path := range []string{"/sign-in", "/admin", "/admin/resellers", "/admin/resellers/hostco", "/admin/ips", "/reseller/users", "/reseller/ips", "/user", "/user/password", "/user/two-step"} {
 		answer := boss.get(path)
 		wantStatus(t, answer, http.StatusOK)
 		html := answer.Body.String()

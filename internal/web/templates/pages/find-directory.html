@@ -1,0 +1,20 @@
+{{/* Find a directory to password protect: the folder shown, as a trail from the account's home
+     folder, then the folders in it. Takes a Page whose Content is a FindDirectory. A part of
+     the trail without a Path is text. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <nav class="pf-v6-l-stack__item pf-v6-c-breadcrumb" aria-label="Folder">
+    <ol class="pf-v6-c-breadcrumb__list" role="list">
+      {{range $position, $part := .Content.Trail}}
+      <li class="pf-v6-c-breadcrumb__item">
+        {{if $position}}<span class="pf-v6-c-breadcrumb__item-divider">{{template "icon-angle-right"}}</span>{{end}}
+        {{if $part.Path}}<a href="{{$part.Path}}" class="pf-v6-c-breadcrumb__link">{{$part.Name}}</a>{{else}}<span class="pf-v6-c-breadcrumb__link pf-m-current">{{$part.Name}}</span>{{end}}
+      </li>
+      {{end}}
+    </ol>
+  </nav>
+  <div class="pf-v6-l-stack__item">{{template "table" .Content.Table}}</div>
+  {{range .Content.Notes}}<p class="pf-v6-l-stack__item panel-description">{{.}}</p>{{end}}
+</div>
+{{end}}

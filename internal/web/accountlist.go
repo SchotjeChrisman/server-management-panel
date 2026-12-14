@@ -1,10 +1,13 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 
 	"serverpanel/internal/accounts"
@@ -31,18 +34,24 @@ var (
 const columnStatus = "Status"
 
 func (pages accountPages) showList(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	pages.showListWith(w, r, actor, http.StatusOK, nil, Alert{})
+	pages.showListWith(w, r, actor, http.StatusOK, nil, Alert{}, TypedConfirm{})
 }
 
 // showListWith shows the list. After a refused request, ticked holds the rows that were ticked
-// and message says why nothing happened to them.
-func (pages accountPages) showListWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, ticked []string, message Alert) {
+// and message says why nothing happened to them. In answer to Delete, ticked holds the rows to
+// delete and asking is the question about them.
+func (pages accountPages) showListWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, ticked []string, message Alert, asking TypedConfirm) {
 	listed, err := pages.site.accounts.Accounts(r.Context(), actor, pages.level, pages.role)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	list := pages.listView()
+	userCounts, domainCounts, err := pages.accountCounts(r, actor)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	list := pages.listView(userCounts, domainCounts)
 	shown := list.show(list.query(r), listed)
 	var rows []Row
 	for _, account := range shown.Items {
@@ -55,26 +64,27 @@ func (pages accountPages) showListWith(w http.ResponseWriter, r *http.Request, a
 	}
 	table := Table{Label: pages.list.Name, Columns: shown.Columns, Rows: rows}
 	toolbar := Toolbar{Search: shown.Search, Buttons: pages.listButtons(), Links: pages.listLinks, Paging: shown.Paging}
-	question := ConfirmDialog{
-		Title:   "Delete the ticked accounts?",
-		Text:    "Deletes each ticked account with its system user and home folder. Deleting a reseller deletes its users too. This cannot be undone.",
-		Confirm: "Delete",
-		PostsTo: pages.deletePath(),
-	}
 	showInFrame(w, r, status, actor, pages.level, "ticked-list", Page{
 		Title:       pages.list.Name,
 		Description: pages.listDescription,
 		Breadcrumb:  []Link{pages.home()},
 		Message:     message,
-		Content:     newTickedList(table, toolbar, question),
+		Content:     newAskingList(table, toolbar, pages.deletePath(), asking),
 	})
 }
 
-// listView describes the list to the list view: the name, the columns of these pages and the
-// status. The search looks at the name.
-func (pages accountPages) listView() list[accounts.Account] {
+// listView describes the list to the list view: the name, the columns of these pages, the
+// number of users where accounts have users, the number of domains where accounts have domains
+// by a create form, and the status. The search looks at the name.
+func (pages accountPages) listView(userCounts, domainCounts map[string]int) list[accounts.Account] {
 	columns := []listColumn[accounts.Account]{{Key: "username", Title: pages.noun, Cell: pages.nameCell}}
 	columns = append(columns, pages.columns...)
+	if userCounts != nil {
+		columns = append(columns, countColumn("users", "Users", userCounts))
+	}
+	if pages.hasFirstDomain() {
+		columns = append(columns, countColumn("domains", "Domains", domainCounts))
+	}
 	columns = append(columns, listColumn[accounts.Account]{
 		Key: "status", Title: columnStatus,
 		Cell: func(account accounts.Account) Cell { return Cell{Status: statusOf(account)} },
@@ -85,6 +95,36 @@ func (pages accountPages) listView() list[accounts.Account] {
 		SearchIn:    func(account accounts.Account) string { return account.Username },
 		Columns:     columns,
 	}
+}
+
+// countColumn shows a number each account has.
+func countColumn(key, title string, counts map[string]int) listColumn[accounts.Account] {
+	return listColumn[accounts.Account]{
+		Key: key, Title: title,
+		Cell:    func(account accounts.Account) Cell { return Cell{Text: strconv.Itoa(counts[account.Username])} },
+		Compare: func(a, b accounts.Account) int { return cmp.Compare(counts[a.Username], counts[b.Username]) },
+	}
+}
+
+// accountCounts returns, for each account, how many users it created and how many domains it
+// has: its own, and for a reseller those of its users with them, as they count against its
+// limit. userCounts is nil on pages whose accounts create no users.
+func (pages accountPages) accountCounts(r *http.Request, actor accounts.Account) (userCounts, domainCounts map[string]int, err error) {
+	own, err := pages.site.sites.Counts(r.Context())
+	if err != nil || pages.role != accounts.RoleReseller {
+		return nil, own, err
+	}
+	users, err := pages.site.accounts.Accounts(r.Context(), actor, pages.level, accounts.RoleUser)
+	if err != nil {
+		return nil, nil, err
+	}
+	userCounts = map[string]int{}
+	domainCounts = maps.Clone(own)
+	for _, user := range users {
+		userCounts[user.Creator]++
+		domainCounts[user.Creator] += own[user.Username]
+	}
+	return userCounts, domainCounts, nil
 }
 
 // nameCell is the first cell of a row: the username, as a link where accounts have a page.
@@ -128,7 +168,7 @@ func (pages accountPages) rowMenu(r *http.Request, actor, account accounts.Accou
 		items = append(items, MenuItem{Label: sendMessageTitle, PostsTo: pages.messagePath(), Field: TickedField, Value: account.Username})
 	}
 	if may(accounts.ActionDelete) {
-		items = append(items, MenuItem{Label: "Delete", Opens: confirmDelete, Value: account.Username})
+		items = append(items, MenuItem{Label: "Delete", PostsTo: pages.deletePath(), Field: TickedField, Value: account.Username, IsDanger: true})
 	}
 	return RowMenu{ID: "row-menu-" + account.Username, Label: "Actions for " + account.Username, Items: items}
 }
@@ -145,9 +185,55 @@ func (pages accountPages) suspend(w http.ResponseWriter, r *http.Request, actor 
 	pages.changeTicked(w, r, actor, pages.site.accounts.Suspend, suspendLabel, noticeAccountsSuspended)
 }
 
+// delete answers the Delete button with the question about the ticked rows, and deletes them
+// when the request carries the word the question asks for.
 func (pages accountPages) delete(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	ticked := r.PostForm[TickedField]
+	if len(ticked) == 0 {
+		http.Redirect(w, r, pages.list.Path, http.StatusSeeOther)
+		return
+	}
+	goes, err := pages.site.accounts.ToDelete(r.Context(), actor, pages.level, ticked)
+	if err != nil {
+		if fieldError := errorForForm(w, err); fieldError != nil {
+			pages.showListWith(w, r, actor, statusRefusedForm, ticked, refusalMessage(fieldError), TypedConfirm{})
+		}
+		return
+	}
+	isConfirmed, question, status := pages.deleteQuestion(ticked, goes).answeredBy(r)
+	if !isConfirmed {
+		pages.showListWith(w, r, actor, status, ticked, Alert{}, question)
+		return
+	}
 	deleteLabel := func(accounts.Account) string { return "Delete" }
 	pages.changeTicked(w, r, actor, pages.site.accounts.Delete, deleteLabel, noticeAccountsDeleted)
+}
+
+// deleteQuestion is the question asked before the ticked accounts are deleted. goes holds
+// every account the delete removes: the ticked ones and the users of a ticked reseller.
+func (pages accountPages) deleteQuestion(ticked []string, goes []accounts.Account) TypedConfirm {
+	names := slices.Compact(slices.Sorted(slices.Values(ticked)))
+	noun := strings.ToLower(pages.noun)
+	question := TypedConfirm{
+		Title:    "Delete " + noun + " " + names[0] + "?",
+		Word:     accounts.ConfirmationWord(names),
+		Confirm:  "Delete " + noun,
+		PostsTo:  pages.deletePath(),
+		Ticked:   names,
+		ListPath: pages.list.Path,
+	}
+	what, whose := "the "+noun, "its"
+	if len(names) > 1 {
+		question.Title = "Delete " + counted(len(names), noun) + "?"
+		question.Confirm += "s"
+		what, whose = "the "+counted(len(names), noun), "their"
+	}
+	if usersBelow := len(goes) - len(names); usersBelow > 0 {
+		what += ", " + whose + " " + counted(usersBelow, "user")
+		whose = "their"
+	}
+	question.Text = "Deletes " + what + " and all " + whose + " sites. This cannot be undone."
+	return question
 }
 
 // tickedChange is Suspend or Delete of the account service.
@@ -167,7 +253,7 @@ func (pages accountPages) changeTicked(w http.ResponseWriter, r *http.Request, a
 	err = change(r.Context(), actor, pages.level, ticked)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
-			pages.showListWith(w, r, actor, statusRefusedForm, ticked, refusalMessage(fieldError))
+			pages.showListWith(w, r, actor, statusRefusedForm, ticked, refusalMessage(fieldError), TypedConfirm{})
 		}
 		return
 	}

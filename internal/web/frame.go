@@ -42,11 +42,26 @@ type Page struct {
 	MessagesPath string
 
 	Breadcrumb []Link // the pages above this one, the level's home first; empty on a home page
-	Actions    []Link // buttons beside the title; the first is drawn as the main one
-	Posts      []Link // buttons after those that change something: each posts to its path
-	Message    Alert  // outcome of the last action, shown in the corner; no Title: none
+	// Choice is a list with a button beside the title, such as the domain the pages of User
+	// level work on; no Path: none.
+	Choice  ChoiceForm
+	Actions []Link // buttons beside the title; the first is drawn as the main one
+	Posts   []Link // buttons after those that change something: each posts to its path
+	// DangerPost is a last button, drawn in red, that posts to its path and ends something
+	// for good, such as Stop on a job that runs; no Path: none.
+	DangerPost Link
+	Message    Alert // outcome of the last action, shown in the corner; no Title: none
 
 	Content any // what the page's own "content" template reads
+}
+
+// ChoiceForm is a list to choose from with its button. It is sent with GET to Path, where what
+// was chosen arrives under the name of the list.
+type ChoiceForm struct {
+	Path string
+	// Select is a Field of the kind Select; its Label is read to screen readers.
+	Select Field
+	Submit string
 }
 
 // SignIn is the data of the page "sign-in".

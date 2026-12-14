@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/ips"
 )
 
 // The populated panel, which the tests of the Admin and Reseller pages start from:
@@ -29,6 +30,9 @@ import (
 //	carol     user, made by boss at Reseller level, on Direct
 //
 // Reseller_100, Starter and Basic are packages no account has.
+//
+// The IP manager lists three of the four addresses the server carries: 203.0.113.10 is the
+// server's, 203.0.113.11 is free and no reseller's, 203.0.113.12 is free and hostco's.
 const (
 	spareResellerPackage = "Reseller_100"
 	spareUserPackage     = "Starter"
@@ -101,6 +105,9 @@ func populatedDatabase(t *testing.T) []byte {
 	for _, username := range []string{"boss", "second", "hostco", "webhaus", "alice", "bobby", "carol"} {
 		storeQuickPassword(t, panel.database, username)
 	}
+	panel.putAddress(serverIP, ips.Server, "")
+	panel.putAddress(secondIP, ips.Free, "")
+	panel.putAddress(thirdIP, ips.Free, "hostco")
 
 	// Every change above is committed, so the file is whole although the database is still open.
 	database, err := os.ReadFile(filepath.Join(folder, databaseFile))
@@ -119,11 +126,14 @@ func (panel *testPanel) addPackage(owner accounts.Account, kind accounts.Package
 }
 
 // stateTables are the tables that hold what the panel has stored about accounts and packages,
-// the comments on accounts and their appearance, and the messages, tickets and welcome messages.
+// the comments on accounts and their appearance, the messages, tickets and welcome messages, and
+// the IP addresses and the domains.
 var stateTables = []string{
 	"accounts", "packages", "account_comments", "preferences",
 	"messages", "message_entries", "message_copies", "ticket_options", "message_copy_addresses", "welcome_messages",
-	"activity", "api_tokens", "notification_settings", "settings",
+	"activity", "activity_steps", "activity_output", "api_tokens", "notification_settings", "settings",
+	"ips", "account_ips", "domains", "subdomains", "pointers", "redirects", "mime_types", "handlers",
+	"protected_directories", "directory_users", "php_extra",
 }
 
 // state is everything in stateTables as a text to compare. A request that "changes nothing"
@@ -137,7 +147,7 @@ func (panel *testPanel) state() string {
 // else and is written to the log.
 func (panel *testPanel) stateBesideActivity() string {
 	panel.t.Helper()
-	return panel.stateOf(slices.DeleteFunc(slices.Clone(stateTables), func(table string) bool { return table == "activity" }))
+	return panel.stateOf(slices.DeleteFunc(slices.Clone(stateTables), func(table string) bool { return strings.HasPrefix(table, "activity") }))
 }
 
 func (panel *testPanel) stateOf(tables []string) string {
@@ -231,13 +241,30 @@ func (panel *testPanel) visitorAs(username string) *visitor {
 
 // The fields of the forms, filled in so that the panel takes them.
 
+// accountFields is a create form filled in for any kind of account: the domain is the
+// account's own, a reseller shares the server's address and a user answers on it. The form of
+// an admin has no domain and no address, and does not read them.
 func accountFields(username, packageName string) url.Values {
 	return url.Values{
-		"username": {username},
-		"email":    {username + "@example.com"},
-		"password": {passwordOf(username)},
-		"package":  {packageName},
+		"username":  {username},
+		"email":     {username + "@example.com"},
+		"password":  {passwordOf(username)},
+		"package":   {packageName},
+		"domain":    {domainOf(username)},
+		"domain_ip": {string(ips.SharedServer)},
+		"ip":        {serverIP},
 	}
+}
+
+// domainOf is the domain a test creates an account with.
+func domainOf(username string) string {
+	return username + ".example.org"
+}
+
+// confirmedDelete is what the dialog of Delete posts: the ticked rows and the word that was
+// asked for.
+func confirmedDelete(names ...string) url.Values {
+	return url.Values{"ticked": names, "confirmation": {accounts.ConfirmationWord(names)}}
 }
 
 func setPasswordFields(username, password string) url.Values {

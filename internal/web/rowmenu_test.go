@@ -35,8 +35,10 @@ func sendMessageEntry(list, username string) string {
           <input type="hidden" name="ticked" value="` + username + `">`
 }
 
-func deleteEntry(username string) string {
-	return `<button class="pf-v6-c-menu__item" type="button" data-opens="confirm-delete" data-ticks-only="` + username + `">`
+func deleteEntry(list, username string) string {
+	return `<li class="pf-v6-c-menu__list-item pf-m-danger">
+        <form method="post" action="` + list + `/delete">
+          <input type="hidden" name="ticked" value="` + username + `">`
 }
 
 // Rule: a row's menu has Modify, Sign in as, Suspend or Unsuspend, Send a message and Delete,
@@ -62,7 +64,7 @@ func TestRowMenus(t *testing.T) {
 		html := panel.visitorAs(test.session).get(test.list).Body.String()
 		menu := rowMenuOf(html, test.row)
 		wantAll(t, html, `popovertarget="row-menu-`+test.row+`" aria-label="Actions for `+test.row+`">`, `<span class="pf-v6-screen-reader">Actions</span>`)
-		wantAll(t, menu, suspendEntry(test.list, test.row), ">Suspend</span>", deleteEntry(test.row), ">Delete</span>")
+		wantAll(t, menu, suspendEntry(test.list, test.row), ">Suspend</span>", deleteEntry(test.list, test.row), ">Delete</span>")
 		wantAll(t, menu, sendMessageEntry(test.list, test.row), ">Send a message</span>")
 		wantNone(t, menu, "Unsuspend")
 		if strings.Contains(menu, modifyEntry(test.list, test.row)) != test.wantModify || strings.Contains(menu, ">Modify</span>") != test.wantModify {
@@ -119,7 +121,7 @@ func TestRowMenuOfASessionSomebodyWorksIn(t *testing.T) {
 	wantRedirect(t, boss.post("/admin/resellers/hostco/sign-in-as", nil), "/")
 
 	menu := rowMenuOf(boss.get("/reseller/users").Body.String(), "alice")
-	wantAll(t, menu, modifyEntry("/reseller/users", "alice"), suspendEntry("/reseller/users", "alice"), deleteEntry("alice"))
+	wantAll(t, menu, modifyEntry("/reseller/users", "alice"), suspendEntry("/reseller/users", "alice"), deleteEntry("/reseller/users", "alice"))
 	wantNone(t, menu, "Sign in as", "sign-in-as")
 }
 
@@ -128,7 +130,7 @@ func TestRowMenuPart(t *testing.T) {
 		{Label: "Modify", Path: "/admin/resellers/hostco/modify"},
 		{Label: "Sign in as this reseller", PostsTo: "/admin/resellers/hostco/sign-in-as"},
 		{Label: "Suspend", PostsTo: "/admin/resellers/suspend", Field: "ticked", Value: "hostco"},
-		{Label: "Delete", Opens: "confirm-delete", Value: "hostco"},
+		{Label: "Delete", PostsTo: "/admin/resellers/delete", Field: "ticked", Value: "hostco", IsDanger: true},
 	}})
 	wantInOrder(t, html,
 		`<button class="pf-v6-c-menu-toggle pf-m-plain" type="button" popovertarget="row-menu-hostco" aria-label="Actions for hostco">`,
@@ -140,11 +142,15 @@ func TestRowMenuPart(t *testing.T) {
 		`<input type="hidden" name="ticked" value="hostco">`,
 		`<li class="pf-v6-c-divider" role="separator"></li>`,
 		`<li class="pf-v6-c-menu__list-item pf-m-danger">`,
-		`<button class="pf-v6-c-menu__item" type="button" data-opens="confirm-delete" data-ticks-only="hostco">`,
+		`<form method="post" action="/admin/resellers/delete">`,
+		`<input type="hidden" name="ticked" value="hostco">`,
 	)
-	// Only the entry that posts a field has a hidden field.
-	if hidden := strings.Count(html, `type="hidden"`); hidden != 1 {
-		t.Errorf("%d hidden fields, want 1", hidden)
+	// Only the entries that post a field have a hidden field, and only Delete stands under a line.
+	if hidden := strings.Count(html, `type="hidden"`); hidden != 2 {
+		t.Errorf("%d hidden fields, want 2", hidden)
+	}
+	if lines := strings.Count(html, `role="separator"`); lines != 1 {
+		t.Errorf("%d lines in the menu, want 1", lines)
 	}
 }
 
@@ -168,7 +174,7 @@ func TestListViewPartsEscapeWhatWasTyped(t *testing.T) {
 	menu := renderPart(t, "row-menu", RowMenu{ID: markup, Label: markup, Items: []MenuItem{
 		{Label: markup, Path: "/" + markup},
 		{Label: markup, PostsTo: "/" + markup, Field: markup, Value: markup},
-		{Label: markup, Opens: markup, Value: markup},
+		{Label: markup, PostsTo: "/" + markup, Field: markup, Value: markup, IsDanger: true},
 	}})
 	toolbar := renderPart(t, "toolbar", Toolbar{
 		Search: Search{Path: "/" + markup, Name: markup, MaxLength: 64, Label: markup, Value: markup, Kept: []HiddenField{{Name: markup, Value: markup}}},

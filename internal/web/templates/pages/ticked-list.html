@@ -1,7 +1,10 @@
-{{/* A list whose rows can be ticked. Takes a Page whose Content is a TickedList. */}}
+{{/* A list whose rows can be ticked. Takes a Page whose Content is a TickedList. A list that
+     deletes nothing has no question to ask, and one that asks for a typed word asks it only in
+     answer to its Delete button. */}}
 {{template "frame" .}}
 {{define "content"}}
 {{template "toolbar" .Content.Toolbar}}
 {{template "table" .Content.Table}}
-{{template "confirm-dialog" .Content.Confirm}}
+{{if .Content.Confirm.ID}}{{template "confirm-dialog" .Content.Confirm}}{{end}}
+{{if .Content.Asking.Title}}{{template "typed-confirm-dialog" .Content.Asking}}{{end}}
 {{end}}

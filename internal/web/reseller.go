@@ -2,8 +2,10 @@ package web
 
 import (
 	"net/http"
+	"slices"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/ips"
 )
 
 // The pages of Reseller level that the home page leads to.
@@ -48,6 +50,7 @@ func (site *site) addResellerRoutes(mux *http.ServeMux) {
 		description: "For one of your users. Changes the password of the panel sign-in.",
 	}.addRoutes(mux)
 
+	site.addIPAssignmentRoutes(mux)
 	mux.Handle("GET "+messageAllUsersPage.Path, site.at(accounts.LevelReseller, site.messageAllUsersForm))
 	mux.Handle("POST "+messageAllUsersPage.Path, site.at(accounts.LevelReseller, site.messageAllUsers))
 	site.resellerMessages().addRoutes(mux)
@@ -70,22 +73,35 @@ func (site *site) resellerHome(w http.ResponseWriter, r *http.Request, actor acc
 		fail(w, err)
 		return
 	}
+	addresses, err := site.ips.Of(r.Context(), actor)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	domainCount, err := site.sites.CountedAgainst(r.Context(), actor)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	ownAddresses := slices.DeleteFunc(addresses, func(address ips.Address) bool { return address.Reseller != actor.Username })
 	showInFrame(w, r, http.StatusOK, actor, accounts.LevelReseller, "level-home", Page{
 		Title:       ResellerLevel.Name,
 		Description: signedInAs(actor),
 		Content: Home{
 			Groups: []LinkGroup{
 				{Title: "Accounts", Links: []Link{createUserPage, usersPage, userPackagesPage, userPasswordsPage}},
+				{Title: "Your reseller account", Links: []Link{ipAssignmentPage}},
 				{Title: "Messages", Links: site.resellerMessageLinks(actor)},
 			},
 			PanelTitle: "Your reseller account",
-			// Usage does not exist yet, so the limits stand alone where the drawing has "38 GB of 100 GB".
+			// Usage does not exist yet, so its limits stand alone where the drawing has "38 GB of
+			// 100 GB".
 			Figures: []Detail{
 				figure("Users", countText(users)),
 				figure("Bandwidth", megabytesText(actor.Limits.BandwidthMB)),
 				figure("Disk space", megabytesText(actor.Limits.DiskSpaceMB)),
-				figure("Domains", limitText(actor.Limits.Domains)),
-				figure("IP addresses", limitText(actor.Limits.IPs)),
+				figure("Domains", usedOfLimit(domainCount, actor.Limits.Domains)),
+				figure("IP addresses", usedOfLimit(len(ownAddresses), actor.Limits.IPs)),
 			},
 		},
 	})

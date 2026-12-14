@@ -55,7 +55,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchema(ctx, database, accounts.Schema, signin.Schema, settings.Schema, apitokens.Schema, activity.Schema); err != nil {
+	if err := accounts.UpgradeSchema(ctx, database, accounts.Schema, signin.Schema, settings.Schema, apitokens.Schema, activity.Schema, activity.StepsSchema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -125,6 +125,10 @@ func (fixture *fixture) entries() []activity.Entry {
 	entries, err := fixture.log.Entries(context.Background())
 	if err != nil {
 		fixture.t.Fatal(err)
+	}
+	// The number the log gave each entry is not what these tests are about.
+	for position := range entries {
+		entries[position].Number = 0
 	}
 	return entries
 }

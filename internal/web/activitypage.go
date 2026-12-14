@@ -14,12 +14,14 @@ import (
 
 // This file holds the Activity page of Admin level: the log as a list, searched on what was
 // done and narrowed by whom it was for, who started it and how it ended. How the pages write
-// to the log is in activitylog.go.
+// to the log is in activitylog.go; the page of one entry is in activityentry.go.
 
 var activityPage = Link{Name: "Activity", Path: "/admin/activity"}
 
 func (site *site) addActivityRoutes(mux *http.ServeMux) {
 	mux.Handle("GET "+activityPage.Path, site.at(accounts.LevelAdmin, site.showActivity))
+	mux.Handle("GET "+activityEntryPath(pathNumber), site.at(accounts.LevelAdmin, site.showActivityEntry))
+	mux.Handle("POST "+stopActivityEntryPath(pathNumber), site.at(accounts.LevelAdmin, site.stopActivityEntry))
 }
 
 // activityFilter is one column the log can be narrowed by.
@@ -51,6 +53,8 @@ func resultStatus(result activity.Result) Status {
 		return Running
 	case activity.Done:
 		return Done
+	case activity.Stopped:
+		return Stopped
 	}
 	return Failed
 }
@@ -77,7 +81,9 @@ func activityList(narrowedTo []HiddenField) list[activity.Entry] {
 		SearchLabel: "Find by what was done",
 		SearchIn:    func(entry activity.Entry) string { return entry.What },
 		Columns: []listColumn[activity.Entry]{
-			{Key: "what", Title: "What", Cell: func(entry activity.Entry) Cell { return Cell{Text: entry.What} }},
+			{Key: "what", Title: "What", Cell: func(entry activity.Entry) Cell {
+				return Cell{Text: entry.What, Path: activityEntryPath(addressNumber(entry.Number))}
+			}},
 			{Key: "for", Title: "For", Cell: func(entry activity.Entry) Cell { return Cell{Text: entry.For} }},
 			{Key: "by", Title: "Started by", Cell: func(entry activity.Entry) Cell { return Cell{Text: entry.StartedBy} }},
 			{

@@ -12,10 +12,14 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/ips"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
+	"serverpanel/internal/perlmodules"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
+	"serverpanel/internal/sitelogs"
+	"serverpanel/internal/sites"
 	"serverpanel/internal/welcome"
 )
 
@@ -31,6 +35,12 @@ type Parts struct {
 	Activity      *activity.Log
 	Tokens        *apitokens.Service
 	Notifications *notify.Service
+	IPs           *ips.Service
+	Sites         *sites.Service
+	// SiteLogs is where the web server writes the logs of the sites, which the pages read.
+	SiteLogs sitelogs.Folder
+	// PerlModules lists the Perl modules the server has.
+	PerlModules *perlmodules.List
 	// API answers everything under /api/, behind the same guards as the pages.
 	API http.Handler
 	// KeepCertificate sees to it that the panel's own certificate is one for these names. The
@@ -53,6 +63,10 @@ type site struct {
 	activity        *activity.Log
 	tokens          *apitokens.Service
 	notifications   *notify.Service
+	ips             *ips.Service
+	sites           *sites.Service
+	siteLogs        sitelogs.Folder
+	perlModules     *perlmodules.List
 	keepCertificate func(hostnames []string) error
 	now             func() time.Time
 	setupCodePath   string
@@ -67,8 +81,8 @@ func NewHandler(parts Parts) http.Handler {
 	site := &site{
 		accounts: parts.Accounts, sessions: parts.Sessions, firstRun: parts.FirstRun, settings: parts.Settings,
 		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity, tokens: parts.Tokens,
-		notifications: parts.Notifications, keepCertificate: parts.KeepCertificate, now: parts.Now,
-		setupCodePath: parts.SetupCodePath,
+		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
+		keepCertificate: parts.KeepCertificate, now: parts.Now, setupCodePath: parts.SetupCodePath,
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET "+staticPath, StaticFiles())

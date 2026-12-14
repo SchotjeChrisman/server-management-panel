@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"slices"
 	"time"
 
 	"serverpanel/internal/activity"
@@ -13,9 +14,11 @@ import (
 
 // This file holds how the pages write to the Activity log. Every POST route behind a level
 // guard has its phrase in activityPhrases, and the guard writes the entry around the handler,
-// so the handlers and the packages they call do not know the log. "What" is a phrase of this
-// file with a name the handler accepted behind it; it is never text someone typed, except the
-// name of an API token.
+// so the handlers and the packages they call do not know the log. What changes the server step
+// by step is the exception: its handler hands the job a watcher of the log (watchJobs), which
+// writes the entry while the job runs. "What" is a phrase of the program with a name the
+// handler or the job accepted behind it; it is never text someone typed, except the name of an
+// API token.
 
 // activityWhen says for which sessions a POST route is written to the log.
 type activityWhen int
@@ -28,7 +31,9 @@ const (
 	// always is written for every session.
 	always
 	// asNoted is written for every session by the handler, which names each thing it did with
-	// noteActivity: one entry for each ticked row. The guard writes only that it failed.
+	// noteActivity, one entry for each ticked row, or hands what changes the server step by
+	// step a watcher from watchJobs, which writes the entry of each job while it runs. The
+	// guard writes only that the request failed, and only when no job has an entry that says so.
 	asNoted
 	// never is a POST that changes nothing: it shows the form of what is to be done.
 	never
@@ -87,10 +92,17 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /admin/support/options":         {what: "Save the ticket options", when: fromActingSession},
 	"POST /admin/settings/administrator":  {what: "Save Administrator settings", when: always, isAboutServer: true},
 	"POST /admin/settings/server":         {what: "Save Server settings", when: always, isAboutServer: true},
+	"POST /admin/php/defaults":            {what: "Save the PHP defaults for new sites", when: always, isAboutServer: true},
 	"POST /admin/api-tokens/create":       {what: "Create an API token", when: asNoted},
 	"POST /admin/api-tokens/revoke":       {what: "Revoke an API token", when: asNoted},
 	"POST /admin/notifications":           {what: "Save the notification settings", when: fromActingSession},
 	"POST /admin/notifications/test":      {what: "Send a test notification", when: fromActingSession},
+	"POST /admin/activity/{number}/stop":  {what: "Stop Activity entry", when: fromActingSession},
+
+	"POST /admin/ips/add":      {what: "Add an IP address", when: asNoted, isAboutServer: true},
+	"POST /admin/ips/assign":   {what: "Assign IP addresses", when: asNoted, isAboutServer: true},
+	"POST /admin/ips/unassign": {what: "Take IP addresses back from a reseller", when: asNoted, isAboutServer: true},
+	"POST /admin/ips/delete":   {what: "Delete IP addresses", when: asNoted, isAboutServer: true},
 
 	"POST /reseller/users/suspend":               {what: "Suspend or unsuspend users", when: asNoted},
 	"POST /reseller/users/delete":                {what: "Delete users", when: asNoted},
@@ -108,6 +120,9 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /reseller/user-packages/edit/{name}": {what: "Edit user package", when: always},
 	"POST /reseller/passwords":                 {what: "Set a password", when: asNoted},
 
+	"POST /reseller/ips/share": {what: "Share IP addresses", when: asNoted},
+	"POST /reseller/ips/free":  {what: "Free IP addresses", when: asNoted},
+
 	"POST /reseller/message-all-users":       {what: "Send a message to all users", when: fromActingSession},
 	"POST /reseller/contact-admin":           {what: "Create a ticket", when: fromActingSession},
 	"POST /reseller/messages/delete":         {what: "Delete messages", when: fromActingSession},
@@ -116,6 +131,29 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /reseller/support/{number}/reply":  {what: "Answer ticket", when: fromActingSession},
 	"POST /reseller/support/{number}/status": {what: "Set the status of ticket", when: fromActingSession},
 	"POST /reseller/support/options":         {what: "Save the ticket options", when: fromActingSession},
+
+	"POST /user/domains/add":     {what: "Add a domain", when: asNoted},
+	"POST /user/domains/suspend": {what: "Suspend or unsuspend domains", when: asNoted},
+	"POST /user/domains/delete":  {what: "Delete domains", when: asNoted},
+
+	"POST /user/domains/{domain}/subdomains/create": {what: "Create a subdomain", when: asNoted},
+	"POST /user/domains/{domain}/subdomains/delete": {what: "Delete subdomains", when: asNoted},
+	"POST /user/domains/{domain}/pointers/add":      {what: "Add a domain pointer", when: asNoted},
+	"POST /user/domains/{domain}/pointers/delete":   {what: "Delete domain pointers", when: asNoted},
+	"POST /user/domains/{domain}/redirects/add":     {what: "Add a redirect", when: asNoted},
+	"POST /user/domains/{domain}/redirects/delete":  {what: "Delete redirects", when: asNoted},
+	"POST /user/domains/{domain}/mime-types/add":    {what: "Add a mime type", when: asNoted},
+	"POST /user/domains/{domain}/mime-types/delete": {what: "Delete mime types", when: asNoted},
+	"POST /user/domains/{domain}/handlers/add":      {what: "Add a handler", when: asNoted},
+	"POST /user/domains/{domain}/handlers/delete":   {what: "Delete handlers", when: asNoted},
+
+	"POST /user/domains/{domain}/protected-directories/protect":      {what: "Protect a directory", when: asNoted},
+	"POST /user/domains/{domain}/protected-directories/users/delete": {what: "Delete users of a protected directory", when: asNoted},
+	"POST /user/domains/{domain}/error-pages/{code}":                 {what: "Save an error page", when: asNoted},
+	"POST /user/domains/{domain}/error-pages/{code}/reset":           {what: "Reset an error page", when: asNoted},
+	"POST /user/domains/{domain}/php":                                {what: "Save PHP settings", when: asNoted},
+	"POST /user/domains/{domain}/php/reset":                          {what: "Reset PHP settings", when: asNoted},
+	"POST /user/domains/{domain}/statistics/email":                   {what: "Change the own e-mail address", when: fromActingSession},
 
 	"POST /user/messages/create":         {what: "Create a ticket", when: fromActingSession},
 	"POST /user/messages/delete":         {what: "Delete messages", when: fromActingSession},
@@ -157,6 +195,14 @@ type activityNote struct {
 // activityNotes collects what the handler of one request says it did.
 type activityNotes struct {
 	done []activityNote
+	// jobs are the watchers the handler handed to jobs. Their entries are in the log already.
+	jobs []*activity.Watcher
+}
+
+// hasEntriesOfJobs says whether a job of the request was begun, and so has an entry that tells
+// how it ended.
+func (notes *activityNotes) hasEntriesOfJobs() bool {
+	return slices.ContainsFunc(notes.jobs, (*activity.Watcher).HasBegun)
 }
 
 type activityNotesKey struct{}
@@ -167,6 +213,21 @@ type activityNotesKey struct{}
 func noteActivity(r *http.Request, what, doneFor string) {
 	notes := r.Context().Value(activityNotesKey{}).(*activityNotes)
 	notes.done = append(notes.done, activityNote{what: what, doneFor: doneFor})
+}
+
+// watchJobs is for the handler of a route whose phrase is asNoted and that changes the server
+// step by step: it returns the watcher to hand to the package that runs the jobs. Each job gets
+// an entry of its own, written while it runs, with its steps and what the root service
+// answered. what names the entry from the job's subject, a name that package has checked, and
+// doneFor is the account the jobs are for, or activity.ForServer.
+func (site *site) watchJobs(r *http.Request, doneFor string, what func(subject string) string) *activity.Watcher {
+	whoStarted := startedBy(sessionOf(r))
+	watcher := site.activity.Watch(func(subject string) activity.Entry {
+		return activity.Entry{What: what(subject), For: doneFor, StartedBy: whoStarted}
+	})
+	notes := r.Context().Value(activityNotesKey{}).(*activityNotes)
+	notes.jobs = append(notes.jobs, watcher)
+	return watcher
 }
 
 // statusRecorder keeps the status a handler answered with.
@@ -199,6 +260,11 @@ func (recorder *statusRecorder) wasRefused() bool {
 	return recorder.status >= http.StatusBadRequest && !recorder.hasFailed()
 }
 
+// wasBusy says the request waited in vain for the job that runs, and so did nothing.
+func (recorder *statusRecorder) wasBusy() bool {
+	return recorder.status == http.StatusServiceUnavailable
+}
+
 // recorded runs the handler of a POST route and writes what it did to the Activity log. session
 // is the request's session as it was before the handler ran: signing out and signing in as
 // somebody end it.
@@ -221,7 +287,8 @@ func (site *site) recorded(w http.ResponseWriter, r *http.Request, session signi
 		entry.What, entry.For = note.what, note.doneFor
 		site.recordActivity(r.Context(), entry)
 	}
-	hasNothingToAdd := recorder.wasRefused() || (!recorder.hasFailed() && (phrase.when == asNoted || len(notes.done) > 0))
+	hasNothingToAdd := recorder.wasRefused() || recorder.wasBusy() || notes.hasEntriesOfJobs() ||
+		(!recorder.hasFailed() && (phrase.when == asNoted || len(notes.done) > 0))
 	if hasNothingToAdd {
 		return
 	}

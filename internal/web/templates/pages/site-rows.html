@@ -1,0 +1,38 @@
+{{/* A page that lists rows of the chosen domain: the short form that adds a row, on one line,
+     then the rows, then the button that deletes the ticked ones. Takes a Page whose Content is
+     a SiteRows. A tick box of the form stands behind its button, as drawn. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{if .Content.Add.Error}}<div class="pf-v6-l-stack__item">{{template "alert" .Content.Add.ErrorAlert}}</div>{{end}}
+  <div class="pf-v6-l-stack__item">
+    <form class="pf-v6-c-form panel-inline-form panel-row-form" method="post" action="{{.Content.Add.Action}}">
+      {{range $position, $field := .Content.Add.Fields}}
+      {{if ne $field.Kind "checkbox"}}{{template "field" $field}}{{end}}
+      {{if and (eq $position 0) $.Content.Suffix}}<span class="panel-row-form__text">{{$.Content.Suffix}}</span>{{end}}
+      {{end}}
+      <div class="pf-v6-c-form__group">
+        {{if .Content.HasLabels}}<div class="pf-v6-c-form__group-label" aria-hidden="true">&nbsp;</div>{{end}}
+        <div class="pf-v6-c-form__group-control">
+          <button class="pf-v6-c-button pf-m-primary" type="submit">
+            <span class="pf-v6-c-button__text">{{.Content.Add.Submit}}</span>
+          </button>
+        </div>
+      </div>
+      {{range .Content.Add.Fields}}{{if eq .Kind "checkbox"}}{{template "field" .}}{{end}}{{end}}
+    </form>
+  </div>
+  <div class="pf-v6-l-stack__item">{{template "table" .Content.Table}}</div>
+  <div class="pf-v6-l-stack__item panel-inline-form panel-rows-delete">
+    <button class="pf-v6-c-button {{if .Content.DeleteIsDanger}}pf-m-danger {{end}}pf-m-secondary" type="submit" form="{{.Content.Table.Form}}" formaction="{{.Content.DeletePath}}">
+      <span class="pf-v6-c-button__text">Delete selected</span>
+    </button>
+    {{with .Content.DeleteTick}}{{if .Name}}
+    <div class="pf-v6-c-check">
+      <input class="pf-v6-c-check__input" type="checkbox" id="field-{{.Name}}" name="{{.Name}}" form="{{$.Content.Table.Form}}"{{if .Checked}} checked{{end}}>
+      <label class="pf-v6-c-check__label" for="field-{{.Name}}">{{.Label}}</label>
+    </div>
+    {{end}}{{end}}
+  </div>
+</div>
+{{end}}
