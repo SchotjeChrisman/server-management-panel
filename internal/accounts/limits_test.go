@@ -74,6 +74,18 @@ func TestParseLimits(t *testing.T) {
 	}
 }
 
+// Rule: a personal name servers choice needs its IPs: 2 or more for "Uses 2 IPs", 3 or more for
+// "Uses 3 IPs", or unlimited.
+func TestNameServersChoiceNeedsItsIPs(t *testing.T) {
+	for _, test := range []struct{ ips, choice string }{
+		{"2", "2-ips"}, {"", "2-ips"}, {"3", "3-ips"}, {"", "3-ips"}, {"0", "none"},
+	} {
+		if _, err := ParseLimits(LimitsForm{IPs: test.ips, NameServers: test.choice}, KindReseller); err != nil {
+			t.Errorf("IPs %q with %s: %v", test.ips, test.choice, err)
+		}
+	}
+}
+
 func TestParseLimitsNamesTheWrongField(t *testing.T) {
 	valid := LimitsForm{NameServers: "none"}
 	tests := []struct {
@@ -96,6 +108,8 @@ func TestParseLimitsNamesTheWrongField(t *testing.T) {
 		{"IPs of a reseller", KindReseller, func(form *LimitsForm) { form.IPs = "x" }, FieldIPs},
 		{"name servers of a reseller", KindReseller, func(form *LimitsForm) { form.NameServers = "4-ips" }, FieldNameServers},
 		{"no name servers choice for a reseller", KindReseller, func(form *LimitsForm) { form.NameServers = "" }, FieldNameServers},
+		{"2 IPs of name servers with 1 IP", KindReseller, func(form *LimitsForm) { form.IPs, form.NameServers = "1", "2-ips" }, FieldNameServers},
+		{"3 IPs of name servers with 2 IPs", KindReseller, func(form *LimitsForm) { form.IPs, form.NameServers = "2", "3-ips" }, FieldNameServers},
 		{"the first of two wrong fields", KindUser, func(form *LimitsForm) { form.Subdomains, form.FTPAccounts = "x", "x" }, FieldSubdomains},
 	}
 	for _, test := range tests {
@@ -109,6 +123,9 @@ func TestParseLimitsNamesTheWrongField(t *testing.T) {
 	}
 
 	// What only a reseller has is not read for a user, wrong or not.
+	if _, err := ParseLimits(LimitsForm{IPs: "1", NameServers: "2-ips"}, KindUser); err != nil {
+		t.Errorf("a user's limits are refused for a reseller's name servers: %v", err)
+	}
 	if _, err := ParseLimits(LimitsForm{IPs: "x", NameServers: "4-ips"}, KindUser); err != nil {
 		t.Errorf("a user's limits are refused for a reseller's field: %v", err)
 	}

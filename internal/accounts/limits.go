@@ -44,6 +44,18 @@ const (
 	NameServersThreeIPs NameServers = "3-ips"
 )
 
+// IPsNeeded is how many new addresses a reseller needs for the choice: the name servers stand on
+// the last two of them, so with three the domain has the first to itself. 0 for none.
+func (choice NameServers) IPsNeeded() int {
+	switch choice {
+	case NameServersTwoIPs:
+		return 2
+	case NameServersThreeIPs:
+		return 3
+	}
+	return 0
+}
+
 // Limits is what an account may use. Milestone 1 stores and shows them; nothing enforces them yet.
 type Limits struct {
 	BandwidthMB    Limit
@@ -175,6 +187,9 @@ func ParseLimits(form LimitsForm, kind PackageKind) (Limits, error) {
 	}
 	if kind == KindReseller && !isNameServersChoice(limits.NameServers) {
 		return Limits{}, &FieldError{Field: FieldNameServers, Message: "Choose none, 2 IPs or 3 IPs."}
+	}
+	if needed := limits.NameServers.IPsNeeded(); !limits.IPs.Unlimited && limits.IPs.Value < int64(needed) {
+		return Limits{}, &FieldError{Field: FieldNameServers, Message: fmt.Sprintf("This choice needs an IPs limit of %d or more, or unlimited.", needed)}
 	}
 	return limits, nil
 }
