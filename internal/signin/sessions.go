@@ -25,6 +25,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -332,6 +333,14 @@ func randomHex(byteCount int) string {
 	random := make([]byte, byteCount)
 	rand.Read(random)
 	return hex.EncodeToString(random)
+}
+
+// LooksLikeSessionToken says whether a secret has the shape of a session's token: as many
+// lower-case hex digits as begin makes. It says nothing of whether a session has it.
+func LooksLikeSessionToken(secret string) bool {
+	return len(secret) == 2*tokenBytes && !strings.ContainsFunc(secret, func(character rune) bool {
+		return (character < '0' || character > '9') && (character < 'a' || character > 'f')
+	})
 }
 
 func hashOf(token string) string {

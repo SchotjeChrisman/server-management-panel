@@ -23,19 +23,9 @@ func (sessions *Sessions) SignInAs(ctx context.Context, sessionToken string, lev
 	if own.IsActing() {
 		return SignedIn{}, accounts.ErrNotAllowed
 	}
-	account, found, err := sessions.accounts.Account(ctx, username)
+	account, err := sessions.accountToActAs(ctx, own.Account, level, username)
 	if err != nil {
 		return SignedIn{}, err
-	}
-	if !found {
-		return SignedIn{}, accounts.ErrNotAllowed
-	}
-	maySignInAs, err := sessions.maySignInAs(ctx, own.Account, level, account)
-	if err != nil {
-		return SignedIn{}, err
-	}
-	if !maySignInAs {
-		return SignedIn{}, accounts.ErrNotAllowed
 	}
 	// One statement ends the own session, and only the request that ended it goes on.
 	const endOwn = "DELETE FROM sessions WHERE token_hash = ?"
@@ -46,7 +36,46 @@ func (sessions *Sessions) SignInAs(ctx context.Context, sessionToken string, lev
 	if !wasSignedIn {
 		return SignedIn{}, ErrNotSignedIn
 	}
-	opening := newSession{username: account.Username, browser: browser, actingFor: own.Account.Username, actingLevel: level}
+	return sessions.beginActing(ctx, own.Account, level, account, browser)
+}
+
+// SignInAsBeside lets person, working at this level, go on as another account in a session of
+// its own, and leaves every session person has: a client of the API keeps its own session to go
+// back to, and an API token signs in as an account this way. person is an account that signed in
+// itself or the owner of a token, never somebody who works as another account already. Its
+// answers are those of SignInAs but ErrNotSignedIn.
+func (sessions *Sessions) SignInAsBeside(ctx context.Context, person accounts.Account, level accounts.Level, username string, browser Browser) (SignedIn, error) {
+	account, err := sessions.accountToActAs(ctx, person, level, username)
+	if err != nil {
+		return SignedIn{}, err
+	}
+	return sessions.beginActing(ctx, person, level, account, browser)
+}
+
+// accountToActAs returns the account person may sign in as at this level now, or
+// accounts.ErrNotAllowed, which is also the answer for a name that does not exist.
+func (sessions *Sessions) accountToActAs(ctx context.Context, person accounts.Account, level accounts.Level, username string) (accounts.Account, error) {
+	account, found, err := sessions.accounts.Account(ctx, username)
+	if err != nil {
+		return accounts.Account{}, err
+	}
+	if !found {
+		return accounts.Account{}, accounts.ErrNotAllowed
+	}
+	maySignInAs, err := sessions.maySignInAs(ctx, person, level, account)
+	if err != nil {
+		return accounts.Account{}, err
+	}
+	if !maySignInAs {
+		return accounts.Account{}, accounts.ErrNotAllowed
+	}
+	return account, nil
+}
+
+// beginActing begins the session in which person works as account at this level. It asks for no
+// second step and is never kept.
+func (sessions *Sessions) beginActing(ctx context.Context, person accounts.Account, level accounts.Level, account accounts.Account, browser Browser) (SignedIn, error) {
+	opening := newSession{username: account.Username, browser: browser, actingFor: person.Username, actingLevel: level}
 	token, err := sessions.begin(ctx, opening, sessions.now())
 	if err != nil {
 		return SignedIn{}, err
