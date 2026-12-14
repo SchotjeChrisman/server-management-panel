@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 )
 
 // AccountPage is the data of the page "account": what the account is and has, and the comment
@@ -16,87 +17,64 @@ type AccountPage struct {
 }
 
 func (pages accountPages) showAccount(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	account, found := pages.accountInPath(w, r, actor)
-	if !found {
-		return
-	}
-	comment, err := pages.site.accounts.Comment(r.Context(), actor, pages.level, account.Username)
-	if err != nil {
+	username := r.PathValue("username")
+	var comment api.Comment
+	if err := pages.site.callAPI(r, http.MethodGet, pages.apiPath(username, "comment"), nil, &comment); err != nil {
 		answerServiceError(w, err)
 		return
 	}
-	pages.showAccountWith(w, r, actor, http.StatusOK, account, pages.commentsForm(account.Username, comment))
+	pages.showAccountWith(w, r, actor, http.StatusOK, pages.commentsForm(username, comment.Comment))
 }
 
-// showAccountWith shows the page of an account with this Comments form: the stored comment,
-// or after a refused request what was typed and what was wrong with it.
-func (pages accountPages) showAccountWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, account accounts.Account, comments Form) {
-	domains, err := pages.site.sites.Of(r.Context(), account.Username)
-	if err != nil {
-		fail(w, err)
+// showAccountWith shows the page of the account in the path with this Comments form: the stored
+// comment, or after a refused request what was typed and what was wrong with it.
+func (pages accountPages) showAccountWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, comments Form) {
+	var shown api.AccountDetails
+	if err := pages.site.callAPI(r, http.MethodGet, pages.apiPath(r.PathValue("username")), nil, &shown); err != nil {
+		answerServiceError(w, err)
 		return
 	}
-	address, hasAddress, err := pages.site.ips.AddressOf(r.Context(), account)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	if !hasAddress {
+	account, limits := shown.Account, shown.Account.Limits.AccountLimits()
+	address := shown.IP
+	if address == "" {
 		address = "None"
 	}
-	userCounts, domainCounts, err := pages.accountCounts(r, actor)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	figures, err := pages.site.usage.Figures(r.Context())
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	limits, used := account.Limits, figures.Of(account.Username)
 	details := []Detail{
-		figure("Package", packageText(account)),
-		figure("Domain", firstDomainText(domains)),
+		figure("Package", packageText(account.Package)),
+		figure("Domain", firstDomainText(shown.OwnDomains)),
 		figure("IP", address),
 		figure("E-mail", account.Email),
-		figure("Bandwidth", used.Bandwidth.OfLimitText(limits.BandwidthMB)),
-		figure("Disk usage", used.Disk.OfLimitText(limits.DiskSpaceMB)),
+		figure("Bandwidth", account.Usage.Bandwidth.Counted().OfLimitText(limits.BandwidthMB)),
+		figure("Disk usage", account.Usage.Disk.Counted().OfLimitText(limits.DiskSpaceMB)),
 	}
-	if userCounts != nil {
+	if pages.role == accounts.RoleReseller {
 		details = append(details,
-			figure("Users", strconv.Itoa(userCounts[account.Username])),
-			figure("Domains", strconv.Itoa(domainCounts[account.Username])))
+			figure("Users", strconv.Itoa(account.Users)),
+			figure("Domains", strconv.Itoa(account.Domains)))
 	}
 	showInFrame(w, r, status, actor, pages.level, "account", Page{
 		Title:      account.Username,
 		Breadcrumb: []Link{pages.home(), pages.list},
-		Actions:    []Link{{Name: pages.modifyTitle(account), Path: pages.modifyPath(account.Username)}},
-		Posts:      pages.signInAsButtons(r, actor, account),
+		Actions:    []Link{{Name: pages.modifyTitle(account.Username), Path: pages.modifyPath(account.Username)}},
+		Posts:      pages.signInAsButtons(r, actor, asTarget(account)),
 		Content: AccountPage{
-			Details:  append(details, Detail{Term: columnStatus, Value: Cell{Status: statusOf(account, figures)}}),
+			Details:  append(details, Detail{Term: columnStatus, Value: Cell{Status: statusOf(account)}}),
 			Comments: comments,
 		},
 	})
 }
 
-func (pages accountPages) modifyTitle(account accounts.Account) string {
-	return "Modify " + strings.ToLower(pages.noun) + " " + account.Username
+func (pages accountPages) modifyTitle(username string) string {
+	return "Modify " + strings.ToLower(pages.noun) + " " + username
 }
 
 // accountInPath returns the account whose username is in the path of the request. When the
 // actor may not see that account on these pages it answers the request itself and returns false.
-func (pages accountPages) accountInPath(w http.ResponseWriter, r *http.Request, actor accounts.Account) (account accounts.Account, found bool) {
-	account, err := pages.site.accounts.Account(r.Context(), actor, pages.level, r.PathValue("username"))
-	if err != nil {
+func (pages accountPages) accountInPath(w http.ResponseWriter, r *http.Request) (account api.ManagedAccount, found bool) {
+	var shown api.AccountDetails
+	if err := pages.site.callAPI(r, http.MethodGet, pages.apiPath(r.PathValue("username")), nil, &shown); err != nil {
 		answerServiceError(w, err)
-		return accounts.Account{}, false
+		return api.ManagedAccount{}, false
 	}
-	// An admin sees every account, but these pages are about one role: under /admin/resellers
-	// there is no page for an admin or a user.
-	if account.Role != pages.role {
-		refuse(w)
-		return accounts.Account{}, false
-	}
-	return account, true
+	return shown.Account, true
 }

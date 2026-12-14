@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 )
 
 // This file holds the Comments card of an account's page and of the page that says an account
@@ -27,19 +28,16 @@ func (pages accountPages) commentsForm(username, comment string) Form {
 }
 
 func (pages accountPages) saveComments(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	// These pages are about one role, so the address of a reseller keeps no comment on a user.
-	account, found := pages.accountInPath(w, r, actor)
-	if !found {
-		return
-	}
+	username := r.PathValue("username")
 	typed := r.PostFormValue(accounts.FieldComment)
-	err := pages.site.accounts.SetComment(r.Context(), actor, pages.level, account.Username, typed)
+	// These pages are about one role, so the API keeps no comment on a user at the address of a reseller.
+	err := pages.site.callAPI(r, http.MethodPut, pages.apiPath(username, "comment"), api.Comment{Comment: typed}, nil)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
-			comments := pages.commentsForm(account.Username, typed).withError(fieldError)
-			pages.showAccountWith(w, r, actor, statusRefusedForm, account, comments)
+			comments := pages.commentsForm(username, typed).withError(fieldError)
+			pages.showAccountWith(w, r, actor, statusRefusedForm, comments)
 		}
 		return
 	}
-	sendOnWithNotice(w, r, pages.accountPath(account.Username), noticeCommentsSaved)
+	sendOnWithNotice(w, r, pages.accountPath(username), noticeCommentsSaved)
 }

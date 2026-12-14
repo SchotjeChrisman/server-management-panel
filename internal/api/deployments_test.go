@@ -138,9 +138,9 @@ func TestADeployTokenReachesItsOwnDomainAlone(t *testing.T) {
 		{"POST", deploymentsAddress(otherDeployedDomain)},
 		{"GET", deploymentsAddress(otherDeployedDomain) + "/1"},
 		{"POST", deploymentsAddress("ALICE.EXAMPLE")},
-		{"GET", "/api/v1/accounts"},
-		{"GET", "/api/v1/accounts/alice"},
-		{"PATCH", "/api/v1/accounts/alice"},
+		{"GET", "/api/v1/admin/users"},
+		{"GET", "/api/v1/admin/users/alice"},
+		{"PATCH", "/api/v1/admin/users/alice"},
 		{"GET", "/api/v1/tokens"},
 		{"GET", "/api/v1/session"},
 	} {

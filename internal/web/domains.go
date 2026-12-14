@@ -385,11 +385,11 @@ func domainNamed(own []sites.Domain, name string) sites.Domain {
 }
 
 // firstDomainText names the domains of an account on its page: "example.com and 1 more".
-func firstDomainText(domains []sites.Domain) string {
+func firstDomainText(domains []string) string {
 	if len(domains) == 0 {
 		return "None"
 	}
-	names := []string{domains[0].Name}
+	names := []string{domains[0]}
 	if more := len(domains) - 1; more > 0 {
 		names = append(names, strconv.Itoa(more)+" more")
 	}

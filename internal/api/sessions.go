@@ -21,7 +21,8 @@ import (
 //	GET    /api/v1/sessions                       the account's signed-in devices
 //	DELETE /api/v1/sessions/{id}                  sign one of them out
 //	POST   /api/v1/sessions/sign-out-others       sign out everywhere else
-//	POST   /api/v1/accounts/{username}/sessions   sign in as the account
+//
+// Sign in as is a route of the accounts it signs in as, in accounts.go.
 
 // The sentences of the way in.
 const (
@@ -86,12 +87,6 @@ func (api *handler) addSessionRoutes() {
 		activity: activityPhrase{what: "Sign out everywhere else", when: fromActingCaller}, data: addsNoData,
 		summary: "Sign out every session of the account but the caller's, and trust no other device for the second step.",
 		status:  http.StatusNoContent, serve: takes(api.signOutOthers),
-	})
-	api.add(route{
-		method: http.MethodPost, path: "/api/v1/accounts/{username}/sessions", level: accounts.LevelReseller,
-		activity: activityPhrase{what: "Sign in as", when: always},
-		summary:  "Sign in as the account: a new session in which the caller works as it. The caller's own session stays, unless end_own_session asks otherwise.",
-		status:   http.StatusCreated, answer: SignedIn{}, serve: takes(api.signInAs),
 	})
 }
 
@@ -158,13 +153,6 @@ type DeviceList struct {
 // SignOutOthersForm names the device the caller is on, which stays trusted.
 type SignOutOthersForm struct {
 	DeviceToken string `json:"device_token,omitempty"`
-}
-
-// SignInAsForm is the body of Sign in as: the level the caller works at, and whether its own
-// session ends, as it does on the pages.
-type SignInAsForm struct {
-	Level         string `json:"level"`
-	EndOwnSession bool   `json:"end_own_session,omitempty"`
 }
 
 // browserOf gathers what signin is told about where a request comes from.
@@ -312,23 +300,22 @@ func (api *handler) signOutOthers(w http.ResponseWriter, r *http.Request, from c
 // signInAs begins a session in which the caller works as the account in the path. Somebody who
 // works as another account already does not go on to a third. With end_own_session the caller's
 // own session ends, as on the pages, which have no way back.
-func (api *handler) signInAs(w http.ResponseWriter, r *http.Request, from caller, form SignInAsForm) {
+func (api *handler) signInAs(w http.ResponseWriter, r *http.Request, from caller, set accountSet, form SignInAsForm) {
 	if from.isActing() {
 		answerError(w, http.StatusForbidden, messageNoThirdAccount)
 		return
 	}
-	level := accounts.Level(form.Level)
-	if !accounts.HasLevel(from.account.Role, level) || level == accounts.LevelUser {
-		answer(w, http.StatusUnprocessableEntity, ErrorAnswer{Error: "The level is admin or reseller, one the caller has.", Field: "level"})
+	target, err := api.accountIn(r, from, set)
+	if err != nil {
+		answerServiceError(w, err)
 		return
 	}
 	browser := browserOf(r, "")
 	var signedIn signin.SignedIn
-	var err error
 	if form.EndOwnSession && !from.isToken() {
-		signedIn, err = api.sessions.SignInAs(r.Context(), from.sessionToken, level, r.PathValue("username"), browser)
+		signedIn, err = api.sessions.SignInAs(r.Context(), from.sessionToken, set.level, target.Username, browser)
 	} else {
-		signedIn, err = api.sessions.SignInAsBeside(r.Context(), from.account, level, r.PathValue("username"), browser)
+		signedIn, err = api.sessions.SignInAsBeside(r.Context(), from.account, set.level, target.Username, browser)
 	}
 	switch {
 	case errors.Is(err, signin.ErrNotSignedIn):

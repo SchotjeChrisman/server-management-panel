@@ -22,7 +22,7 @@ func (collected schemas) schemaOf(of reflect.Type) map[string]any {
 	case of == timeType:
 		return map[string]any{"type": "string", "format": "date-time"}
 	case of.Kind() == reflect.Pointer:
-		return collected.schemaOf(of.Elem())
+		return nullable(collected.schemaOf(of.Elem()))
 	case of.Kind() == reflect.Struct && of.Name() != "":
 		name := schemaName(of)
 		if _, isCollected := collected[name]; !isCollected {
@@ -35,6 +35,15 @@ func (collected schemas) schemaOf(of reflect.Type) map[string]any {
 		return collected.objectOf(of)
 	}
 	return collected.valueOf(of)
+}
+
+// nullable returns the schema of a pointer: what it points to, or null.
+func nullable(schema map[string]any) map[string]any {
+	if kind, isOneType := schema["type"].(string); isOneType {
+		schema["type"] = []string{kind, "null"}
+		return schema
+	}
+	return map[string]any{"anyOf": []any{schema, map[string]any{"type": "null"}}}
 }
 
 // valueOf returns the schema of a type that is no struct.

@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/ips"
 )
 
@@ -36,7 +37,7 @@ func (site *site) addResellerRoutes(mux *http.ServeMux) {
 		list:              usersPage,
 		listDescription:   "The users you created. A suspended user cannot sign in, and nothing of it is deleted.",
 		searchLabel:       "Find a user",
-		columns:           []listColumn[accounts.Account]{packageColumn},
+		columns:           []listColumn[api.ManagedAccount]{packageColumn},
 		listLinks:         []Link{{Name: "Change a user's password", Path: userPasswordsPage.Path}},
 		create:            createUserPage,
 		createDescription: "A user package must exist before the first account.",

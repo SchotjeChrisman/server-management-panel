@@ -138,7 +138,7 @@ func (site *site) showStatisticsWith(w http.ResponseWriter, r *http.Request, act
 				logBackupsPage.link(domain.Name),
 			}},
 			Usage:   usage,
-			Account: []Detail{figure("Username", actor.Username), figure("Package", packageText(actor)), figure("IP", address), figure("Name servers", strings.Join(nameServers, ", "))},
+			Account: []Detail{figure("Username", actor.Username), figure("Package", packageText(actor.PackageName)), figure("IP", address), figure("Name servers", strings.Join(nameServers, ", "))},
 			Email:   email,
 		},
 	})

@@ -6,9 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
+	"strings"
+	"unicode/utf8"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/api"
+	"serverpanel/internal/plaintext"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sites"
 )
@@ -40,7 +44,8 @@ func (site *site) callAPI(r *http.Request, method, path string, body, answer any
 	}
 	recorder := &answerRecorder{header: http.Header{}}
 	site.api.ServeHTTP(recorder, called)
-	if recorder.status >= http.StatusBadRequest {
+	// A redirect is no answer that went well: the API redirects only an address that is not canonical.
+	if recorder.status >= http.StatusMultipleChoices {
 		return errorOfAnswer(recorder.status, recorder.body.Bytes())
 	}
 	if answer == nil || recorder.body.Len() == 0 {
@@ -55,6 +60,9 @@ func (site *site) callAPI(r *http.Request, method, path string, body, answer any
 // apiRequest builds the request to the API from the page's: its context, with the page's session
 // when it has one, the address it came from, the name it asked for, and its browser.
 func (site *site) apiRequest(r *http.Request, method, path string, body any) (*http.Request, error) {
+	if name, isFound := fieldWithInvalidText(reflect.ValueOf(body), ""); isFound {
+		return nil, &accounts.FieldError{Field: name, Message: plaintext.MessageNotText}
+	}
 	var sent bytes.Buffer
 	if body != nil {
 		if err := json.NewEncoder(&sent).Encode(body); err != nil {
@@ -140,4 +148,34 @@ func (recorder *answerRecorder) Write(data []byte) (int, error) {
 		recorder.status = http.StatusOK
 	}
 	return recorder.body.Write(data)
+}
+
+// fieldWithInvalidText returns the JSON name of the first text in a body that is no UTF-8. JSON
+// cannot carry it: it would reach the API with replacement characters in its place, and the API
+// would take for text what a browser sent as bytes. name is the field the value is in.
+func fieldWithInvalidText(value reflect.Value, name string) (string, bool) {
+	switch value.Kind() {
+	case reflect.String:
+		return name, !utf8.ValidString(value.String())
+	case reflect.Pointer, reflect.Interface:
+		if value.IsNil() {
+			return "", false
+		}
+		return fieldWithInvalidText(value.Elem(), name)
+	case reflect.Slice, reflect.Array:
+		for index := range value.Len() {
+			if found, isFound := fieldWithInvalidText(value.Index(index), name); isFound {
+				return found, true
+			}
+		}
+	case reflect.Struct:
+		for index := range value.NumField() {
+			field := value.Type().Field(index)
+			jsonName, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			if found, isFound := fieldWithInvalidText(value.Field(index), jsonName); field.IsExported() && isFound {
+				return found, true
+			}
+		}
+	}
+	return "", false
 }

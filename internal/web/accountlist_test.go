@@ -8,9 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/rootapi"
-	"serverpanel/internal/usage"
 )
 
 // rowOf is how a list marks the row of this key, with its tick box.
@@ -324,27 +323,29 @@ func TestRefusedListRequestShowsWhy(t *testing.T) {
 
 func TestStatusOf(t *testing.T) {
 	tests := []struct {
-		account accounts.Account
+		account api.ManagedAccount
 		want    Status
 	}{
-		{accounts.Account{}, Active},
-		{accounts.Account{Suspended: true}, Suspended},
-		{accounts.Account{NotFinished: true}, NotFinished},
-		{accounts.Account{NotFinished: true, Suspended: true}, NotFinished},
+		{api.ManagedAccount{}, Active},
+		{api.ManagedAccount{Suspended: true}, Suspended},
+		{api.ManagedAccount{Suspended: true, SuspendedForBandwidth: true}, SuspendedForBandwidth},
+		{api.ManagedAccount{SuspendedForBandwidth: true}, Active},
+		{api.ManagedAccount{NotFinished: true}, NotFinished},
+		{api.ManagedAccount{NotFinished: true, Suspended: true}, NotFinished},
 	}
 	for _, test := range tests {
-		if got := statusOf(test.account, usage.Figures{}); got != test.want {
+		if got := statusOf(test.account); got != test.want {
 			t.Errorf("statusOf(%+v) = %q, want %q", test.account, got, test.want)
 		}
 	}
 }
 
 func TestAccountColumns(t *testing.T) {
-	onPackage := accounts.Account{Email: "alice@example.com", Creator: "hostco", PackageName: "Standard"}
-	byHand := accounts.Account{Creator: "hostco"}
+	onPackage := api.ManagedAccount{Email: "alice@example.com", Creator: "hostco", Package: "Standard"}
+	byHand := api.ManagedAccount{Creator: "hostco"}
 	tests := []struct {
-		column  listColumn[accounts.Account]
-		account accounts.Account
+		column  listColumn[api.ManagedAccount]
+		account api.ManagedAccount
 		want    string
 	}{
 		{emailColumn, onPackage, "alice@example.com"},

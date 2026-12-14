@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 )
 
 // The pages of Admin level that the home page leads to.
@@ -37,7 +38,7 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 		list:              adminsPage,
 		listDescription:   "All admins have the same authority. An admin that still has accounts under it cannot be deleted.",
 		searchLabel:       "Find an admin",
-		columns:           []listColumn[accounts.Account]{emailColumn},
+		columns:           []listColumn[api.ManagedAccount]{emailColumn},
 		create:            createAdminPage,
 		createIsUnderList: true,
 	}.addRoutes(mux)
@@ -47,7 +48,7 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 		list:              resellersPage,
 		listDescription:   "Suspending a reseller keeps its users out as well. Deleting a reseller deletes its users.",
 		searchLabel:       "Find a reseller",
-		columns:           []listColumn[accounts.Account]{packageColumn},
+		columns:           []listColumn[api.ManagedAccount]{packageColumn},
 		create:            createResellerPage,
 		createDescription: "A reseller package must exist before the first reseller.",
 		hasAccountPages:   true,
@@ -58,7 +59,7 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 		list:            allUsersPage,
 		listDescription: "Every user on the server, with the account that created it.",
 		searchLabel:     "Find a user",
-		columns:         []listColumn[accounts.Account]{creatorColumn},
+		columns:         []listColumn[api.ManagedAccount]{creatorColumn},
 	}.addRoutes(mux)
 
 	packagePages{site: site, level: accounts.LevelAdmin, kind: accounts.KindReseller, list: resellerPackagesPage}.addRoutes(mux)

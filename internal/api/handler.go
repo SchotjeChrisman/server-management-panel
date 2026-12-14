@@ -20,7 +20,8 @@
 //	account.go       the account's own password, two-step sign-in and appearance
 //	tokens.go        API tokens
 //	public.go        first run and lost password
-//	accounts.go      accounts
+//	accounts.go      the accounts of each role at each level, and their passwords
+//	limits.go        an account's limits and usage
 //	deployments.go   deployments
 package api
 
@@ -34,6 +35,7 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/deployments"
+	"serverpanel/internal/ips"
 	"serverpanel/internal/lostpassword"
 	"serverpanel/internal/notify"
 	"serverpanel/internal/settings"
@@ -56,6 +58,8 @@ type Parts struct {
 	Notifications *notify.Service
 	Activity      *activity.Log
 	Sites         *sites.Service
+	IPs           *ips.Service
+	Usage         *usage.Service
 	Deployments   *deployments.Service
 	// IsOverDiskLimit says whether the last count found an account at or over its disk space limit.
 	IsOverDiskLimit func(ctx context.Context, username string) (bool, error)
@@ -75,6 +79,8 @@ type handler struct {
 	notifications   *notify.Service
 	activity        *activity.Log
 	sites           *sites.Service
+	ips             *ips.Service
+	usage           *usage.Service
 	deployments     *deployments.Service
 	isOverDiskLimit func(ctx context.Context, username string) (bool, error)
 	setupCodePath   string
@@ -90,7 +96,7 @@ func NewHandler(parts Parts) http.Handler {
 	api := &handler{
 		accounts: parts.Accounts, tokens: parts.Tokens, sessions: parts.Sessions, firstRun: parts.FirstRun,
 		lostPassword: parts.LostPassword, settings: parts.Settings, notifications: parts.Notifications,
-		activity: parts.Activity, sites: parts.Sites, deployments: parts.Deployments,
+		activity: parts.Activity, sites: parts.Sites, ips: parts.IPs, usage: parts.Usage, deployments: parts.Deployments,
 		isOverDiskLimit: parts.IsOverDiskLimit, setupCodePath: parts.SetupCodePath, now: parts.Now,
 		routes: http.NewServeMux(),
 	}

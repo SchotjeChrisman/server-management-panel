@@ -24,6 +24,7 @@ import (
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sites"
+	"serverpanel/internal/usage"
 )
 
 // noSystemUsers stands in for the root service, which no route of the API asks.
@@ -71,7 +72,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := accounts.UpgradeSchema(ctx, database, accounts.Schema, signin.Schema, settings.Schema, apitokens.Schema, activity.Schema, activity.StepsSchema, notify.Schema); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, sites.CertificateSchema, deployments.Schema, apitokens.DeploySchema, lostpassword.Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, sites.CertificateSchema, deployments.Schema, apitokens.DeploySchema, lostpassword.Schema, usage.Schema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -102,6 +103,8 @@ func newFixture(t *testing.T) *fixture {
 		Notifications: notify.New(database, settingsStore, notify.NewSender(http.DefaultTransport)),
 		Activity:      fixture.log,
 		Sites:         sites.New(database, store, nil, settingsStore, nil, nil, now),
+		IPs:           ips.New(database, store, nil, nil, nil, nil),
+		Usage:         usage.New(database, store, nil, usage.Reach{}, now),
 		Deployments:   deploymentService,
 		IsOverDiskLimit: func(_ context.Context, username string) (bool, error) {
 			return fixture.overDisk[username], nil
@@ -289,65 +292,109 @@ func decode[T any](t *testing.T, answer *httptest.ResponseRecorder) T {
 
 func bearer(token string) string { return "Bearer " + token }
 
+// addressOf is the address of an account of the fixture at Admin level, under the base of its role.
+func addressOf(username string) string {
+	switch username {
+	case "boss", "second":
+		return "/api/v1/admin/admins/" + username
+	case "hostco":
+		return "/api/v1/admin/resellers/" + username
+	}
+	return "/api/v1/admin/users/" + username
+}
+
 func TestListAccounts(t *testing.T) {
 	fixture := newFixture(t)
 	usernames := func(path string) []string {
 		t.Helper()
 		var names []string
-		for _, listed := range decode[AccountList](t, fixture.call("GET", path, bearer(fixture.readToken))).Accounts {
+		for _, listed := range decode[ManagedAccountList](t, fixture.call("GET", path, bearer(fixture.readToken))).Accounts {
 			names = append(names, listed.Username)
 		}
 		return names
 	}
 	for path, want := range map[string][]string{
-		"/api/v1/accounts":               {"boss", "second", "hostco", "alice", "bob"},
-		"/api/v1/accounts?role=admin":    {"boss", "second"},
-		"/api/v1/accounts?role=reseller": {"hostco"},
-		"/api/v1/accounts?role=user":     {"alice", "bob"},
+		"/api/v1/admin/admins":    {"boss", "second"},
+		"/api/v1/admin/resellers": {"hostco"},
+		"/api/v1/admin/users":     {"alice", "bob"},
+		// At Reseller level an admin reaches the users it created itself, and boss created none.
+		"/api/v1/reseller/users": nil,
 	} {
 		if got := usernames(path); !reflect.DeepEqual(got, want) {
 			t.Errorf("GET %s lists %v, want %v", path, got, want)
 		}
 	}
-	for _, role := range []string{"Admin", "owner", "admin,user"} {
-		wantError(t, "the role "+role, fixture.call("GET", "/api/v1/accounts?role="+role, bearer(fixture.readToken)), http.StatusUnprocessableEntity)
-	}
 
 	// A list without accounts is an empty list, not null. A user's domains go before the user.
 	fixture.exec("DELETE FROM domains")
 	fixture.exec("DELETE FROM accounts WHERE role = 'user'")
-	answer := fixture.call("GET", "/api/v1/accounts?role=user", bearer(fixture.readToken))
+	answer := fixture.call("GET", "/api/v1/admin/users", bearer(fixture.readToken))
 	if body := strings.TrimSpace(answer.Body.String()); body != `{"accounts":[]}` {
 		t.Errorf("a list without accounts is %s", body)
 	}
 }
 
-func TestShowAccountGivesTheSevenFieldsAndNothingElse(t *testing.T) {
+// Rule: a reseller's figures count its users: how many it created, and their domains with its own.
+func TestAResellerCountsItsUsersAndTheirDomains(t *testing.T) {
+	fixture := newFixture(t)
+	hostco := decode[AccountDetails](t, fixture.call("GET", "/api/v1/admin/resellers/hostco", bearer(fixture.readToken)))
+	if hostco.Account.Users != 2 || hostco.Account.Domains != 4 || len(hostco.OwnDomains) != 0 {
+		t.Errorf("hostco is %+v, want 2 users, 4 domains and none of its own", hostco)
+	}
+}
+
+func TestShowAccountHoldsNoCommentAndNoHash(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.exec("UPDATE accounts SET suspended = 1 WHERE username = 'alice'")
 	fixture.exec("INSERT INTO account_comments (username, comment) VALUES ('alice', 'a comment nobody may read')")
+	fixture.exec("INSERT INTO account_comments (username, comment) VALUES ('hostco', 'a comment on hostco')")
 
-	answer := fixture.call("GET", "/api/v1/accounts/alice", bearer(fixture.readToken))
+	answer := fixture.call("GET", "/api/v1/admin/users/alice", bearer(fixture.readToken))
 	raw := answer.Body.String()
-	var fields map[string]any
-	if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+	var details struct {
+		Account map[string]any `json:"account"`
+	}
+	if err := json.Unmarshal([]byte(raw), &details); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]any{
 		"username": "alice", "role": "user", "creator": "hostco", "email": "alice@example.com",
-		"package": "Standard", "suspended": true, "not_finished": false,
+		"package": "Standard", "suspended": true, "not_finished": false, "suspended_for_bandwidth": false,
+		"users": 0.0, "domains": 4.0,
 	}
-	if !reflect.DeepEqual(fields, want) {
-		t.Errorf("the account is %v, want %v", fields, want)
+	for name, value := range want {
+		if details.Account[name] != value {
+			t.Errorf("the account's %s is %v, want %v", name, details.Account[name], value)
+		}
 	}
-	if strings.Contains(raw, "nobody may read") {
+	if len(details.Account) != len(want)+2 {
+		t.Errorf("the account has the fields %v, want those of %v with limits and usage", details.Account, want)
+	}
+	if strings.Contains(raw, "nobody may read") || strings.Contains(raw, "password") {
 		t.Errorf("the answer holds a password hash or a comment: %s", raw)
 	}
 
-	// The list gives the same fields.
-	list := fixture.call("GET", "/api/v1/accounts?role=user", bearer(fixture.readToken)).Body.String()
-	if strings.Contains(list, "nobody may read") || !strings.Contains(list, `"not_finished":false`) {
-		t.Errorf("the list is %s", list)
+	// The comment has an address of its own, for whoever may modify the account: at Admin level an
+	// admin modifies resellers and no users.
+	comment := decode[Comment](t, fixture.call("GET", "/api/v1/admin/resellers/hostco/comment", bearer(fixture.readToken)))
+	if comment.Comment != "a comment on hostco" {
+		t.Errorf("the comment is %q", comment.Comment)
+	}
+	wantError(t, "the comment on a user at Admin level", fixture.call("GET", "/api/v1/admin/users/alice/comment", bearer(fixture.readToken)), http.StatusForbidden)
+}
+
+// Rule: a base lists one role: an account of another role is not found under it.
+func TestAnAccountOfAnotherRoleIsNotFoundUnderABase(t *testing.T) {
+	fixture := newFixture(t)
+	write := bearer(fixture.writeToken)
+	for _, path := range []string{"/api/v1/admin/resellers/alice", "/api/v1/admin/users/hostco", "/api/v1/admin/admins/alice"} {
+		wantError(t, "GET "+path, fixture.call("GET", path, write), http.StatusForbidden)
+		wantError(t, "PATCH "+path, fixture.send("PATCH", path, write, suspend), http.StatusForbidden)
+		wantError(t, "DELETE "+path, fixture.call("DELETE", path, write), http.StatusForbidden)
+	}
+	wantError(t, "sign in as a user at the address of a reseller", fixture.send("POST", "/api/v1/admin/resellers/alice/sessions", write, `{}`), http.StatusForbidden)
+	if fixture.isSuspended("alice") || fixture.isSuspended("hostco") || len(fixture.entries()) != 0 {
+		t.Errorf("a request under the wrong base changed something: %+v", fixture.entries())
 	}
 }
 
@@ -375,7 +422,7 @@ func TestEveryRequestWithoutASecretThatCountsGetsTheSame401(t *testing.T) {
 		"a session token one too long": bearer(strings.Repeat("a", 65)),
 	} {
 		// Each from an address of its own, so that the brake does not answer for them.
-		answer := fixture.callFrom(fmt.Sprintf("198.51.100.%d:1000", len(bodies)+1), "GET", "/api/v1/accounts", authorization)
+		answer := fixture.callFrom(fmt.Sprintf("198.51.100.%d:1000", len(bodies)+1), "GET", "/api/v1/admin/users", authorization)
 		wantError(t, why, answer, http.StatusUnauthorized)
 		if answer.Header().Get("WWW-Authenticate") != "Bearer" {
 			t.Errorf("%s: no WWW-Authenticate: Bearer", why)
@@ -390,7 +437,7 @@ func TestEveryRequestWithoutASecretThatCountsGetsTheSame401(t *testing.T) {
 	// A route that does not exist says so only to a secret that counts.
 	wantError(t, "no route, no token", fixture.callFrom("198.51.100.99:1", "GET", "/api/v1/nothing", ""), http.StatusUnauthorized)
 	wantError(t, "no route", fixture.call("GET", "/api/v1/nothing", bearer(fixture.readToken)), http.StatusNotFound)
-	wantError(t, "a method the route has not", fixture.call("DELETE", "/api/v1/accounts/alice", bearer(fixture.writeToken)), http.StatusNotFound)
+	wantError(t, "a method the route has not", fixture.call("PUT", "/api/v1/admin/users/alice", bearer(fixture.writeToken)), http.StatusNotFound)
 }
 
 // Rule: a secret of the shape of a session that names none is not counted by the brake of the
@@ -401,7 +448,7 @@ func TestSessionsThatEndedDoNotBlockTheAddress(t *testing.T) {
 		ended := bearer(fmt.Sprintf("%064x", count))
 		wantError(t, "a session that ended", fixture.call("GET", "/api/v1/session", ended), http.StatusUnauthorized)
 	}
-	if answer := fixture.call("GET", "/api/v1/accounts", bearer(fixture.readToken)); answer.Code != http.StatusOK {
+	if answer := fixture.call("GET", "/api/v1/admin/users", bearer(fixture.readToken)); answer.Code != http.StatusOK {
 		t.Errorf("the right token after sessions that ended: status %d (%s)", answer.Code, answer.Body)
 	}
 }
@@ -417,16 +464,16 @@ func TestTokenCountsOnlyWhileItsOwnerCanSignIn(t *testing.T) {
 		// The database keeps an account that created others; this test deletes boss all the same.
 		fixture.exec("UPDATE accounts SET creator = 'second' WHERE creator = 'boss' AND username <> 'boss'")
 		if change == "" {
-			if answer := fixture.call("GET", "/api/v1/accounts", bearer(fixture.readToken)); answer.Code != http.StatusOK {
+			if answer := fixture.call("GET", "/api/v1/admin/users", bearer(fixture.readToken)); answer.Code != http.StatusOK {
 				t.Errorf("%s: status %d", why, answer.Code)
 			}
 			continue
 		}
 		fixture.exec(change)
 		for _, token := range []string{fixture.readToken, fixture.writeToken} {
-			wantError(t, why, fixture.call("GET", "/api/v1/accounts", bearer(token)), http.StatusUnauthorized)
+			wantError(t, why, fixture.call("GET", "/api/v1/admin/users", bearer(token)), http.StatusUnauthorized)
 		}
-		wantError(t, why, fixture.send("PATCH", "/api/v1/accounts/alice", bearer(fixture.writeToken), suspend), http.StatusUnauthorized)
+		wantError(t, why, fixture.send("PATCH", "/api/v1/admin/users/alice", bearer(fixture.writeToken), suspend), http.StatusUnauthorized)
 		if fixture.isSuspended("alice") {
 			t.Errorf("%s: its token suspended alice", why)
 		}
@@ -438,8 +485,8 @@ func TestTokenCountsOnlyWhileItsOwnerCanSignIn(t *testing.T) {
 func TestATokenReachesTheLevelsItsOwnerHas(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.exec("UPDATE accounts SET role = 'reseller' WHERE username = 'boss'")
-	wantError(t, "an admin made reseller", fixture.call("GET", "/api/v1/accounts", bearer(fixture.readToken)), http.StatusForbidden)
-	wantError(t, "an admin made reseller", fixture.send("PATCH", "/api/v1/accounts/alice", bearer(fixture.writeToken), suspend), http.StatusForbidden)
+	wantError(t, "an admin made reseller", fixture.call("GET", "/api/v1/admin/users", bearer(fixture.readToken)), http.StatusForbidden)
+	wantError(t, "an admin made reseller", fixture.send("PATCH", "/api/v1/admin/users/alice", bearer(fixture.writeToken), suspend), http.StatusForbidden)
 	if fixture.isSuspended("alice") {
 		t.Error("the token of a reseller suspended alice at Admin level")
 	}
@@ -447,9 +494,9 @@ func TestATokenReachesTheLevelsItsOwnerHas(t *testing.T) {
 
 func TestSuspendAndUnsuspendSetTheMarkOutright(t *testing.T) {
 	fixture := newFixture(t)
-	patch := func(username, body string) Account {
+	patch := func(username, body string) ManagedAccount {
 		t.Helper()
-		return decode[Account](t, fixture.send("PATCH", "/api/v1/accounts/"+username, bearer(fixture.writeToken), body))
+		return decode[ManagedAccount](t, fixture.send("PATCH", addressOf(username), bearer(fixture.writeToken), body))
 	}
 
 	for range 2 {
@@ -497,9 +544,9 @@ func TestABodyThatIsNotTheRoutesIsRefused(t *testing.T) {
 		`[{"suspended":true}]`:                 http.StatusBadRequest,
 		`{"suspended":"yes"}`:                  http.StatusBadRequest,
 	} {
-		wantError(t, "the body "+body, fixture.send("PATCH", "/api/v1/accounts/alice", write, body), status)
+		wantError(t, "the body "+body, fixture.send("PATCH", "/api/v1/admin/users/alice", write, body), status)
 	}
-	asForm := httptest.NewRequest("PATCH", "/api/v1/accounts/alice", strings.NewReader("suspended=true"))
+	asForm := httptest.NewRequest("PATCH", "/api/v1/admin/users/alice", strings.NewReader("suspended=true"))
 	asForm.RemoteAddr = testAddress
 	asForm.Header.Set("Authorization", write)
 	asForm.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -515,14 +562,14 @@ func TestAReadTokenChangesNothing(t *testing.T) {
 	fixture := newFixture(t)
 	read := bearer(fixture.readToken)
 	for _, username := range []string{"alice", "nobody"} {
-		wantError(t, "a read token on "+username, fixture.send("PATCH", "/api/v1/accounts/"+username, read, suspend), http.StatusForbidden)
+		wantError(t, "a read token on "+username, fixture.send("PATCH", addressOf(username), read, suspend), http.StatusForbidden)
 	}
-	wantError(t, "a read token signs in as", fixture.send("POST", "/api/v1/accounts/hostco/sessions", read, `{"level":"admin"}`), http.StatusForbidden)
+	wantError(t, "a read token signs in as", fixture.send("POST", "/api/v1/admin/resellers/hostco/sessions", read, `{}`), http.StatusForbidden)
 	if fixture.isSuspended("alice") || len(fixture.entries()) != 0 {
 		t.Errorf("a read token suspended alice or wrote to Activity: %+v", fixture.entries())
 	}
 	// It reads like the other one.
-	if answer := fixture.call("GET", "/api/v1/accounts/alice", read); answer.Code != http.StatusOK {
+	if answer := fixture.call("GET", "/api/v1/admin/users/alice", read); answer.Code != http.StatusOK {
 		t.Errorf("a read token reads alice: status %d", answer.Code)
 	}
 }
@@ -531,15 +578,15 @@ func TestWhatTheAccountServiceRefuses(t *testing.T) {
 	fixture := newFixture(t)
 	write := bearer(fixture.writeToken)
 	// The owner's own account and one that does not exist get the same answer.
-	itself := fixture.send("PATCH", "/api/v1/accounts/boss", write, suspend)
-	nobody := fixture.send("PATCH", "/api/v1/accounts/nobody", write, suspend)
+	itself := fixture.send("PATCH", "/api/v1/admin/admins/boss", write, suspend)
+	nobody := fixture.send("PATCH", "/api/v1/admin/admins/nobody", write, suspend)
 	wantError(t, "the owner itself", itself, http.StatusForbidden)
 	wantError(t, "no such account", nobody, http.StatusForbidden)
 	if itself.Body.String() != nobody.Body.String() {
 		t.Errorf("the answers differ: %s and %s", itself.Body, nobody.Body)
 	}
-	wantError(t, "reading no such account", fixture.call("GET", "/api/v1/accounts/nobody", write), http.StatusForbidden)
-	wantError(t, "a name with characters of no username", fixture.send("PATCH", "/api/v1/accounts/%3Cb%3E", write, suspend), http.StatusForbidden)
+	wantError(t, "reading no such account", fixture.call("GET", "/api/v1/admin/users/nobody", write), http.StatusForbidden)
+	wantError(t, "a name with characters of no username", fixture.send("PATCH", "/api/v1/admin/users/%3Cb%3E", write, suspend), http.StatusForbidden)
 
 	for _, entry := range fixture.entries() {
 		t.Errorf("a refused request wrote to Activity: %+v", entry)
@@ -560,7 +607,7 @@ func TestARefusalByARuleIs422WithItsSentence(t *testing.T) {
 func TestAFailureOfThePanelIs500AndAFailedEntry(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.exec("CREATE TRIGGER refuse_the_mark BEFORE UPDATE OF suspended ON accounts BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
-	answer := fixture.send("PATCH", "/api/v1/accounts/alice", bearer(fixture.writeToken), suspend)
+	answer := fixture.send("PATCH", "/api/v1/admin/users/alice", bearer(fixture.writeToken), suspend)
 	wantError(t, "a failure", answer, http.StatusInternalServerError)
 	if strings.Contains(answer.Body.String(), "the disk is full") {
 		t.Errorf("the answer says why the panel failed: %s", answer.Body)
@@ -568,7 +615,7 @@ func TestAFailureOfThePanelIs500AndAFailedEntry(t *testing.T) {
 	entries := fixture.entries()
 	// The handler may have failed before it looked at the account in the address, so the entry
 	// is the owner's, as a failed page of the owner's is.
-	if len(entries) != 1 || entries[0].What != "Change an account" || entries[0].For != "boss" || entries[0].Result != activity.Failed {
+	if len(entries) != 1 || entries[0].What != "Change user" || entries[0].For != "boss" || entries[0].Result != activity.Failed {
 		t.Errorf("Activity holds %+v, want one failed entry without the name in the address", entries)
 	}
 }
@@ -577,16 +624,16 @@ func TestWrongTokensBlockTheirAddress(t *testing.T) {
 	fixture := newFixture(t)
 	const limit = 10
 	for count := 1; count <= limit; count++ {
-		wantError(t, "a wrong token", fixture.call("GET", "/api/v1/accounts", bearer("spt_wrong")), http.StatusUnauthorized)
+		wantError(t, "a wrong token", fixture.call("GET", "/api/v1/admin/users", bearer("spt_wrong")), http.StatusUnauthorized)
 	}
 	wantError(t, "the right token after ten wrong ones from its address",
-		fixture.call("GET", "/api/v1/accounts", bearer(fixture.readToken)), http.StatusTooManyRequests)
+		fixture.call("GET", "/api/v1/admin/users", bearer(fixture.readToken)), http.StatusTooManyRequests)
 	wantError(t, "a change after ten wrong ones",
-		fixture.send("PATCH", "/api/v1/accounts/alice", bearer(fixture.writeToken), suspend), http.StatusTooManyRequests)
+		fixture.send("PATCH", "/api/v1/admin/users/alice", bearer(fixture.writeToken), suspend), http.StatusTooManyRequests)
 	if fixture.isSuspended("alice") {
 		t.Error("a request from a blocked address suspended alice")
 	}
-	if answer := fixture.callFrom("198.51.100.20:1000", "GET", "/api/v1/accounts", bearer(fixture.readToken)); answer.Code != http.StatusOK {
+	if answer := fixture.callFrom("198.51.100.20:1000", "GET", "/api/v1/admin/users", bearer(fixture.readToken)); answer.Code != http.StatusOK {
 		t.Errorf("the right token from another address: status %d", answer.Code)
 	}
 }
@@ -627,8 +674,8 @@ func TestASessionThroughTheAPI(t *testing.T) {
 	if session.Account.Username != "alice" || session.ActingFor != "" || !slices.Equal(session.Levels, []string{"user"}) {
 		t.Errorf("the session is %+v", session)
 	}
-	wantError(t, "a user at Admin level", fixture.call("GET", "/api/v1/accounts", alice), http.StatusForbidden)
-	wantError(t, "a user reads an account at Admin level", fixture.call("GET", "/api/v1/accounts/alice", alice), http.StatusForbidden)
+	wantError(t, "a user at Admin level", fixture.call("GET", "/api/v1/admin/users", alice), http.StatusForbidden)
+	wantError(t, "a user reads an account at Admin level", fixture.call("GET", "/api/v1/admin/users/alice", alice), http.StatusForbidden)
 
 	if answer := fixture.call("DELETE", "/api/v1/session", alice); answer.Code != http.StatusNoContent {
 		t.Fatalf("signing out: status %d (%s)", answer.Code, answer.Body)
@@ -687,7 +734,7 @@ func TestAResellerMakesADeployTokenOfItsUsersDomain(t *testing.T) {
 func TestSignInAsKeepsTheOwnSession(t *testing.T) {
 	fixture := newFixture(t)
 	hostco := bearer(fixture.prepareSignIn("hostco"))
-	acting := decodeAt[SignedIn](t, fixture.send("POST", "/api/v1/accounts/alice/sessions", hostco, `{"level":"reseller"}`), http.StatusCreated)
+	acting := decodeAt[SignedIn](t, fixture.send("POST", "/api/v1/reseller/users/alice/sessions", hostco, `{}`), http.StatusCreated)
 	asAlice := bearer(acting.Token)
 
 	session := decode[Session](t, fixture.call("GET", "/api/v1/session", asAlice))
@@ -697,12 +744,12 @@ func TestSignInAsKeepsTheOwnSession(t *testing.T) {
 	if own := decode[Session](t, fixture.call("GET", "/api/v1/session", hostco)); own.Account.Username != "hostco" {
 		t.Errorf("hostco's own session is %+v", own)
 	}
-	wantError(t, "acting, a third account", fixture.send("POST", "/api/v1/accounts/bob/sessions", asAlice, `{"level":"reseller"}`), http.StatusForbidden)
+	wantError(t, "acting, a third account", fixture.send("POST", "/api/v1/reseller/users/bob/sessions", asAlice, `{}`), http.StatusForbidden)
 	wantError(t, "acting, the tokens", fixture.call("GET", "/api/v1/tokens", asAlice), http.StatusForbidden)
-	wantError(t, "a level the caller has not", fixture.send("POST", "/api/v1/accounts/alice/sessions", hostco, `{"level":"admin"}`), http.StatusUnprocessableEntity)
+	wantError(t, "a level the caller has not", fixture.send("POST", "/api/v1/admin/users/alice/sessions", hostco, `{}`), http.StatusForbidden)
 
 	// A token that does everything signs in as too.
-	byToken := decodeAt[SignedIn](t, fixture.send("POST", "/api/v1/accounts/hostco/sessions", bearer(fixture.writeToken), `{"level":"admin"}`), http.StatusCreated)
+	byToken := decodeAt[SignedIn](t, fixture.send("POST", "/api/v1/admin/resellers/hostco/sessions", bearer(fixture.writeToken), `{}`), http.StatusCreated)
 	if session := decode[Session](t, fixture.call("GET", "/api/v1/session", bearer(byToken.Token))); session.Account.Username != "hostco" {
 		t.Errorf("the session of the token is %+v", session)
 	}
@@ -744,5 +791,59 @@ func TestTheDescriptionNamesEveryRoute(t *testing.T) {
 	slices.Sort(routes)
 	if !slices.Equal(described, routes) {
 		t.Errorf("the description names\n%v, the table\n%v", described, routes)
+	}
+}
+
+// Rule: a PATCH changes one thing: a body with a package and a suspension changes neither.
+func TestAPatchWithTwoChangesChangesNothing(t *testing.T) {
+	fixture := newFixture(t)
+	limits, err := json.Marshal(accounts.UnlimitedLimits())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fixture.exec("INSERT INTO packages (owner, kind, name, limits) VALUES ('boss', 'reseller', 'Platinum', ?)", string(limits))
+	path, write := "/api/v1/admin/resellers/hostco", bearer(fixture.writeToken)
+	answer := fixture.send("PATCH", path, write, `{"package":"Platinum","suspended":true}`)
+	wantError(t, "a package and a suspension", answer, http.StatusUnprocessableEntity)
+	if fixture.isSuspended("hostco") || len(fixture.entries()) != 0 {
+		t.Errorf("a refused PATCH suspended hostco or wrote to Activity: %+v", fixture.entries())
+	}
+	// Alone, the package is one hostco may be given.
+	if given := decode[ManagedAccount](t, fixture.send("PATCH", path, write, `{"package":"Platinum"}`)); given.Package != "Platinum" {
+		t.Errorf("after giving the package hostco is %+v", given)
+	}
+}
+
+// Rule: setting limits replaces every one, so a body that leaves one out is refused on its name.
+func TestLimitsLeftOutAreRefused(t *testing.T) {
+	fixture := newFixture(t)
+	path := "/api/v1/admin/resellers/hostco/limits"
+	write := bearer(fixture.writeToken)
+	before := fixture.call("GET", "/api/v1/admin/resellers/hostco", write).Body.String()
+	full, err := json.Marshal(LimitsOf(accounts.UnlimitedLimits()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var fields map[string]any
+	if err := json.Unmarshal(full, &fields); err != nil {
+		t.Fatal(err)
+	}
+	delete(fields, "disk_space")
+	withoutOne, err := json.Marshal(fields)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer := fixture.send("PUT", path, write, string(withoutOne))
+	wantError(t, "a limit left out", answer, http.StatusUnprocessableEntity)
+	if !strings.Contains(answer.Body.String(), `"field":"disk_space"`) {
+		t.Errorf("the refusal is %s, want it on disk_space", answer.Body)
+	}
+	if after := fixture.call("GET", "/api/v1/admin/resellers/hostco", write).Body.String(); after != before {
+		t.Errorf("a refused body changed hostco:\n%s\n%s", before, after)
+	}
+	// The whole body is taken, and the account then names no package.
+	changed := decode[ManagedAccount](t, fixture.send("PUT", path, write, string(full)))
+	if changed.Package != "" || changed.Limits.Domains != nil {
+		t.Errorf("after setting every limit hostco is %+v", changed)
 	}
 }

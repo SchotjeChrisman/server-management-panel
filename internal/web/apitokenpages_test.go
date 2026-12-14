@@ -105,14 +105,14 @@ func TestCreateTokenShowsTheTokenOnce(t *testing.T) {
 
 	// The token works at once, and using it shows on the list.
 	clock.advance(2 * time.Minute)
-	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/accounts", token), http.StatusOK)
+	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/admin/users", token), http.StatusOK)
 	wantAll(t, boss.get("/admin/api-tokens").Body.String(), `data-label="Last used">`+momentText(clock.Now())+`</td>`)
 
 	// Past its end the list says so in place of the date.
 	clock.advance(91 * 24 * time.Hour)
 	boss = panel.visitorAs("boss")
 	wantAll(t, boss.get("/admin/api-tokens").Body.String(), `data-label="Expires">`+statusLabel("pf-m-red", "Expired")+`</td>`)
-	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/accounts", token), http.StatusUnauthorized)
+	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/admin/users", token), http.StatusUnauthorized)
 }
 
 func TestCreateTokenAsksForTheCurrentPassword(t *testing.T) {
@@ -197,13 +197,13 @@ func TestTokensAreTheirOwnersOnly(t *testing.T) {
 	if panel.state() != before {
 		t.Fatal("a refused revoke changed what is stored")
 	}
-	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/accounts", token), http.StatusOK)
+	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/admin/users", token), http.StatusOK)
 
 	wantRedirect(t, boss.post("/admin/api-tokens/revoke", url.Values{"token": {id}}), "/admin/api-tokens?notice=token-revoked")
 	revoked := boss.get("/admin/api-tokens?notice=token-revoked").Body.String()
 	wantAll(t, revoked, "Token revoked")
 	wantNone(t, revoked, "Deploy from CI")
-	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/accounts", token), http.StatusUnauthorized)
+	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/admin/users", token), http.StatusUnauthorized)
 	wantStatus(t, boss.post("/admin/api-tokens/revoke", url.Values{"token": {id}}), http.StatusForbidden)
 }
 
@@ -218,7 +218,7 @@ func TestAPIBehindThePanel(t *testing.T) {
 	token := boss.createToken("Deploy from CI", "everything", "boss")
 	readOnly := boss.createToken("Monitoring", "read", "boss")
 
-	listed := panel.withToken(http.MethodGet, "/api/v1/accounts?role=user", token)
+	listed := panel.withToken(http.MethodGet, "/api/v1/admin/users", token)
 	wantStatus(t, listed, http.StatusOK)
 	wantAll(t, listed.Body.String(), `"username":"alice"`, `"username":"carol"`)
 	if contentType := listed.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
@@ -226,27 +226,27 @@ func TestAPIBehindThePanel(t *testing.T) {
 	}
 
 	// Rule: cookies are not looked at under /api/: a session without a token is nobody.
-	withCookie := boss.get("/api/v1/accounts")
+	withCookie := boss.get("/api/v1/admin/users")
 	wantStatus(t, withCookie, http.StatusUnauthorized)
 	if withCookie.Header().Get("WWW-Authenticate") != "Bearer" || !strings.Contains(withCookie.Body.String(), `{"error":"`) {
 		t.Errorf("a cookie alone: %q with the header %q", withCookie.Body, withCookie.Header().Get("WWW-Authenticate"))
 	}
-	wantStatus(t, boss.post("/api/v1/accounts/alice", nil), http.StatusUnauthorized)
+	wantStatus(t, boss.post("/api/v1/admin/users/alice/sessions", nil), http.StatusUnauthorized)
 	if panel.account("alice").Suspended {
 		t.Fatal("a session cookie suspended an account through the API")
 	}
 
 	// The host rule stands before the API as before every page.
-	underOtherName := httptest.NewRequest(http.MethodGet, "/api/v1/accounts", nil)
+	underOtherName := httptest.NewRequest(http.MethodGet, "/api/v1/admin/users", nil)
 	underOtherName.Host = "evil.example"
 	underOtherName.Header.Set("Authorization", "Bearer "+token)
 	answer := httptest.NewRecorder()
 	panel.handler.ServeHTTP(answer, arrivingAt(underOtherName, publicAddress))
 	wantMisdirected(t, answer, "the API under a name that is not the panel's")
 
-	wantStatus(t, panel.withTokenSending(http.MethodPatch, "/api/v1/accounts/alice", readOnly, suspendBody), http.StatusForbidden)
+	wantStatus(t, panel.withTokenSending(http.MethodPatch, "/api/v1/admin/users/alice", readOnly, suspendBody), http.StatusForbidden)
 	count := len(panel.logged())
-	wantStatus(t, panel.withTokenSending(http.MethodPatch, "/api/v1/accounts/alice", token, suspendBody), http.StatusOK)
+	wantStatus(t, panel.withTokenSending(http.MethodPatch, "/api/v1/admin/users/alice", token, suspendBody), http.StatusOK)
 	if !panel.account("alice").Suspended {
 		t.Fatal("the token did not suspend alice")
 	}
@@ -259,7 +259,7 @@ func TestAPIBehindThePanel(t *testing.T) {
 	if changed.Code >= http.StatusBadRequest {
 		t.Fatalf("changing the password: status %d", changed.Code)
 	}
-	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/accounts/boss", token), http.StatusOK)
+	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/admin/admins/boss", token), http.StatusOK)
 }
 
 // Rule: Create token offers the third kind with a finished domain; the list names the domain as
@@ -294,6 +294,6 @@ func TestADeployTokenThroughThePanel(t *testing.T) {
 	wantAll(t, panel.withToken(http.MethodGet, "/api/v1/domains/alice.example.org/deployments/1", token).Body.String(),
 		`"commit":"`+testCommit+`"`, `"message":"From CI"`, `"result":"ended well"`)
 
-	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/accounts", token), http.StatusForbidden)
-	wantStatus(t, panel.withTokenSending(http.MethodPatch, "/api/v1/accounts/alice", token, suspendBody), http.StatusForbidden)
+	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/admin/users", token), http.StatusForbidden)
+	wantStatus(t, panel.withTokenSending(http.MethodPatch, "/api/v1/admin/users/alice", token, suspendBody), http.StatusForbidden)
 }

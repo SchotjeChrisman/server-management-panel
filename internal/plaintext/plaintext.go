@@ -24,11 +24,14 @@ const (
 	browserLineEnd = "\r\n"
 )
 
+// MessageNotText is the refusal of bytes that are no UTF-8.
+const MessageNotText = "This is not text the panel can store."
+
 // Check returns the text as it is to be stored, or an error that is a sentence to show under the
 // field. Nothing is trimmed. Browsers send CR LF for a line end; it is stored as a line feed.
 func (rule Rule) Check(typed string) (stored string, err error) {
 	if !utf8.ValidString(typed) {
-		return "", errors.New("This is not text the panel can store.")
+		return "", errors.New(MessageNotText)
 	}
 	stored = typed
 	if rule.SeveralLines {

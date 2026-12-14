@@ -2,7 +2,6 @@ package web
 
 import (
 	"net/http"
-	"net/url"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/api"
@@ -28,15 +27,11 @@ func (pages accountPages) signInAsButtons(r *http.Request, actor, account accoun
 
 // signInAs ends the actor's own session and begins one of the account in the path, in which
 // the actor works as that account. There is no way back but signing out and in again.
-func (pages accountPages) signInAs(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	// These pages are about one role, so the address of a reseller does not sign in as a user.
-	account, found := pages.accountInPath(w, r, actor)
-	if !found {
-		return
-	}
+func (pages accountPages) signInAs(w http.ResponseWriter, r *http.Request, _ accounts.Account) {
+	// These pages are about one role, so the API does not sign in as a user at the address of a reseller.
 	var signedIn api.SignedIn
-	form := api.SignInAsForm{Level: string(pages.level), EndOwnSession: true}
-	err := pages.site.callAPI(r, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(account.Username)+"/sessions", form, &signedIn)
+	form := api.SignInAsForm{EndOwnSession: true}
+	err := pages.site.callAPI(r, http.MethodPost, pages.apiPath(r.PathValue("username"), "sessions"), form, &signedIn)
 	if err != nil {
 		answerServiceError(w, err)
 		return

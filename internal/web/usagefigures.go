@@ -7,6 +7,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/carerules"
 	"serverpanel/internal/usage"
 )
@@ -17,32 +18,32 @@ import (
 
 // usageColumns are the Bandwidth and Disk columns of a list of accounts, each figure against the
 // account's limit.
-func usageColumns(figures usage.Figures) []listColumn[accounts.Account] {
-	bandwidthOf := func(account accounts.Account) (usage.Figure, accounts.Limit) {
-		return figures.Of(account.Username).Bandwidth, account.Limits.BandwidthMB
+func usageColumns() []listColumn[api.ManagedAccount] {
+	bandwidthOf := func(account api.ManagedAccount) (usage.Figure, accounts.Limit) {
+		return account.Usage.Bandwidth.Counted(), account.Limits.AccountLimits().BandwidthMB
 	}
-	diskOf := func(account accounts.Account) (usage.Figure, accounts.Limit) {
-		return figures.Of(account.Username).Disk, account.Limits.DiskSpaceMB
+	diskOf := func(account api.ManagedAccount) (usage.Figure, accounts.Limit) {
+		return account.Usage.Disk.Counted(), account.Limits.AccountLimits().DiskSpaceMB
 	}
-	return []listColumn[accounts.Account]{
+	return []listColumn[api.ManagedAccount]{
 		figureColumn("bandwidth", "Bandwidth", bandwidthOf),
 		figureColumn("disk", "Disk", diskOf),
 	}
 }
 
 // figureColumn shows an account's figure against its limit, sorted by the figure.
-func figureColumn(key, title string, figureOf func(accounts.Account) (usage.Figure, accounts.Limit)) listColumn[accounts.Account] {
-	bytesOf := func(account accounts.Account) int64 {
+func figureColumn(key, title string, figureOf func(api.ManagedAccount) (usage.Figure, accounts.Limit)) listColumn[api.ManagedAccount] {
+	bytesOf := func(account api.ManagedAccount) int64 {
 		used, _ := figureOf(account)
 		return used.Bytes
 	}
-	return listColumn[accounts.Account]{
+	return listColumn[api.ManagedAccount]{
 		Key: key, Title: title,
-		Cell: func(account accounts.Account) Cell {
+		Cell: func(account api.ManagedAccount) Cell {
 			used, limit := figureOf(account)
 			return Cell{Text: used.OfLimitText(limit)}
 		},
-		Compare: func(a, b accounts.Account) int { return cmp.Compare(bytesOf(a), bytesOf(b)) },
+		Compare: func(a, b api.ManagedAccount) int { return cmp.Compare(bytesOf(a), bytesOf(b)) },
 	}
 }
 

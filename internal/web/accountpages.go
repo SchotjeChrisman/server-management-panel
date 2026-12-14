@@ -2,9 +2,10 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 
 	"serverpanel/internal/accounts"
-	"serverpanel/internal/usage"
+	"serverpanel/internal/api"
 )
 
 // accountPages is the pages about the accounts of one role at one level: the list with its
@@ -22,9 +23,9 @@ type accountPages struct {
 
 	list            Link // the list; the suspend and delete routes and the account pages are below its path
 	listDescription string
-	searchLabel     string                         // what the list's empty search box says: "Find a reseller"
-	columns         []listColumn[accounts.Account] // the columns between the name and the status: emailColumn and the others
-	listLinks       []Link                         // other pages, linked after the buttons above the list
+	searchLabel     string                           // what the list's empty search box says: "Find a reseller"
+	columns         []listColumn[api.ManagedAccount] // the columns between the name and the status: emailColumn and the others
+	listLinks       []Link                           // other pages, linked after the buttons above the list
 
 	create            Link // the create form; no Path: these accounts are not created here
 	createDescription string
@@ -59,9 +60,13 @@ func (pages accountPages) addRoutes(mux *http.ServeMux) {
 	at := func(handler levelHandler) http.Handler {
 		return pages.site.at(pages.level, handler)
 	}
-	mux.Handle("GET "+pages.list.Path, at(pages.showList))
-	mux.Handle("POST "+pages.suspendPath(), at(pages.suspend))
-	mux.Handle("POST "+pages.deletePath(), at(pages.delete))
+	// The pages that call the API write no Activity of their own: the API does.
+	through := func(handler levelHandler) http.Handler {
+		return pages.site.through(pages.level, handler)
+	}
+	mux.Handle("GET "+pages.list.Path, through(pages.showList))
+	mux.Handle("POST "+pages.suspendPath(), through(pages.suspend))
+	mux.Handle("POST "+pages.deletePath(), through(pages.delete))
 	mux.Handle("POST "+pages.messagePath(), at(pages.writeMessage))
 	mux.Handle("POST "+pages.sendMessagePath(), at(pages.sendMessage))
 	if pages.create.Path != "" {
@@ -73,13 +78,13 @@ func (pages accountPages) addRoutes(mux *http.ServeMux) {
 	}
 	// Nobody signs in as an admin.
 	if pages.role != accounts.RoleAdmin {
-		mux.Handle("POST "+pages.signInAsPath("{username}"), pages.site.through(pages.level, pages.signInAs))
+		mux.Handle("POST "+pages.signInAsPath("{username}"), through(pages.signInAs))
 	}
 	if pages.hasAccountPages {
-		mux.Handle("GET "+pages.accountPath("{username}"), at(pages.showAccount))
-		mux.Handle("GET "+pages.modifyPath("{username}"), at(pages.modifyForm))
-		mux.Handle("POST "+pages.modifyPath("{username}"), at(pages.modify))
-		mux.Handle("POST "+pages.commentsPath("{username}"), at(pages.saveComments))
+		mux.Handle("GET "+pages.accountPath("{username}"), through(pages.showAccount))
+		mux.Handle("GET "+pages.modifyPath("{username}"), through(pages.modifyForm))
+		mux.Handle("POST "+pages.modifyPath("{username}"), through(pages.modify))
+		mux.Handle("POST "+pages.commentsPath("{username}"), through(pages.saveComments))
 	}
 }
 
@@ -104,11 +109,25 @@ func (pages accountPages) home() Link {
 	return levelLink(pages.level)
 }
 
-func statusOf(account accounts.Account, figures usage.Figures) Status {
+// apiPath is the address of these accounts in the API, or with a username of one of them.
+func (pages accountPages) apiPath(username ...string) string {
+	path := "/api/v1/" + string(pages.level) + "/" + string(pages.role) + "s"
+	for _, name := range username {
+		path += "/" + url.PathEscape(name)
+	}
+	return path
+}
+
+// asTarget is an account of the API as the rules of accounts.May read it.
+func asTarget(account api.ManagedAccount) accounts.Account {
+	return accounts.Account{Username: account.Username, Role: accounts.Role(account.Role), Creator: account.Creator}
+}
+
+func statusOf(account api.ManagedAccount) Status {
 	switch {
 	case account.NotFinished:
 		return NotFinished
-	case account.Suspended && figures.IsSuspendedForBandwidth(account.Username):
+	case account.Suspended && account.SuspendedForBandwidth:
 		return SuspendedForBandwidth
 	case account.Suspended:
 		return Suspended
@@ -120,9 +139,9 @@ func statusOf(account accounts.Account, figures usage.Figures) Status {
 // by hand, and for an admin.
 const handSetLimits = "Custom"
 
-func packageText(account accounts.Account) string {
-	if account.PackageName == "" {
+func packageText(packageName string) string {
+	if packageName == "" {
 		return handSetLimits
 	}
-	return account.PackageName
+	return packageName
 }
