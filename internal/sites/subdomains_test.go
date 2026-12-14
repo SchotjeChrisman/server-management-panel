@@ -9,23 +9,30 @@ import (
 	"serverpanel/internal/siterules"
 )
 
-// Rule: creating a subdomain makes its folder as the account, then writes the site again with
-// the subdomain in it and reloads the web server. The watcher is told of the three steps.
+// Rule: creating a subdomain makes its folder as the account, sends the zones with its record
+// and reloads the name server, then writes the site again with the subdomain in it and reloads
+// the web server. The watcher is told of the five steps. The zones' notice is the change's.
 func TestCreateSubdomain(t *testing.T) {
 	fixture := rowsFixture(t)
 	watcher := &follower{}
 
-	if err := createShop.change(fixture, watcher); err != nil {
-		t.Fatal(err)
+	fixture.zones.notice = "The zone kept a record."
+	notice, err := fixture.service.CreateSubdomain(ctx, fixture.account("alice"), domainOne, "shop", watcher)
+	if err != nil || notice != "The zone kept a record." {
+		t.Fatalf("creating a subdomain answered %q, %v, want the zones' notice", notice, err)
 	}
-	fixture.wantAsked("subdomain-folder shop of one.example.org of alice", siteOfOne+" subdomains=shop", "reload-web")
+	fixture.wantAsked("subdomain-folder shop of one.example.org of alice", "zones one.example.org", "reload-names", siteOfOne+" subdomains=shop", "reload-web")
 	fixture.wantHangingOn("one.example.org", "subdomains=shop")
 	watcher.want(t,
 		"begin one.example.org: Create folder /home/alice/domains/one.example.org/public_html/shop, "+
-			"Write web server configuration of one.example.org, Reload web server",
+			"Write DNS zones of one.example.org, Reload name server, Write web server configuration of one.example.org, Reload web server",
 		"step 0 ended, failed false: ", "step 1 ended, failed false: ", "step 2 ended, failed false: ",
+		"step 3 ended, failed false: ", "step 4 ended, failed false: ",
 		"end one.example.org, failed false",
 	)
+	if told := fixture.zones.events(); !strings.HasSuffix(told, ", subdomain shop added to one.example.org") {
+		t.Errorf("the zones were told %q", told)
+	}
 
 	counts, err := fixture.service.SubdomainCounts(ctx, "alice")
 	if err != nil || len(counts) != 1 || counts["one.example.org"] != 1 {
@@ -38,8 +45,11 @@ func TestCreateSubdomain(t *testing.T) {
 func TestCreateSubdomainRefused(t *testing.T) {
 	fixture := rowsFixture(t)
 	alice := fixture.account("alice")
-	fixture.add("alice", "shop.one.example.org", "example.net")
-	if err := fixture.service.CreateSubdomain(ctx, alice, "one.example.org", "blog", nil); err != nil {
+	fixture.add("alice", "shop.one.example.org")
+	// Added before the server's own names were closed to accounts that are not admins.
+	fixture.exec(`INSERT INTO domains (name, username, suspended, not_finished, memory_mb, upload_mb, run_seconds, opcache, show_errors)
+		VALUES ('example.net', 'alice', 0, 0, 256, 64, 60, 1, 0)`)
+	if err := errorOf(fixture.service.CreateSubdomain(ctx, alice, "one.example.org", "blog", nil)); err != nil {
 		t.Fatal(err)
 	}
 	if err := fixture.addPointer("alice", "two.example.org", "docs.one.example.org", true); err != nil {
@@ -64,7 +74,7 @@ func TestCreateSubdomainRefused(t *testing.T) {
 		{"example.net", "panel", "A site answers on panel.example.net already."},
 	}
 	for _, test := range tests {
-		err := fixture.service.CreateSubdomain(ctx, alice, test.domain, test.label, nil)
+		err := errorOf(fixture.service.CreateSubdomain(ctx, alice, test.domain, test.label, nil))
 		wantRefusedAt(t, err, FieldSubdomain, test.says)
 	}
 	fixture.wantAsked()
@@ -97,7 +107,7 @@ func TestSubdomainLimits(t *testing.T) {
 	)
 	fixture := rowsFixture(t)
 	create := func(username, domain, label string) error {
-		return fixture.service.CreateSubdomain(ctx, fixture.account(username), domain, label, nil)
+		return errorOf(fixture.service.CreateSubdomain(ctx, fixture.account(username), domain, label, nil))
 	}
 	// alice may have 2 over both her domains, hostco 3 with those of alice and alan.
 	for _, made := range [][3]string{{"alice", "one.example.org", "a"}, {"alice", "two.example.org", "b"}} {
@@ -144,29 +154,33 @@ func TestDeleteSubdomains(t *testing.T) {
 	fixture := rowsFixture(t)
 	alan := fixture.account("alan")
 	for _, label := range []string{"blog", "docs", "shop"} {
-		if err := fixture.service.CreateSubdomain(ctx, alan, "alan.example.org", label, nil); err != nil {
+		if err := errorOf(fixture.service.CreateSubdomain(ctx, alan, "alan.example.org", label, nil)); err != nil {
 			t.Fatal(err)
 		}
 	}
 	fixture.forgetAsked()
 	const siteOfAlan = "site alan.example.org of alan on " + sharedAddress + " cgi"
 
-	if err := fixture.service.DeleteSubdomains(ctx, alan, "alan.example.org", []string{"docs"}, false, nil); err != nil {
+	if err := errorOf(fixture.service.DeleteSubdomains(ctx, alan, "alan.example.org", []string{"docs"}, false, nil)); err != nil {
 		t.Fatal(err)
 	}
-	fixture.wantAsked(siteOfAlan+" subdomains=blog+shop", "reload-web")
+	fixture.wantAsked("zones alan.example.org", "reload-names", siteOfAlan+" subdomains=blog+shop", "reload-web")
 
 	fixture.forgetAsked()
 	watcher := &follower{}
-	if err := fixture.service.DeleteSubdomains(ctx, alan, "alan.example.org", []string{"shop", "blog"}, true, watcher); err != nil {
+	if err := errorOf(fixture.service.DeleteSubdomains(ctx, alan, "alan.example.org", []string{"shop", "blog"}, true, watcher)); err != nil {
 		t.Fatal(err)
 	}
-	fixture.wantAsked(siteOfAlan, "reload-web",
+	fixture.wantAsked("zones alan.example.org", "reload-names", siteOfAlan, "reload-web",
 		"remove-subdomain-folder blog of alan.example.org of alan", "remove-subdomain-folder shop of alan.example.org of alan")
 	fixture.wantHangingOn("alan.example.org", "")
 	if begun := watcher.told[0]; !strings.HasSuffix(begun, "Reload web server, Remove folder /home/alan/domains/alan.example.org/public_html/blog, "+
 		"Remove folder /home/alan/domains/alan.example.org/public_html/shop") {
 		t.Errorf("the watcher was told of the steps %q, want the two folders after the reload", begun)
+	}
+	// The zones are told of the subdomains that were rows, each once, in the order of their names.
+	if told := fixture.zones.events(); !strings.HasSuffix(told, "subdomains docs removed from alan.example.org, subdomains blog+shop removed from alan.example.org") {
+		t.Errorf("the zones were told %q", told)
 	}
 }
 
@@ -180,7 +194,7 @@ func TestDeleteSubdomainsWhoseFolderStays(t *testing.T) {
 	}{
 		"refused": {func(fixture *fixture, watcher *follower) { fixture.rootService.failures[removeSubdomain] = refusal },
 			"The server refused: the root service says no." + folderStays},
-		"stopped": {func(fixture *fixture, watcher *follower) { watcher.stopBefore = "one.example.org 2" }, stoppedSays + folderStays},
+		"stopped": {func(fixture *fixture, watcher *follower) { watcher.stopBefore = "one.example.org 4" }, stoppedSays + folderStays},
 	}
 	for name, test := range tests {
 		fixture := rowsFixture(t)
@@ -190,7 +204,7 @@ func TestDeleteSubdomainsWhoseFolderStays(t *testing.T) {
 		watcher := &follower{}
 		test.prepare(fixture, watcher)
 
-		err := fixture.service.DeleteSubdomains(ctx, fixture.account("alice"), "one.example.org", []string{"shop"}, true, watcher)
+		err := errorOf(fixture.service.DeleteSubdomains(ctx, fixture.account("alice"), "one.example.org", []string{"shop"}, true, watcher))
 		wantFailed(t, err, test.says)
 		if hanging := fixture.hangingOn("one.example.org"); hanging != "" {
 			t.Errorf("%s: after the web server loaded the site without it, the subdomain is back: %s", name, hanging)

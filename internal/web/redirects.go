@@ -48,14 +48,14 @@ var redirectsPage = rowsPage{
 		}
 		return table, nil
 	},
-	add: func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, form url.Values, watcher steps.Watcher) error {
+	add: func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, form url.Values, watcher steps.Watcher) (notice string, err error) {
 		// A kind that is no number becomes 0, which the rule of a redirect refuses at its field.
 		code, _ := strconv.Atoi(form.Get(sites.FieldCode))
 		redirect := sites.Redirect{Path: form.Get(sites.FieldPath), Destination: form.Get(sites.FieldDestination), Code: code}
-		return service.AddRedirect(ctx, actor, domain, redirect, watcher)
+		return "", site.sites.AddRedirect(ctx, actor, domain.Name, redirect, watcher)
 	},
-	remove: func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, ticked []string, form url.Values, watcher steps.Watcher) error {
-		return service.DeleteRedirects(ctx, actor, domain, ticked, watcher)
+	remove: func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, ticked []string, form url.Values, watcher steps.Watcher) (notice string, err error) {
+		return "", site.sites.DeleteRedirects(ctx, actor, domain.Name, ticked, watcher)
 	},
 	whatAdds: func(domain string, form url.Values) string {
 		return "Add redirect " + form.Get(sites.FieldPath) + " to " + domain

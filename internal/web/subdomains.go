@@ -52,11 +52,11 @@ var subdomainsPage = rowsPage{
 		}
 		return table, nil
 	},
-	add: func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, form url.Values, watcher steps.Watcher) error {
-		return service.CreateSubdomain(ctx, actor, domain, form.Get(sites.FieldSubdomain), watcher)
+	add: func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, form url.Values, watcher steps.Watcher) (notice string, err error) {
+		return site.sites.CreateSubdomain(ctx, actor, domain.Name, form.Get(sites.FieldSubdomain), watcher)
 	},
-	remove: func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, ticked []string, form url.Values, watcher steps.Watcher) error {
-		return service.DeleteSubdomains(ctx, actor, domain, ticked, form.Has(fieldRemoveContents), watcher)
+	remove: func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, ticked []string, form url.Values, watcher steps.Watcher) (notice string, err error) {
+		return site.sites.DeleteSubdomains(ctx, actor, domain.Name, ticked, form.Has(fieldRemoveContents), watcher)
 	},
 	whatAdds: func(domain string, form url.Values) string {
 		return "Create subdomain " + sites.SubdomainName(form.Get(sites.FieldSubdomain), domain)

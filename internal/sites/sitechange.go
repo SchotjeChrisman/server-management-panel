@@ -18,6 +18,9 @@ type siteChange struct {
 	write []statement
 	// undo puts the rows back as they were before write.
 	undo []statement
+	// zones is what the change did to the domain's zones, whose steps come right before the
+	// site is written.
+	zones ZoneChange
 	// before are the steps that come before the site is written, such as the folder of a new
 	// subdomain.
 	before []step
@@ -32,38 +35,45 @@ type siteChange struct {
 // runs once the job holds the server: it checks the request against the domain as it stands
 // then and says what changes.
 func (service *Service) changeSite(ctx context.Context, owner accounts.Account, name string, watcher steps.Watcher, prepare func(ctx context.Context, domain Domain) (siteChange, error)) error {
+	_, err := service.changeSiteWithNotice(ctx, owner, name, watcher, prepare)
+	return err
+}
+
+// changeSiteWithNotice is changeSite for a change that can change the domain's zones in a way
+// the page tells of: notice is the zones' sentence about it, or empty.
+func (service *Service) changeSiteWithNotice(ctx context.Context, owner accounts.Account, name string, watcher steps.Watcher, prepare func(ctx context.Context, domain Domain) (siteChange, error)) (notice string, err error) {
 	ctx, end, err := service.begin(ctx)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer end()
 
 	domain, err := service.finished(ctx, owner, name)
 	if err != nil {
-		return err
+		return "", err
 	}
 	change, err := prepare(ctx, domain)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err := service.writeAll(ctx, change.write); err != nil {
-		return err
+		return "", errors.Join(err, change.zones.putBack(ctx))
 	}
-	isLoaded, err := service.follow(ctx, domain, watcher, change)
+	loaded, err := service.follow(ctx, domain, watcher, change)
 	if err == nil {
-		return nil
+		return change.zones.Notice, nil
 	}
 	var failed *FailedError
-	if isLoaded {
+	if loaded.webServer {
 		if errors.As(err, &failed) {
 			failed.Reason += change.afterFailed
 		}
-		return err
+		return "", err
 	}
 	if errors.As(err, &failed) {
 		failed.Reason += nothingChanged
 	}
-	return errors.Join(err, service.writeAll(ctx, change.undo))
+	return "", errors.Join(err, service.writeAll(ctx, change.undo), change.zones.putBack(ctx), change.zones.sendAgainIfKept(ctx, loaded, err))
 }
 
 // finished returns the domain of an account that a change names. A domain that is not the
@@ -84,23 +94,36 @@ func errNotFinished(name string) error {
 	return &accounts.FieldError{Message: name + " is not finished: it can only be deleted."}
 }
 
-// follow has the server follow rows that were just written: the steps before, the site written
-// from the rows and loaded, the steps after. isLoaded says whether the web server loaded the
-// site, and so whether the server is what the rows say.
-func (service *Service) follow(ctx context.Context, domain Domain, watcher steps.Watcher, change siteChange) (isLoaded bool, err error) {
+// loadedParts says which services loaded a change that was followed, and whether its zones were
+// written for the name server.
+type loadedParts struct {
+	zonesWritten bool
+	nameServer   bool
+	webServer    bool
+}
+
+// follow has the server follow rows that were just written: the steps before, the zones sent
+// and loaded, the site written from the rows and loaded, the steps after. loaded says which
+// services loaded the change, and so whether they are what the rows say.
+func (service *Service) follow(ctx context.Context, domain Domain, watcher steps.Watcher, change siteChange) (loaded loadedParts, err error) {
 	writeSite, err := service.writeSite(ctx, domain)
 	if err != nil {
-		return false, err
+		return loadedParts{}, err
 	}
-	reload := service.reloadWebServer()
-	ask := reload.Run
-	reload.Run = func(ctx context.Context) ([]string, error) {
+	reload := notingDone(service.reloadWebServer(), &loaded.webServer)
+	err = run(ctx, watcher, domain.Name, nil, slices.Concat(change.before, change.zones.notingSteps(&loaded), []step{writeSite, reload}, change.after)...)
+	return loaded, err
+}
+
+// notingDone returns the step that also sets isDone once the step is done.
+func notingDone(original step, isDone *bool) step {
+	ask := original.Run
+	original.Run = func(ctx context.Context) ([]string, error) {
 		output, err := ask(ctx)
-		isLoaded = err == nil
+		*isDone = err == nil
 		return output, err
 	}
-	err = run(ctx, watcher, domain.Name, nil, slices.Concat(change.before, []step{writeSite, reload}, change.after)...)
-	return isLoaded, err
+	return original
 }
 
 // rowKind is how the rows of one table that hangs on a domain are read, named and written.

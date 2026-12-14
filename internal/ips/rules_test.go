@@ -244,3 +244,35 @@ func TestWhatIPAssignmentShows(t *testing.T) {
 		t.Errorf("a reseller asks for the IP manager: %v, want not allowed", err)
 	}
 }
+
+// Rule: an address that carries a name server cannot be taken from its reseller or deleted; its
+// status and its use for sites are not affected, and both lists show the name it carries.
+func TestAnAddressWithANameServerStays(t *testing.T) {
+	ctx := context.Background()
+	fixture := newFixture(t)
+	boss, hostco := fixture.account("boss"), fixture.account("hostco")
+	fixture.put(
+		Address{Address: serverAddress, Status: Server},
+		Address{Address: second, Status: Free},
+		Address{Address: third, Status: Free, Reseller: "hostco"},
+	)
+	fixture.nameServers = map[string]string{second: "ns1.boss.example", third: "ns2.hostco.example"}
+	before := fixture.list()
+
+	wantRefused(t, fixture.service.Unassign(ctx, boss, []string{third}), "", "203.0.113.12 carries the name server ns2.hostco.example. Delete its name servers first.")
+	wantRefused(t, fixture.service.Delete(ctx, boss, []string{second}, nil), "", "203.0.113.11 carries the name server ns1.boss.example. Delete its name servers first.")
+	fixture.wantList(before)
+	fixture.wantAsked()
+
+	if err := fixture.service.Share(ctx, hostco, []string{third}); err != nil {
+		t.Errorf("an address with a name server was not shared: %v", err)
+	}
+	all, err := fixture.service.All(ctx, boss)
+	if err != nil || len(all) != 3 || all[1].NameServer != "ns1.boss.example" || all[2].NameServer != "ns2.hostco.example" || all[0].NameServer != "" {
+		t.Errorf("the IP manager lists %+v (%v), want the names the addresses carry", all, err)
+	}
+	own, err := fixture.service.Of(ctx, hostco)
+	if err != nil || len(own) != 2 || own[1].NameServer != "ns2.hostco.example" {
+		t.Errorf("IP assignment lists %+v (%v), want the name the address carries", own, err)
+	}
+}

@@ -49,7 +49,7 @@ func TestRedirectRefused(t *testing.T) {
 	if err := fixture.service.AddPointer(ctx, alice, "one.example.org", Pointer{Name: "one.example.net"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.service.CreateSubdomain(ctx, alice, "one.example.org", "blog", nil); err != nil {
+	if err := errorOf(fixture.service.CreateSubdomain(ctx, alice, "one.example.org", "blog", nil)); err != nil {
 		t.Fatal(err)
 	}
 	fixture.forgetAsked()
@@ -116,7 +116,7 @@ func TestANameTheWholeSiteIsRedirectedToCannotBeAdded(t *testing.T) {
 
 	err := fixture.service.AddPointer(ctx, alice, "one.example.org", Pointer{Name: "one.example.net", Alias: true}, nil)
 	wantRefusedAt(t, err, FieldPointer, says)
-	wantRefusedAt(t, fixture.service.CreateSubdomain(ctx, alice, "two.example.org", "blog", nil), FieldSubdomain, says)
+	wantRefusedAt(t, errorOf(fixture.service.CreateSubdomain(ctx, alice, "two.example.org", "blog", nil)), FieldSubdomain, says)
 	fixture.wantAsked()
 
 	if err := fixture.service.AddPointer(ctx, alice, "two.example.org", Pointer{Name: "one.example.net", Alias: true}, nil); err != nil {

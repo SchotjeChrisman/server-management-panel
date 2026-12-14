@@ -43,6 +43,7 @@
 //	ipmanager.go       the IP manager of Admin level
 //	ipassignment.go    IP assignment of Reseller level
 //	ippages.go         what the two share
+//	nameservers.go     Name servers of Reseller level, on the addresses of IP assignment
 //
 // Messages and tickets:
 //

@@ -602,7 +602,7 @@ func TestHostnameOfASiteIsRefused(t *testing.T) {
 	if panel.state() != before {
 		t.Error("a refused hostname changed what is stored")
 	}
-	wantRedirect(t, boss.post("/admin/settings/server", serverCardFields("panel.alice.example.org")), "/admin/settings?notice=settings-saved")
+	wantRedirect(t, boss.post("/admin/settings/server", serverCardFields("panel.alice.example.net")), "/admin/settings?notice=settings-saved")
 }
 
 // Rule: the server follows the account: a suspended account's sites answer as suspended, those

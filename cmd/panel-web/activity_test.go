@@ -97,9 +97,9 @@ func TestStartUpRunIsWrittenToActivity(t *testing.T) {
 	anyUsername := func(string) error { return nil }
 	panel := startedPanel(t, data, accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now))
 
-	panel.bringWebServerInStep(context.Background())
+	panel.bringInStep(context.Background(), whatBringsWebServerInStep, panel.sites.BringInStep)
 
-	entry, found := entriesOf(t, panel.activity)[whatBringsInStep]
+	entry, found := entriesOf(t, panel.activity)[whatBringsWebServerInStep]
 	if !found || entry.What != "Bring the web server in step" || entry.For != activity.ForServer || entry.StartedBy != activity.StartedByPanel {
 		t.Fatalf("the entry of the start-up run is %+v, want it for the server and started by the panel", entry)
 	}
@@ -127,13 +127,33 @@ func TestStartUpRunThatDoesNotBeginIsWrittenToActivity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	panel.bringWebServerInStep(context.Background())
+	panel.bringInStep(context.Background(), whatBringsWebServerInStep, panel.sites.BringInStep)
 
 	entries, err := panel.activity.Entries(context.Background())
-	if err != nil || len(entries) != 1 || entries[0].What != whatBringsInStep || entries[0].Result != activity.Failed {
+	if err != nil || len(entries) != 1 || entries[0].What != whatBringsWebServerInStep || entries[0].Result != activity.Failed {
 		t.Fatalf("Activity holds %+v, %v, want the one failed entry of the run", entries, err)
 	}
 	if steps, err := panel.activity.Steps(context.Background(), entries[0].Number); err != nil || len(steps) != 0 {
 		t.Errorf("a run that did not begin has the steps %+v, %v", steps, err)
+	}
+}
+
+// Rule: after the web server's, the start-up run of the name server is written to Activity as
+// "Bring the name server in step", started by the panel, with its steps. One that fails is
+// logged as failed and the panel serves all the same: here no root service listens.
+func TestNameServerStartUpRunIsWrittenToActivity(t *testing.T) {
+	data := openTestData(t, t.TempDir())
+	anyUsername := func(string) error { return nil }
+	panel := startedPanel(t, data, accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now))
+
+	panel.bringInStep(context.Background(), whatBringsNameServerInStep, panel.zones.BringInStep)
+
+	entry, found := entriesOf(t, panel.activity)[whatBringsNameServerInStep]
+	if !found || entry.What != "Bring the name server in step" || entry.For != activity.ForServer || entry.StartedBy != activity.StartedByPanel || entry.Result != activity.Failed {
+		t.Fatalf("the entry of the name server's run is %+v, want it failed, for the server and started by the panel", entry)
+	}
+	steps, err := panel.activity.Steps(context.Background(), entry.Number)
+	if err != nil || len(steps) != 1 || steps[0].Phrase != "Reload name server" || steps[0].State != activity.StepFailed {
+		t.Errorf("the steps of the run are %+v, %v, want the reload of a server without domains, failed", steps, err)
 	}
 }

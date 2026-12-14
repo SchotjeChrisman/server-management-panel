@@ -22,6 +22,7 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/dns"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
@@ -62,6 +63,8 @@ type fakeRootService struct {
 	failPHPReload error
 	// failLogRotation is what write_log_rotation answers; nil: done.
 	failLogRotation error
+	// failNameServerReload is what reload_name_server answers; nil: done.
+	failNameServerReload error
 	// pools are the PHP pools as they were last written, by domain: "256/64/60 opcache=true
 	// errors=false", and behind it " extra=name:value+name:value" for a pool with extra lines.
 	pools map[string]string
@@ -296,6 +299,20 @@ func (fake *fakeRootService) RemoveErrorPage(ctx context.Context, fields rootapi
 	return nil, nil
 }
 
+// The three operations of the zones are not noted down: the zone pages show what the rows hold,
+// and package dns checks what is sent.
+func (fake *fakeRootService) WriteZones(ctx context.Context, fields rootapi.ZonesFields) ([]string, error) {
+	return nil, nil
+}
+
+func (fake *fakeRootService) RemoveZones(ctx context.Context, fields rootapi.DomainFields) ([]string, error) {
+	return nil, nil
+}
+
+func (fake *fakeRootService) ReloadNameServer(ctx context.Context) ([]string, error) {
+	return nil, fake.failNameServerReload
+}
+
 func (fake *fakeRootService) noteDown(request string) {
 	fake.lock.Lock()
 	defer fake.lock.Unlock()
@@ -390,15 +407,19 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
 	if err != nil {
 		t.Fatal(err)
 	}
-	addresses := ips.New(database, store, rootService, carriedByTheServer, func(ctx context.Context) (bool, error) { return sites.AnyExists(ctx, database) })
+	hasDomains := func(ctx context.Context) (bool, error) { return sites.AnyExists(ctx, database) }
+	nameServers := func(ctx context.Context) (map[string]string, error) { return dns.NamesByAddress(ctx, database) }
+	addresses := ips.New(database, store, rootService, carriedByTheServer, hasDomains, nameServers)
 	domains := sites.New(database, store, addresses, settingsStore, rootService, addressesInTestDNS, now)
+	zones := dns.New(database, store, addresses, settingsStore, domains, rootService, now)
+	domains.UseZones(zones)
 	service.CallBeforeDelete(func(ctx context.Context, username string) error {
 		if err := domains.RemoveSitesOf(ctx, username); err != nil {
 			return err
@@ -438,6 +459,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		Notifications:   notifications,
 		IPs:             addresses,
 		Sites:           domains,
+		DNS:             zones,
 		SiteLogs:        siteLogs,
 		PerlModules:     perlmodules.New([]string{perlFolder}, now),
 		API:             api.NewHandler(service, tokens, sessions, activityLog, now),

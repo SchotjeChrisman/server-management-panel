@@ -75,7 +75,9 @@ type fixture struct {
 	store      *accounts.Store
 	webServer  *fakeWebServer
 	hasDomains bool
-	service    *Service
+	// nameServers is the name of the name server each address carries.
+	nameServers map[string]string
+	service     *Service
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -97,7 +99,9 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	fixture := &fixture{t: t, database: database, store: store, webServer: &fakeWebServer{}}
-	fixture.service = New(database, store, fixture.webServer, carried, func(context.Context) (bool, error) { return fixture.hasDomains, nil })
+	hasDomains := func(context.Context) (bool, error) { return fixture.hasDomains, nil }
+	nameServers := func(context.Context) (map[string]string, error) { return fixture.nameServers, nil }
+	fixture.service = New(database, store, fixture.webServer, carried, hasDomains, nameServers)
 
 	fixture.addAccount("boss", accounts.RoleAdmin, "boss", accounts.UnlimitedLimits())
 	fixture.addAccount("hostco", accounts.RoleReseller, "boss", accounts.Limits{IPs: accounts.Limit{Value: 3}, ShareServerIP: true})

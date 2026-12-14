@@ -162,7 +162,10 @@ type Column struct {
 
 // Row is one row of a Table.
 type Row struct {
-	Key    string // what the row's tick box posts, such as the username
+	Key string // what the row's tick box posts, such as the username
+	// Label is what the tick box is called for screen readers after "Select"; empty: the Key.
+	// A key that means nothing to a person, such as a record's number, needs one.
+	Label  string
 	Ticked bool
 	Cells  []Cell  // in the order of the table's Columns
 	Menu   RowMenu // what can be done with this row alone; no Items: no menu

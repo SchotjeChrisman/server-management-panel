@@ -50,6 +50,9 @@ const (
 	noticeIPsShared     = "ips-shared"
 	noticeIPsFreed      = "ips-freed"
 
+	noticeNameServersCreated = "name-servers-created"
+	noticeNameServersDeleted = "name-servers-deleted"
+
 	noticeDomainAdded      = "domain-added"
 	noticeDomainsSuspended = "domains-suspended"
 	noticeDomainsDeleted   = "domains-deleted"
@@ -64,6 +67,10 @@ const (
 	noticeMimeTypesDeleted  = "mime-types-deleted"
 	noticeHandlerAdded      = "handler-added"
 	noticeHandlersDeleted   = "handlers-deleted"
+	noticeRecordAdded       = "record-added"
+	noticeRecordsDeleted    = "records-deleted"
+	noticeMXRecordAdded     = "mx-record-added"
+	noticeMXRecordsDeleted  = "mx-records-deleted"
 
 	noticeDirectoryProtected    = "directory-protected"
 	noticeProtectionRemoved     = "protection-removed"
@@ -114,6 +121,9 @@ var notices = map[string]Alert{
 	noticeIPsShared:     {Kind: Success, Title: "Addresses shared", Text: "Any number of your users can be given them."},
 	noticeIPsFreed:      {Kind: Success, Title: "Addresses freed"},
 
+	noticeNameServersCreated: {Kind: Success, Title: "Name servers created", Text: "The records ns1 and ns2 of the domain have the two addresses."},
+	noticeNameServersDeleted: {Kind: Success, Title: "Name servers deleted", Text: "The records ns1 and ns2 and the NS records that name them stay until they are changed on DNS records."},
+
 	noticeDomainAdded:      {Kind: Success, Title: "Domain added", Text: "Its site answers on the account's IP address."},
 	noticeDomainsSuspended: {Kind: Success, Title: "Suspension changed", Text: "Each ticked domain that was active is suspended, and each that was suspended is active again."},
 	noticeDomainsDeleted:   {Kind: Success, Title: "Domains deleted", Text: "The ticked domains are gone, with their sites and folders."},
@@ -128,6 +138,10 @@ var notices = map[string]Alert{
 	noticeMimeTypesDeleted:  {Kind: Success, Title: "Mime types deleted"},
 	noticeHandlerAdded:      {Kind: Success, Title: "Handler added"},
 	noticeHandlersDeleted:   {Kind: Success, Title: "Handlers deleted"},
+	noticeRecordAdded:       {Kind: Success, Title: "Record added"},
+	noticeRecordsDeleted:    {Kind: Success, Title: "Records deleted"},
+	noticeMXRecordAdded:     {Kind: Success, Title: "MX record added"},
+	noticeMXRecordsDeleted:  {Kind: Success, Title: "MX records deleted"},
 
 	noticeDirectoryProtected:    {Kind: Success, Title: "Protection saved", Text: "The folder asks for the password of one of its users."},
 	noticeProtectionRemoved:     {Kind: Success, Title: "Protection removed", Text: "The folder is open to everyone again, and its users are gone."},

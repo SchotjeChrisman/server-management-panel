@@ -15,7 +15,7 @@ func (service *Service) Of(ctx context.Context, actor accounts.Account) ([]Addre
 	if !accounts.HasLevel(actor.Role, accounts.LevelReseller) {
 		return nil, accounts.ErrNotAllowed
 	}
-	all, err := listed(ctx, service.database)
+	all, err := service.listedWithNames(ctx)
 	if err != nil {
 		return nil, err
 	}

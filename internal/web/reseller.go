@@ -51,6 +51,7 @@ func (site *site) addResellerRoutes(mux *http.ServeMux) {
 	}.addRoutes(mux)
 
 	site.addIPAssignmentRoutes(mux)
+	site.addNameServerRoutes(mux)
 	mux.Handle("GET "+messageAllUsersPage.Path, site.at(accounts.LevelReseller, site.messageAllUsersForm))
 	mux.Handle("POST "+messageAllUsersPage.Path, site.at(accounts.LevelReseller, site.messageAllUsers))
 	site.resellerMessages().addRoutes(mux)
@@ -90,7 +91,7 @@ func (site *site) resellerHome(w http.ResponseWriter, r *http.Request, actor acc
 		Content: Home{
 			Groups: []LinkGroup{
 				{Title: "Accounts", Links: []Link{createUserPage, usersPage, userPackagesPage, userPasswordsPage}},
-				{Title: "Your reseller account", Links: []Link{ipAssignmentPage}},
+				{Title: "Your reseller account", Links: []Link{ipAssignmentPage, nameServersPage}},
 				{Title: "Messages", Links: site.resellerMessageLinks(actor)},
 			},
 			PanelTitle: "Your reseller account",

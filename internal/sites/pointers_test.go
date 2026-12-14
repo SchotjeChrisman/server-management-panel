@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,15 +27,18 @@ func TestAddAndDeletePointers(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.wantAsked(
-		siteOfOne+" pointers=one.example.net", "reload-web",
-		siteOfOne+" pointers=alias.example.net(alias)+one.example.net", "reload-web",
+		"zones one.example.org", "reload-names", siteOfOne+" pointers=one.example.net", "reload-web",
+		"zones one.example.org", "reload-names", siteOfOne+" pointers=alias.example.net(alias)+one.example.net", "reload-web",
 	)
 
 	fixture.forgetAsked()
 	if err := fixture.service.DeletePointers(ctx, fixture.account("alice"), "one.example.org", []string{"alias.example.net"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	fixture.wantAsked(siteOfOne+" pointers=one.example.net", "reload-web")
+	fixture.wantAsked("zones one.example.org", "reload-names", siteOfOne+" pointers=one.example.net", "reload-web")
+	if told := fixture.zones.events(); !strings.HasSuffix(told, "pointers removed from one.example.org") {
+		t.Errorf("the zones were told %q, want the pointers removed last", told)
+	}
 
 	counts, err := fixture.service.PointerCounts(ctx, "alice")
 	if err != nil || len(counts) != 1 || counts["one.example.org"] != 1 {
@@ -55,7 +59,7 @@ func TestPointerNamesThatCollide(t *testing.T) {
 	if err := fixture.addPointer("alan", "alan.example.org", "alan.example.net", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.service.CreateSubdomain(ctx, fixture.account("alice"), "two.example.org", "shop", nil); err != nil {
+	if err := errorOf(fixture.service.CreateSubdomain(ctx, fixture.account("alice"), "two.example.org", "shop", nil)); err != nil {
 		t.Fatal(err)
 	}
 	fixture.forgetAsked()

@@ -35,12 +35,12 @@ var pointersPage = rowsPage{
 		}}
 	},
 	table: pointersTable,
-	add: func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, form url.Values, watcher steps.Watcher) error {
+	add: func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, form url.Values, watcher steps.Watcher) (notice string, err error) {
 		pointer := sites.Pointer{Name: form.Get(sites.FieldPointer), Alias: form.Has(fieldAlias)}
-		return service.AddPointer(ctx, actor, domain, pointer, watcher)
+		return "", site.sites.AddPointer(ctx, actor, domain.Name, pointer, watcher)
 	},
-	remove: func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, ticked []string, form url.Values, watcher steps.Watcher) error {
-		return service.DeletePointers(ctx, actor, domain, ticked, watcher)
+	remove: func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, ticked []string, form url.Values, watcher steps.Watcher) (notice string, err error) {
+		return "", site.sites.DeletePointers(ctx, actor, domain.Name, ticked, watcher)
 	},
 	whatAdds: func(domain string, form url.Values) string {
 		return "Add pointer " + form.Get(sites.FieldPointer) + " to " + domain

@@ -22,6 +22,7 @@
 //	pointsat.go      where DNS says a pointer leads
 //	accountsites.go  what follows a change of an account: its sites written again, or removed
 //	startup.go       bringing the web server in step when the panel starts
+//	zones.go         what the domains ask of their zones on the name server, which package dns keeps
 //
 // Add, Suspend, Delete and BringInStep take a steps.Watcher, which is told of every step and
 // can stop the job between two of them. The pages hand in the one of the Activity log, so this
@@ -188,6 +189,7 @@ type Service struct {
 	addresses   *ips.Service
 	settings    *settings.Store
 	rootService RootService
+	zones       Zones
 	names       *nameLookup
 
 	// running holds one token while a job runs: one job at a time for the whole server.
@@ -214,7 +216,7 @@ func (service *Service) Of(ctx context.Context, username string) ([]Domain, erro
 // Counts returns how many domains each account has, unfinished ones included. An account
 // without domains is not in it.
 func (service *Service) Counts(ctx context.Context) (map[string]int, error) {
-	all, err := service.all(ctx)
+	all, err := service.All(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -51,8 +51,16 @@ func checkUnassign(address Address) error {
 		return refused("%s is not assigned to a reseller.", address.Address)
 	case address.Status != Free:
 		return refused("%s is in use: only a free address can be taken back from its reseller.", address.Address)
+	case address.NameServer != "":
+		return refusedForNameServer(address)
 	}
 	return nil
+}
+
+// refusedForNameServer refuses to take away an address that carries a name server: the zones
+// that name it would lose their name server.
+func refusedForNameServer(address Address) error {
+	return refused("%s carries the name server %s. Delete its name servers first.", address.Address, address.NameServer)
 }
 
 // checkDelete: "Delete" removes an address that is free and that no reseller has. The server's
@@ -65,6 +73,8 @@ func checkDelete(address Address, isOnlyAddress, hasDomains bool) error {
 		return refused("%s is the server's address: it can be deleted only when it is the last address.", address.Address)
 	case address.Status == Server && (hasDomains || len(address.Accounts) > 0):
 		return refused("%s is the server's address: it can be deleted only when no account and no domain uses it.", address.Address)
+	case address.NameServer != "":
+		return refusedForNameServer(address)
 	}
 	return nil
 }

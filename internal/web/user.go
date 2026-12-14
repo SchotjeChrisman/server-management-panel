@@ -36,15 +36,24 @@ func (site *site) addUserRoutes(mux *http.ServeMux) {
 }
 
 // domainRowsPages are the pages that list rows of the chosen domain.
-var domainRowsPages = []rowsPage{subdomainsPage, pointersPage, redirectsPage, mimeTypesPage, handlersPage}
+var domainRowsPages = []rowsPage{subdomainsPage, pointersPage, redirectsPage, mimeTypesPage, handlersPage, dnsRecordsPage, mxRecordsPage}
 
 // userHomeGroups is what the home page of User level leads to, in the groups drawn. The pages
-// that work on a domain are there for an account that has one, each for the chosen domain. The
-// Message system of a reseller or an admin is at its own level.
-func (site *site) userHomeGroups(actor accounts.Account, domain string) []LinkGroup {
+// that work on a domain are there for an account that has one, each for the chosen domain; the
+// zone pages only where the account has DNS control over it. The Message system of a reseller
+// or an admin is at its own level.
+func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []LinkGroup {
+	domain := chosen.Name
+	isZoneOpen := domain != "" && hasDNSControl(actor, chosen)
 	own := []Link{domainSetupPage}
 	if domain != "" {
-		own = append(own, statisticsPage.link(domain), subdomainsPage.link(domain),
+		own = append(own, statisticsPage.link(domain), subdomainsPage.link(domain))
+	}
+	if isZoneOpen {
+		own = append(own, dnsRecordsPage.link(domain))
+	}
+	if domain != "" {
+		own = append(own,
 			Link{Name: errorPagesTitle, Path: errorPagesPath(domain)},
 			Link{Name: protectedDirectoriesTitle, Path: protectedDirectoriesPath(domain)})
 	}
@@ -59,7 +68,11 @@ func (site *site) userHomeGroups(actor accounts.Account, domain string) []LinkGr
 			perlModulesPage, {Name: phpSettingsTitle, Path: phpSettingsPath(domain)},
 		}
 	}
-	return []LinkGroup{{Title: "Your account", Links: own}, {Title: "Advanced tools", Links: advanced}}
+	groups := []LinkGroup{{Title: "Your account", Links: own}}
+	if isZoneOpen {
+		groups = append(groups, LinkGroup{Title: "E-mail", Links: []Link{mxRecordsPage.link(domain)}})
+	}
+	return append(groups, LinkGroup{Title: "Advanced tools", Links: advanced})
 }
 
 // userHome is the home page of User level. Its address may name the domain the account works
@@ -90,7 +103,7 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 		Description: description,
 		Choice:      domainChoice(own, domain),
 		Content: Home{
-			Groups:     site.userHomeGroups(actor, domain),
+			Groups:     site.userHomeGroups(actor, domainNamed(own, domain)),
 			PanelTitle: "Your account",
 			// Usage does not exist yet, so most limits stand alone where the drawing has "3 of 25".
 			Figures: []Detail{

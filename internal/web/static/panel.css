@@ -191,6 +191,11 @@
   width: 20rem;
 }
 
+/* A box that takes a long value, such as a DNS record's, fills what the row leaves. */
+.panel-row-form > .panel-field-wide {
+  flex-grow: 1;
+}
+
 .panel-row-form > .pf-v6-c-form__group:has(select) {
   width: 11.25rem;
 }

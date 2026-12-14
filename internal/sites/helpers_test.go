@@ -19,6 +19,7 @@ import (
 	"serverpanel/internal/ips"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
+	"serverpanel/internal/steps"
 )
 
 // The operations of the stand-in root service, as a test names the one that fails.
@@ -41,6 +42,10 @@ const (
 	readErrorPage   = "read-error-page"
 	writeErrorPage  = "write-error-page"
 	removeErrorPage = "remove-error-page"
+	// The steps the stand-in zones give, which ask the stand-in root service.
+	writeZones       = "zones"
+	removeZones      = "remove-zones"
+	reloadNameServer = "reload-names"
 )
 
 // fakeRootService stands in for the root service: it writes down what it was asked and fails
@@ -223,6 +228,99 @@ func (fake *fakeRootService) RemoveErrorPage(ctx context.Context, fields rootapi
 	return fake.answer(removeErrorPage, fmt.Sprint(fields.Code), "of", fields.Domain, "of", fields.Username)
 }
 
+// fakeZones stands in for package dns: every event gives the steps that a real one gives, which
+// ask the stand-in root service, and it writes down the events and the rows it put back.
+type fakeZones struct {
+	rootService *fakeRootService
+	lock        sync.Mutex
+	told        []string
+	// refusal is what an event that can refuse answers instead of its change; nil: none.
+	refusal error
+	// notice is what the change of an event says to the page.
+	notice string
+	// whileChanging runs while an event that changes rows is answered; nil: nothing.
+	whileChanging func()
+}
+
+func (zones *fakeZones) tell(event string) {
+	zones.lock.Lock()
+	defer zones.lock.Unlock()
+	zones.told = append(zones.told, event)
+}
+
+func (zones *fakeZones) events() string {
+	zones.lock.Lock()
+	defer zones.lock.Unlock()
+	return strings.Join(zones.told, ", ")
+}
+
+func (zones *fakeZones) ask(phrase, operation string, details ...string) ZoneStep {
+	return ZoneStep{Step: steps.Step{Phrase: phrase, Run: func(ctx context.Context) ([]string, error) {
+		return zones.rootService.answer(operation, details...)
+	}}}
+}
+
+func (zones *fakeZones) reload() ZoneStep {
+	reload := zones.ask("Reload name server", reloadNameServer)
+	reload.RefusalMeans = "The name server did not accept the change."
+	return reload
+}
+
+// sent is the change of an event that sends the zones of the domain, with rows to put back.
+func (zones *fakeZones) sent(event string, domain Domain) (ZoneChange, error) {
+	zones.tell(event)
+	if zones.refusal != nil {
+		return ZoneChange{}, zones.refusal
+	}
+	if zones.whileChanging != nil {
+		zones.whileChanging()
+	}
+	return ZoneChange{
+		Steps:   []ZoneStep{zones.ask("Write DNS zones of "+domain.Name, writeZones, domain.Name), zones.reload()},
+		PutBack: func(ctx context.Context) error { zones.tell("put back " + domain.Name); return nil },
+		Notice:  zones.notice,
+	}, nil
+}
+
+func (zones *fakeZones) DomainAdded(ctx context.Context, domain Domain, nameServerAddresses []string) (ZoneChange, error) {
+	event := "added " + domain.Name
+	if nameServerAddresses != nil {
+		event += " with name servers on " + strings.Join(nameServerAddresses, " ")
+	}
+	zones.tell(event)
+	if zones.refusal != nil {
+		return ZoneChange{}, zones.refusal
+	}
+	return ZoneChange{Steps: []ZoneStep{zones.ask("Create DNS zone "+domain.Name, writeZones, domain.Name), zones.reload()}}, nil
+}
+
+func (zones *fakeZones) DomainsRemoved(domains []Domain) ZoneChange {
+	var change ZoneChange
+	for _, domain := range domains {
+		zones.tell("removed " + domain.Name)
+		change.Steps = append(change.Steps, zones.ask("Remove DNS zones of "+domain.Name, removeZones, domain.Name))
+	}
+	change.Steps = append(change.Steps, zones.reload())
+	return change
+}
+
+func (zones *fakeZones) PointerAdded(ctx context.Context, domain Domain, pointer string) (ZoneChange, error) {
+	return zones.sent("pointer "+pointer+" added to "+domain.Name, domain)
+}
+
+func (zones *fakeZones) PointersRemoved(domain Domain) ZoneChange {
+	change, _ := zones.sent("pointers removed from "+domain.Name, domain)
+	return change
+}
+
+func (zones *fakeZones) SubdomainAdded(ctx context.Context, domain Domain, label string) (ZoneChange, error) {
+	return zones.sent("subdomain "+label+" added to "+domain.Name, domain)
+}
+
+func (zones *fakeZones) SubdomainsRemoved(ctx context.Context, domain Domain, labels []string) (ZoneChange, error) {
+	return zones.sent("subdomains "+strings.Join(labels, "+")+" removed from "+domain.Name, domain)
+}
+
 // The two ways the root service fails: it answers that it will not, or no answer comes.
 var (
 	refusal     = &rootapi.RefusedError{Reason: "the root service says no"}
@@ -296,6 +394,7 @@ type fixture struct {
 	store       *accounts.Store
 	settings    *settings.Store
 	rootService *fakeRootService
+	zones       *fakeZones
 	dns         *fakeDNS
 	service     *Service
 }
@@ -328,9 +427,12 @@ func newFixture(t *testing.T) *fixture {
 	fixture := &fixture{t: t, database: database, store: store, settings: settingsStore, rootService: &fakeRootService{failures: map[string]error{}}}
 	noInterfaces := func() ([]net.Addr, error) { return nil, nil }
 	hasDomains := func(ctx context.Context) (bool, error) { return AnyExists(ctx, database) }
-	addresses := ips.New(database, store, fixture.rootService, noInterfaces, hasDomains)
+	noNameServers := func(context.Context) (map[string]string, error) { return nil, nil }
+	addresses := ips.New(database, store, fixture.rootService, noInterfaces, hasDomains, noNameServers)
 	fixture.dns = &fakeDNS{addresses: map[string][]netip.Addr{}, now: time.Date(2026, time.December, 11, 12, 0, 0, 0, time.UTC)}
 	fixture.service = New(database, store, addresses, settingsStore, fixture.rootService, fixture.dns.lookUp, fixture.dns.clock)
+	fixture.zones = &fakeZones{rootService: fixture.rootService}
+	fixture.service.UseZones(fixture.zones)
 
 	unlimited := accounts.Limit{Unlimited: true}
 	fixture.addAccount("boss", accounts.RoleAdmin, "boss", accounts.UnlimitedLimits())
@@ -408,11 +510,24 @@ func (fixture *fixture) saveServerCard(hostname, logBackups string) {
 	}
 }
 
+// saveServerNames saves the second card of Administrator settings with this hostname, NS1 and NS2.
+func (fixture *fixture) saveServerNames(hostname, first, second string) {
+	fixture.t.Helper()
+	card := map[settings.Key]string{
+		settings.Hostname: hostname, settings.NameServer1: first, settings.NameServer2: second, settings.TimeoutSeconds: "20",
+		settings.SessionTimeoutMinutes: "60", settings.MaxUploadBytes: "10485760", settings.ApacheLogBackups: "3",
+		settings.FailedSignInsBeforeBlock: "10", settings.PartitionWarningPercent: "90", settings.PartitionCheckEvery: settings.EveryDay,
+	}
+	if err := fixture.settings.Save(context.Background(), settings.CardServer, card); err != nil {
+		fixture.t.Fatal(err)
+	}
+}
+
 // rows is the whole table as a text to compare: "alice.example.org of alice; shop.example.org
 // of alan suspended not finished".
 func (fixture *fixture) rows() string {
 	fixture.t.Helper()
-	all, err := fixture.service.all(context.Background())
+	all, err := fixture.service.All(context.Background())
 	if err != nil {
 		fixture.t.Fatal(err)
 	}
@@ -496,3 +611,9 @@ func wantFailed(t *testing.T, err error, reason string) {
 
 // shortWait is the wait for the running job in a test that wants to see it end.
 const shortWait = 20 * time.Millisecond
+
+// errorOf is the error of a change that also answers with a notice, for a test that does not
+// look at the notice.
+func errorOf(notice string, err error) error {
+	return err
+}

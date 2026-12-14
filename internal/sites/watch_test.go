@@ -52,10 +52,10 @@ func TestAddTellsTheWatcherItsSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	watcher.want(t,
-		"begin alice.example.org: Create folder /home/alice/domains/alice.example.org, Write PHP configuration of alice.example.org, "+
-			"Reload PHP, Write web server configuration of alice.example.org, Reload web server",
+		"begin alice.example.org: Create folder /home/alice/domains/alice.example.org, Create DNS zone alice.example.org, Reload name server, "+
+			"Write PHP configuration of alice.example.org, Reload PHP, Write web server configuration of alice.example.org, Reload web server",
 		"step 0 ended, failed false: ", "step 1 ended, failed false: ", "step 2 ended, failed false: ",
-		"step 3 ended, failed false: ", "step 4 ended, failed false: ",
+		"step 3 ended, failed false: ", "step 4 ended, failed false: ", "step 5 ended, failed false: ", "step 6 ended, failed false: ",
 		"end alice.example.org, failed false",
 	)
 }
@@ -71,6 +71,8 @@ var takenOff = []string{"remove-site alice.example.org of alice", "reload-php", 
 func TestAddStoppedBetweenSteps(t *testing.T) {
 	asked := []string{
 		"folders alice.example.org of alice",
+		"zones alice.example.org",
+		"reload-names",
 		"pool alice.example.org of alice 256/64/60 opcache=true errors=false",
 		"reload-php",
 		"site alice.example.org of alice on " + sharedAddress,
@@ -99,7 +101,7 @@ func TestTheOutputOfAFailedTestGoesToTheWatcherOnly(t *testing.T) {
 
 	err := fixture.service.Add(ctx, fixture.account("alice"), "alice.example.org", watcher)
 	wantFailed(t, err, "The web server did not accept the change.")
-	if told := watcher.told[len(watcher.told)-2]; told != "step 4 ended, failed true: "+outputOfTest+" | the root service says no" {
+	if told := watcher.told[len(watcher.told)-2]; told != "step 6 ended, failed true: "+outputOfTest+" | the root service says no" {
 		t.Errorf("the watcher was told of the failed step %q, want the output and the root service's reason", told)
 	}
 	if last := watcher.told[len(watcher.told)-1]; last != "end alice.example.org, failed true" {
@@ -152,8 +154,9 @@ func TestDeleteTellsTheWatcherAndStops(t *testing.T) {
 	fixture.wantRows("")
 	watcher.want(t,
 		"begin one.example.org: Remove web server and PHP configuration of one.example.org, Reload PHP, Reload web server, "+
-			"Remove folder /home/alice/domains/one.example.org",
+			"Remove DNS zones of one.example.org, Reload name server, Remove folder /home/alice/domains/one.example.org",
 		"step 0 ended, failed false: ", "step 1 ended, failed false: ", "step 2 ended, failed false: ", "step 3 ended, failed false: ",
+		"step 4 ended, failed false: ", "step 5 ended, failed false: ",
 		"end one.example.org, failed false",
 	)
 }

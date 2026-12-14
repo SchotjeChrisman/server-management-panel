@@ -62,6 +62,8 @@ func TestStatisticsPage(t *testing.T) {
 		`<span class="pf-v6-c-description-list__text">Username</span>`, `<div class="pf-v6-c-description-list__text">alice</div>`,
 		`<span class="pf-v6-c-description-list__text">Package</span>`, `<div class="pf-v6-c-description-list__text">Standard</div>`,
 		`<span class="pf-v6-c-description-list__text">IP</span>`, `<div class="pf-v6-c-description-list__text">`+fourthIP+`</div>`,
+		`<span class="pf-v6-c-description-list__text">Name servers</span>`,
+		`<div class="pf-v6-c-description-list__text">ns1.alice.example.org, ns2.alice.example.org</div>`,
 		`<form class="pf-v6-c-form panel-inline-form panel-row-form" method="post" action="`+ownEmailRoute+`">`,
 		`<span class="pf-v6-c-form__label-text">E-mail</span>`,
 		`<input type="text" id="field-email" name="email" value="alice@example.com" autocomplete="email" required aria-describedby="field-email-help">`,
@@ -70,7 +72,7 @@ func TestStatisticsPage(t *testing.T) {
 	)
 	// What the plan leaves out until its milestone, and Webalizer for good.
 	wantNone(t, page, "Webalizer", "Disk space", "Bandwidth", "E-mail accounts", "E-mail forwarders", "Mailing lists", "Autoresponders",
-		"MySQL databases", "FTP accounts", "Name servers", "Over the bandwidth limit", "Where warnings about this account")
+		"MySQL databases", "FTP accounts", "Over the bandwidth limit", "Where warnings about this account")
 
 	// The columns of the other domain count that domain; the account's are the same.
 	wantInOrder(t, alice.get("/user/domains/shop.example.org/statistics").Body.String(),

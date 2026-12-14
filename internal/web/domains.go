@@ -190,7 +190,12 @@ func (site *site) deleteDomains(w http.ResponseWriter, r *http.Request, actor ac
 		answerServiceError(w, err)
 		return
 	}
-	isConfirmed, question, status := deleteDomainsQuestion(own).answeredBy(r)
+	paired, err := site.pairedDomains(r.Context(), own)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	isConfirmed, question, status := deleteDomainsQuestion(own, paired).answeredBy(r)
 	if !isConfirmed {
 		site.showDomainsWith(w, r, actor, status, ticked, Alert{}, question)
 		return
@@ -199,15 +204,49 @@ func (site *site) deleteDomains(w http.ResponseWriter, r *http.Request, actor ac
 	site.changeTickedDomains(w, r, actor, site.sites.Delete, deleteLabel, noticeDomainsDeleted)
 }
 
-// deleteDomainsQuestion is the question asked before these domains are deleted.
-func deleteDomainsQuestion(domains []sites.Domain) TypedConfirm {
+// pairedDomains returns the names of those of these domains that have a pair of name servers,
+// which goes with them.
+func (site *site) pairedDomains(ctx context.Context, domains []sites.Domain) ([]string, error) {
+	var paired []string
+	for _, domain := range domains {
+		hasPair, err := site.dns.HasPair(ctx, domain.Name)
+		if err != nil {
+			return nil, err
+		}
+		if hasPair {
+			paired = append(paired, domain.Name)
+		}
+	}
+	return paired, nil
+}
+
+// pairsText names the name servers that go with domains: " and its name servers ns1.example.com
+// and ns2.example.com"; empty when there are none.
+func pairsText(paired []string, isOne bool) string {
+	if len(paired) == 0 {
+		return ""
+	}
+	var pairs []string
+	for _, domain := range paired {
+		pairs = append(pairs, "ns1."+domain+" and ns2."+domain)
+	}
+	whose := "their"
+	if isOne {
+		whose = "its"
+	}
+	return ", and " + whose + " name servers " + strings.Join(pairs, ", ")
+}
+
+// deleteDomainsQuestion is the question asked before these domains are deleted. paired are
+// those of them that have name servers, which go with them.
+func deleteDomainsQuestion(domains []sites.Domain, paired []string) TypedConfirm {
 	names := make([]string, len(domains))
 	for position, domain := range domains {
 		names[position] = domain.Name
 	}
 	question := TypedConfirm{
 		Title:    "Delete domain " + names[0] + "?",
-		Text:     "Deletes the domain with its site and every file in its folder. This cannot be undone.",
+		Text:     "Deletes the domain with its site and every file in its folder" + pairsText(paired, true) + ". This cannot be undone.",
 		Word:     accounts.ConfirmationWord(names),
 		Confirm:  "Delete domain",
 		PostsTo:  deleteDomainsPath,
@@ -216,7 +255,7 @@ func deleteDomainsQuestion(domains []sites.Domain) TypedConfirm {
 	}
 	if len(names) > 1 {
 		question.Title = "Delete " + counted(len(names), "domain") + "?"
-		question.Text = "Deletes the " + counted(len(names), "domain") + " with their sites and every file in their folders. This cannot be undone."
+		question.Text = "Deletes the " + counted(len(names), "domain") + " with their sites and every file in their folders" + pairsText(paired, false) + ". This cannot be undone."
 		question.Confirm += "s"
 	}
 	return question
@@ -284,6 +323,15 @@ func chosenDomain(r *http.Request, own []sites.Domain) (name string, isOwn bool)
 		return own[0].Name, true
 	}
 	return asked, slices.ContainsFunc(own, func(domain sites.Domain) bool { return domain.Name == asked })
+}
+
+// domainNamed returns the domain of that name among an account's own; none when it has none.
+func domainNamed(own []sites.Domain, name string) sites.Domain {
+	position := slices.IndexFunc(own, func(domain sites.Domain) bool { return domain.Name == name })
+	if position < 0 {
+		return sites.Domain{}
+	}
+	return own[position]
 }
 
 // firstDomainText names the domains of an account on its page: "example.com and 1 more".

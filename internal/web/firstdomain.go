@@ -143,8 +143,12 @@ func (pages accountPages) giveFirstAddress(ctx context.Context, actor, created a
 // address. What fails goes to the log and into a warning, and a domain that could not be
 // finished is listed as such in that account.
 func (pages accountPages) addFirstDomain(r *http.Request, created accounts.Account, made madeWithAccount) madeWithAccount {
+	pairAddresses, warning := pages.nameServerAddresses(r.Context(), created)
+	if warning.Title != "" {
+		made.warnings = append(made.warnings, warning)
+	}
 	watcher := pages.site.watchJobs(r, created.Username, whatAddsDomain)
-	if err := pages.site.sites.Add(r.Context(), created, made.domain, watcher); err != nil {
+	if err := pages.site.sites.AddWithNameServers(r.Context(), created, made.domain, pairAddresses, watcher); err != nil {
 		log.Printf("the domain %s of the new account %s was not created: %v", made.domain, created.Username, err)
 		made.warnings = append(made.warnings, couldNotCreate(made.domain, reasonToShow(err)+" The domain is listed as not finished in that account."))
 		return made
@@ -153,7 +157,41 @@ func (pages accountPages) addFirstDomain(r *http.Request, created accounts.Accou
 		"Folder /home/" + created.Username + "/domains/" + made.domain + " created",
 		"Domain " + made.domain + " created",
 	}
+	if pairAddresses != nil {
+		made.steps = append(made.steps, "Name servers ns1."+made.domain+" and ns2."+made.domain+" created")
+	}
 	return made
+}
+
+// nameServerAddresses returns the two addresses the name servers of a new reseller stand on,
+// by its package's choice: "Uses 2 IPs" the first and second of its new addresses, "Uses 3 IPs"
+// the second and third, so that the domain has the first to itself. They are nil when the
+// choice is none, and also when the reseller got fewer addresses than it needs, which warning
+// then says.
+func (pages accountPages) nameServerAddresses(ctx context.Context, created accounts.Account) (pair []string, warning Alert) {
+	needed := created.Limits.NameServers.IPsNeeded()
+	if pages.role != accounts.RoleReseller || needed == 0 {
+		return nil, Alert{}
+	}
+	listed, err := pages.site.ips.Of(ctx, created)
+	if err != nil {
+		log.Printf("the addresses of the new account %s were not read: %v", created.Username, err)
+		return nil, nameServersNotMade("The log on the server says why.")
+	}
+	var got []string
+	for _, address := range listed {
+		if address.Reseller == created.Username {
+			got = append(got, address.Address)
+		}
+	}
+	if len(got) < needed {
+		return nil, nameServersNotMade(fmt.Sprintf("The reseller got %d of the %d addresses they need.", len(got), needed))
+	}
+	return got[needed-2 : needed], Alert{}
+}
+
+func nameServersNotMade(reason string) Alert {
+	return Alert{Kind: Warning, Title: "Name servers were not made", Text: reason}
 }
 
 func couldNotCreate(domain, reason string) Alert {

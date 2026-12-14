@@ -12,6 +12,7 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/dns"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
@@ -37,6 +38,7 @@ type Parts struct {
 	Notifications *notify.Service
 	IPs           *ips.Service
 	Sites         *sites.Service
+	DNS           *dns.Service
 	// SiteLogs is where the web server writes the logs of the sites, which the pages read.
 	SiteLogs sitelogs.Folder
 	// PerlModules lists the Perl modules the server has.
@@ -65,6 +67,7 @@ type site struct {
 	notifications   *notify.Service
 	ips             *ips.Service
 	sites           *sites.Service
+	dns             *dns.Service
 	siteLogs        sitelogs.Folder
 	perlModules     *perlmodules.List
 	keepCertificate func(hostnames []string) error
@@ -81,7 +84,7 @@ func NewHandler(parts Parts) http.Handler {
 	site := &site{
 		accounts: parts.Accounts, sessions: parts.Sessions, firstRun: parts.FirstRun, settings: parts.Settings,
 		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity, tokens: parts.Tokens,
-		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
+		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
 		keepCertificate: parts.KeepCertificate, now: parts.Now, setupCodePath: parts.SetupCodePath,
 	}
 	mux := http.NewServeMux()

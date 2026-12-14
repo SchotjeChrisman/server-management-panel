@@ -19,7 +19,7 @@ func (service *Service) All(ctx context.Context, actor accounts.Account) ([]Addr
 	if !accounts.HasLevel(actor.Role, accounts.LevelAdmin) {
 		return nil, accounts.ErrNotAllowed
 	}
-	return listed(ctx, service.database)
+	return service.listedWithNames(ctx)
 }
 
 // Add handles "Add IP": it lists an address the server carries with that netmask. The first
@@ -153,7 +153,7 @@ func (service *Service) Unassign(ctx context.Context, actor accounts.Account, ti
 	}
 	defer service.lockForChange()()
 
-	all, err := listed(ctx, service.database)
+	all, err := service.listedWithNames(ctx)
 	if err != nil {
 		return err
 	}
@@ -179,7 +179,7 @@ func (service *Service) Delete(ctx context.Context, actor accounts.Account, tick
 	}
 	defer service.lockForChange()()
 
-	all, err := listed(ctx, service.database)
+	all, err := service.listedWithNames(ctx)
 	if err != nil {
 		return err
 	}

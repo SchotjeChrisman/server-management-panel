@@ -71,6 +71,7 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 	site.adminMessages().addRoutes(mux)
 	site.adminSupport().addRoutes(mux)
 	site.addIPManagerRoutes(mux)
+	site.addDNSAdministrationRoutes(mux)
 	site.addSettingsRoutes(mux)
 	site.addPHPVersionsRoutes(mux)
 	site.addActivityRoutes(mux)
@@ -105,7 +106,7 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 				},
 				{
 					Title: "Server",
-					Links: []Link{ipManagerPage, adminSettingsPage},
+					Links: []Link{ipManagerPage, dnsAdministrationPage, adminSettingsPage},
 				},
 				{
 					Title: "Server care",

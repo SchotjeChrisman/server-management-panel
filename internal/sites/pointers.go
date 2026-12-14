@@ -39,16 +39,21 @@ func (service *Service) PointerCounts(ctx context.Context, username string) (map
 	return service.counts(ctx, query, username)
 }
 
-// AddPointer gives a finished domain of an account a pointer and has the site written again
-// and loaded.
+// AddPointer gives a finished domain of an account a pointer, which gets a zone with the
+// domain's records, and has the site written again and loaded.
 func (service *Service) AddPointer(ctx context.Context, owner accounts.Account, domain string, pointer Pointer, watcher steps.Watcher) error {
 	return service.changeSite(ctx, owner, domain, watcher, func(ctx context.Context, domain Domain) (siteChange, error) {
 		if err := service.checkNewPointer(ctx, domain, pointer.Name); err != nil {
 			return siteChange{}, err
 		}
+		zones, err := service.zones.PointerAdded(ctx, domain, pointer.Name)
+		if err != nil {
+			return siteChange{}, err
+		}
 		return siteChange{
 			write: []statement{insertPointer(domain.Name, pointer)},
 			undo:  []statement{deletePointer(domain.Name, pointer.Name)},
+			zones: zones,
 		}, nil
 	})
 }
@@ -64,6 +69,16 @@ func (service *Service) checkNewPointer(ctx context.Context, domain Domain, name
 	if err := checkName(name, domain.Username, FieldPointer, hosted, service.settings.Current().Hostnames()); err != nil {
 		return err
 	}
+	owner, found, err := service.accounts.Account(ctx, domain.Username)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return accounts.ErrNotAllowed
+	}
+	if err := service.checkNotAboveServerNames(owner, name, FieldPointer); err != nil {
+		return err
+	}
 	if err := service.checkNoRedirectLeadsTo(ctx, domain.Name, FieldPointer, siterules.AnsweredNames(name, nil, nil)...); err != nil {
 		return err
 	}
@@ -77,7 +92,15 @@ func (service *Service) checkNewPointer(ctx context.Context, domain Domain, name
 	return service.checkRoomForOwner(ctx, domain, countedPointers)
 }
 
-// DeletePointers handles "Delete selected" of Domain pointers: names are the ticked rows.
+// DeletePointers handles "Delete selected" of Domain pointers: names are the ticked rows. Their
+// zones go with them.
 func (service *Service) DeletePointers(ctx context.Context, owner accounts.Account, domain string, names []string, watcher steps.Watcher) error {
-	return deleteRows(ctx, service, owner, domain, service.pointerRows(), names, watcher)
+	return service.changeSite(ctx, owner, domain, watcher, func(ctx context.Context, domain Domain) (siteChange, error) {
+		change, _, err := removal(ctx, service.pointerRows(), domain.Name, names)
+		if err != nil {
+			return siteChange{}, err
+		}
+		change.zones = service.zones.PointersRemoved(domain)
+		return change, nil
+	})
 }

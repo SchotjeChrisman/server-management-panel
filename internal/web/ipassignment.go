@@ -79,6 +79,7 @@ func ipAssignmentList() list[ips.Address] {
 			ipAddressColumn,
 			ipStatusColumn,
 			{Key: "users", Title: "Users", Cell: users, Compare: compareUsers},
+			ipNameServerColumn,
 		},
 	}
 }

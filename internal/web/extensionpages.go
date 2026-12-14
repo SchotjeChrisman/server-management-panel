@@ -55,11 +55,11 @@ var mimeTypesPage = rowsPage{
 		}
 		return table, nil
 	},
-	add: func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, form url.Values, watcher steps.Watcher) error {
-		return service.AddMimeType(ctx, actor, domain, form.Get(sites.FieldMimeType), form.Get(sites.FieldExtensions), watcher)
+	add: func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, form url.Values, watcher steps.Watcher) (notice string, err error) {
+		return "", site.sites.AddMimeType(ctx, actor, domain.Name, form.Get(sites.FieldMimeType), form.Get(sites.FieldExtensions), watcher)
 	},
-	remove: func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, ticked []string, form url.Values, watcher steps.Watcher) error {
-		return service.DeleteMimeTypes(ctx, actor, domain, ticked, watcher)
+	remove: func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, ticked []string, form url.Values, watcher steps.Watcher) (notice string, err error) {
+		return "", site.sites.DeleteMimeTypes(ctx, actor, domain.Name, ticked, watcher)
 	},
 	whatAdds: func(domain string, form url.Values) string {
 		return "Add mime type " + form.Get(sites.FieldMimeType) + " to " + domain
@@ -97,11 +97,11 @@ var handlersPage = rowsPage{
 		}
 		return table, nil
 	},
-	add: func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, form url.Values, watcher steps.Watcher) error {
-		return service.AddHandler(ctx, actor, domain, form.Get(sites.FieldHandler), form.Get(sites.FieldExtensions), watcher)
+	add: func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, form url.Values, watcher steps.Watcher) (notice string, err error) {
+		return "", site.sites.AddHandler(ctx, actor, domain.Name, form.Get(sites.FieldHandler), form.Get(sites.FieldExtensions), watcher)
 	},
-	remove: func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, ticked []string, form url.Values, watcher steps.Watcher) error {
-		return service.DeleteHandlers(ctx, actor, domain, ticked, watcher)
+	remove: func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, ticked []string, form url.Values, watcher steps.Watcher) (notice string, err error) {
+		return "", site.sites.DeleteHandlers(ctx, actor, domain.Name, ticked, watcher)
 	},
 	whatAdds: func(domain string, form url.Values) string {
 		return "Add handler " + form.Get(sites.FieldHandler) + " to " + domain

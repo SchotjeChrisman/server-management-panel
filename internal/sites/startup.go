@@ -22,7 +22,7 @@ func (service *Service) BringInStep(ctx context.Context, watcher steps.Watcher) 
 	if err != nil {
 		return err
 	}
-	domains, err := service.all(ctx)
+	domains, err := service.All(ctx)
 	if err != nil {
 		return err
 	}

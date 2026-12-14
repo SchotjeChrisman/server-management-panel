@@ -96,9 +96,11 @@ func TestSetHostname(t *testing.T) {
 	data := openTestData(t, t.TempDir())
 	// No site and the panel answer on one name: the panel would hand its session cookie to that site.
 	answeredBySite := func(ctx context.Context, name string) (bool, error) { return name == "shop.example.org", nil }
+	// Nor a name in the domain of an account that is not an admin, whose zone would answer for it.
+	liesInAccountsDomain := func(ctx context.Context, name string) (bool, error) { return name == "x.alice.example.org", nil }
 
-	for _, name := range []string{"", "localhost", "Panel.example.com", "panel.example.com.", "203.0.113.5", "shop.example.org"} {
-		if err := setHostname(ctx, data.settings, answeredBySite, name); err == nil {
+	for _, name := range []string{"", "localhost", "Panel.example.com", "panel.example.com.", "203.0.113.5", "shop.example.org", "x.alice.example.org"} {
+		if err := setHostname(ctx, data.settings, answeredBySite, liesInAccountsDomain, name); err == nil {
 			t.Errorf("the hostname %q was taken", name)
 		}
 	}
@@ -122,7 +124,7 @@ func TestSetHostname(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := setHostname(ctx, data.settings, answeredBySite, "panel.example.com"); err != nil {
+	if err := setHostname(ctx, data.settings, answeredBySite, liesInAccountsDomain, "panel.example.com"); err != nil {
 		t.Fatal(err)
 	}
 	afterRestart := openTestData(t, data.folder).settings.Current()

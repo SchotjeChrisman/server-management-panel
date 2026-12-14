@@ -74,6 +74,9 @@ type Address struct {
 	Reseller string
 	// Accounts are the resellers and users whose address it is, by name.
 	Accounts []string
+	// NameServer is the name of the name server the address carries, such as
+	// ns1.example.com; empty: none.
+	NameServer string
 }
 
 // Compare orders addresses by their number, so that 203.0.113.9 stands before 203.0.113.10.
@@ -119,6 +122,8 @@ type Service struct {
 	interfaceAddresses func() ([]net.Addr, error)
 	// hasDomains says whether any domain exists, an admin's included.
 	hasDomains func(ctx context.Context) (bool, error)
+	// nameServers returns the name of the name server each address carries, by address.
+	nameServers func(ctx context.Context) (map[string]string, error)
 
 	// changes is held by every method that changes something, so two requests cannot race each other.
 	changes sync.Mutex
@@ -149,12 +154,30 @@ func (service *Service) lockForChange() (unlock func()) {
 	}
 }
 
-// New works on a database that holds the tables of Schema.
-func New(database *sql.DB, accountStore *accounts.Store, webServer WebServer, interfaceAddresses func() ([]net.Addr, error), hasDomains func(ctx context.Context) (bool, error)) *Service {
+// New works on a database that holds the tables of Schema. nameServers returns the name of the
+// name server each address carries, which the DNS keeps.
+func New(database *sql.DB, accountStore *accounts.Store, webServer WebServer, interfaceAddresses func() ([]net.Addr, error), hasDomains func(ctx context.Context) (bool, error), nameServers func(ctx context.Context) (map[string]string, error)) *Service {
 	return &Service{
 		database: database, accounts: accountStore, webServer: webServer,
-		interfaceAddresses: interfaceAddresses, hasDomains: hasDomains,
+		interfaceAddresses: interfaceAddresses, hasDomains: hasDomains, nameServers: nameServers,
 	}
+}
+
+// listedWithNames returns every address of the list as listed does, each with the name server
+// it carries.
+func (service *Service) listedWithNames(ctx context.Context) ([]Address, error) {
+	all, err := listed(ctx, service.database)
+	if err != nil {
+		return nil, err
+	}
+	names, err := service.nameServers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for position := range all {
+		all[position].NameServer = names[all[position].Address]
+	}
+	return all, nil
 }
 
 // Addresses returns every address of the list, lowest first: what the default sites are written for.

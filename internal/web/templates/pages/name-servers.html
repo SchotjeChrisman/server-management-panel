@@ -1,0 +1,36 @@
+{{/* Name servers: the addresses with the name each carries, and under them the two buttons
+     with the choice of the domain between them, as drawn. Takes a Page whose Content is a
+     NameServers. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{template "table" .Content.Table}}
+<div class="pf-v6-c-toolbar">
+  <div class="pf-v6-c-toolbar__content">
+    <div class="pf-v6-c-toolbar__content-section">
+      <div class="pf-v6-c-toolbar__item">
+        <button class="pf-v6-c-button pf-m-secondary" type="submit" form="{{.Content.Table.Form}}" formaction="{{.Content.Create.PostsTo}}">
+          <span class="pf-v6-c-button__text">{{.Content.Create.Label}}</span>
+        </button>
+      </div>
+      <div class="pf-v6-c-toolbar__item panel-toolbar-select">
+        <span class="pf-v6-c-form-control">
+          <select name="{{.Content.Domain.Name}}" form="{{.Content.Table.Form}}" aria-label="{{.Content.Domain.Label}}">
+            {{range .Content.Domain.Options}}<option value="{{.Value}}"{{if eq .Value $.Content.Domain.Value}} selected{{end}}>{{.Label}}</option>{{end}}
+          </select>
+          <span class="pf-v6-c-form-control__utilities">
+            <span class="pf-v6-c-form-control__toggle-icon">{{template "icon-select-caret"}}</span>
+          </span>
+        </span>
+      </div>
+      <div class="pf-v6-c-toolbar__item">
+        <button class="pf-v6-c-button pf-m-danger pf-m-secondary" type="submit" form="{{.Content.Table.Form}}" formaction="{{.Content.Delete.PostsTo}}">
+          <span class="pf-v6-c-button__text">{{.Content.Delete.Label}}</span>
+        </button>
+      </div>
+      {{if .Content.Paging.Count}}
+      <div class="pf-v6-c-toolbar__item pf-m-pagination">{{template "paging" .Content.Paging}}</div>
+      {{end}}
+    </div>
+  </div>
+</div>
+{{end}}

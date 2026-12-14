@@ -39,8 +39,7 @@ func (panel *testPanel) giveHostcoThreeIPs(mayShareServerIP bool) {
 	wantRedirect(panel.t, panel.visitorAs("boss").post("/admin/resellers/hostco/modify", limits), "/admin/resellers/hostco?notice=account-modified")
 }
 
-// The IP manager as drawn on 018, without the column "Name server", which milestone 4 brings,
-// and with the "Delete" button the plan adds.
+// The IP manager as drawn on 018, with the "Delete" button the plan adds.
 func TestIPManagerPage(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
@@ -57,8 +56,9 @@ func TestIPManagerPage(t *testing.T) {
 		`commandfor="confirm-delete"`, `formaction="/admin/ips/delete"`, "1 - 4 of 4",
 		rowOf(serverIP), statusLabel("pf-m-purple", "Server"), statusLabel("pf-m-green", "Free"), statusLabel("pf-m-teal", "Owned"),
 		cellOf("Reseller", noneText), cellOf("Reseller", "hostco"), cellOf("Users", "0"), cellOf("Users", "1"),
+		cellOf("Name server", noneText),
 	)
-	wantNone(t, page, "Name server", "alice", netmaskOfIPs)
+	wantNone(t, page, "alice", netmaskOfIPs)
 
 	// The addresses stand in the order of their numbers, not of their letters.
 	panel.putAddress("203.0.113.9", ips.Free, "")
@@ -273,9 +273,9 @@ func TestIPAssignmentPage(t *testing.T) {
 		`formaction="/reseller/ips/share"`, "Share selected", `formaction="/reseller/ips/free"`, "Free selected", "1 - 3 of 3",
 		rowOf(thirdIP), statusLabel("pf-m-green", "Free"), cellOf("Users", noneText),
 		rowOf(fourthIP), statusLabel("pf-m-teal", "Owned"), cellOf("Users", "alice"),
-		rowOf("203.0.113.14"), statusLabel("pf-m-blue", "Shared"), cellOf("Users", "1"),
+		rowOf("203.0.113.14"), statusLabel("pf-m-blue", "Shared"), cellOf("Users", "1"), cellOf("Name server", noneText),
 	)
-	wantNone(t, page, "Name server", rowOf(serverIP), rowOf(secondIP), rowOf("203.0.113.15"), "<dialog", "<select")
+	wantNone(t, page, rowOf(serverIP), rowOf(secondIP), rowOf("203.0.113.15"), "<dialog", "<select")
 
 	panel.giveHostcoThreeIPs(true)
 	wantAll(t, asHostco.get("/reseller/ips").Body.String(), rowOf(serverIP), statusLabel("pf-m-purple", "Server"), "1 - 4 of 4")

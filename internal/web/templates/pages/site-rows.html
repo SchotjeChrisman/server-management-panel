@@ -1,6 +1,7 @@
 {{/* A page that lists rows of the chosen domain: the short form that adds a row, on one line,
-     then the rows, then the button that deletes the ticked ones. Takes a Page whose Content is
-     a SiteRows. A tick box of the form stands behind its button, as drawn. */}}
+     then the rows, then the button that deletes the ticked ones, or opens the question that
+     does. Takes a Page whose Content is a SiteRows. A tick box of the form stands behind its
+     button, as drawn. */}}
 {{template "frame" .}}
 {{define "content"}}
 <div class="pf-v6-l-stack pf-m-gutter">
@@ -23,8 +24,13 @@
     </form>
   </div>
   <div class="pf-v6-l-stack__item">{{template "table" .Content.Table}}</div>
+  {{if .Content.Below}}<p class="pf-v6-l-stack__item">{{.Content.Below}}</p>{{end}}
   <div class="pf-v6-l-stack__item panel-inline-form panel-rows-delete">
+    {{if .Content.Confirm.ID}}
+    <button class="pf-v6-c-button {{if .Content.DeleteIsDanger}}pf-m-danger {{end}}pf-m-secondary" type="button" command="show-modal" commandfor="{{.Content.Confirm.ID}}">
+    {{else}}
     <button class="pf-v6-c-button {{if .Content.DeleteIsDanger}}pf-m-danger {{end}}pf-m-secondary" type="submit" form="{{.Content.Table.Form}}" formaction="{{.Content.DeletePath}}">
+    {{end}}
       <span class="pf-v6-c-button__text">Delete selected</span>
     </button>
     {{with .Content.DeleteTick}}{{if .Name}}
@@ -35,4 +41,5 @@
     {{end}}{{end}}
   </div>
 </div>
+{{if .Content.Confirm.ID}}{{template "confirm-dialog" .Content.Confirm}}{{end}}
 {{end}}

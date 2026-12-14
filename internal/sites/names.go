@@ -40,7 +40,7 @@ func newHosted(domains []Domain, pointers, labels map[string][]string) hosted {
 
 // hosted reads what the sites of the whole server hold.
 func (service *Service) hosted(ctx context.Context) (hosted, error) {
-	domains, err := service.all(ctx)
+	domains, err := service.All(ctx)
 	if err != nil {
 		return hosted{}, err
 	}
@@ -76,6 +76,44 @@ func checkName(name, username, field string, hosted hosted, panelNames []string)
 		}
 	}
 	return nil
+}
+
+// checkNotAboveServerNames refuses an account that is not an admin a domain or pointer that is
+// one of the server's own names or lies above one: whoever holds the zone above a name answers
+// for it, and the panel and the zones of everybody depend on these.
+func (service *Service) checkNotAboveServerNames(owner accounts.Account, name, field string) error {
+	if owner.Role == accounts.RoleAdmin {
+		return nil
+	}
+	for _, serverName := range service.settings.Current().ServerNames() {
+		if serverName == name || strings.HasSuffix(serverName, "."+name) {
+			return refusedAt(field, "The server's own name "+serverName+" lies in this name, so only an admin can have it.")
+		}
+	}
+	return nil
+}
+
+// LiesInAccountsDomain says whether a name is, or lies under, a domain or pointer of an account
+// that is not an admin. Administrator settings takes no such name for one of the server's own
+// names, because that account's zone would answer for it.
+func (service *Service) LiesInAccountsDomain(ctx context.Context, name string) (bool, error) {
+	hosted, err := service.hosted(ctx)
+	if err != nil {
+		return false, err
+	}
+	for held, holder := range hosted.holders {
+		if name != held && !strings.HasSuffix(name, "."+held) {
+			continue
+		}
+		account, found, err := service.accounts.Account(ctx, holder)
+		if err != nil {
+			return false, err
+		}
+		if !found || account.Role != accounts.RoleAdmin {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // isPanelName says whether the panel itself answers under a name.

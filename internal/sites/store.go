@@ -33,7 +33,8 @@ func domainsWhere(ctx context.Context, database *sql.DB, condition string, value
 	return domains, nil
 }
 
-func (service *Service) all(ctx context.Context) ([]Domain, error) {
+// All lists every domain of the server by name, unfinished ones included.
+func (service *Service) All(ctx context.Context) ([]Domain, error) {
 	return domainsWhere(ctx, service.database, "1")
 }
 

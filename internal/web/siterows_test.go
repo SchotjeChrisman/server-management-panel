@@ -395,3 +395,16 @@ func TestUserHomeWorksOnTheChosenDomain(t *testing.T) {
 		rowOf("shop.example.org"), cellOf("Subdomains", "2"), rowOf("alice.example.org"), cellOf("Subdomains", "0"),
 	)
 }
+
+// Rule: a subdomain whose name the zone has a record for already is created, and the page says
+// that the record was left as it is, naming the label, in place of its usual notice. The
+// sentence is shown with the list and not sent on in the address.
+func TestSubdomainOverARecordSaysSo(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	alice := panel.aliceWithDomains("alice.example.org")
+
+	answer := alice.post("/user/domains/alice.example.org/subdomains/create", url.Values{"subdomain": {"ftp"}})
+	wantStatus(t, answer, http.StatusOK)
+	wantAll(t, answer.Body.String(), "Subdomain created", "The zone already has a record for ftp. It was left as it is.", rowOf("ftp"))
+}

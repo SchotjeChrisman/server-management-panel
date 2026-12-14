@@ -38,6 +38,15 @@ var (
 		Key: "status", Title: "Status",
 		Cell: func(address ips.Address) Cell { return Cell{Status: statusOfAddress(address.Status)} },
 	}
+	ipNameServerColumn = listColumn[ips.Address]{
+		Key: "name-server", Title: "Name server",
+		Cell: func(address ips.Address) Cell {
+			if address.NameServer == "" {
+				return Cell{Text: noneText}
+			}
+			return Cell{Text: address.NameServer}
+		},
+	}
 )
 
 // compareUsers orders addresses by how many accounts use them.

@@ -173,7 +173,7 @@
       {{if $.Form}}
       <td class="pf-v6-c-table__td pf-v6-c-table__check">
         <label class="pf-v6-c-check pf-m-standalone">
-          <input class="pf-v6-c-check__input" type="checkbox" form="{{$.Form}}" name="ticked" value="{{.Key}}" aria-label="Select {{.Key}}"{{if .Ticked}} checked{{end}}>
+          <input class="pf-v6-c-check__input" type="checkbox" form="{{$.Form}}" name="ticked" value="{{.Key}}" aria-label="Select {{or .Label .Key}}"{{if .Ticked}} checked{{end}}>
         </label>
       </td>
       {{end}}

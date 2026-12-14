@@ -41,15 +41,22 @@ func (service *Service) SubdomainCounts(ctx context.Context, username string) (m
 }
 
 // CreateSubdomain gives a finished domain of an account a subdomain: its folder is made as the
-// account, where one that is there already is used, and the site is written again and loaded.
-func (service *Service) CreateSubdomain(ctx context.Context, owner accounts.Account, domain, label string, watcher steps.Watcher) error {
-	return service.changeSite(ctx, owner, domain, watcher, func(ctx context.Context, domain Domain) (siteChange, error) {
+// account, where one that is there already is used, its zone gets the subdomain's record, and
+// the site is written again and loaded. notice says when the zone kept a record it had under
+// the label.
+func (service *Service) CreateSubdomain(ctx context.Context, owner accounts.Account, domain, label string, watcher steps.Watcher) (notice string, err error) {
+	return service.changeSiteWithNotice(ctx, owner, domain, watcher, func(ctx context.Context, domain Domain) (siteChange, error) {
 		if err := service.checkNewSubdomain(ctx, domain, label); err != nil {
+			return siteChange{}, err
+		}
+		zones, err := service.zones.SubdomainAdded(ctx, domain, label)
+		if err != nil {
 			return siteChange{}, err
 		}
 		return siteChange{
 			write:  []statement{insertSubdomain(domain.Name, label)},
 			undo:   []statement{deleteSubdomain(domain.Name, label)},
+			zones:  zones,
 			before: []step{service.makeSubdomainFolder(domain, label)},
 		}, nil
 	})
@@ -104,13 +111,20 @@ func (service *Service) checkRoomForOwner(ctx context.Context, domain Domain, wh
 }
 
 // DeleteSubdomains handles "Delete selected" of Subdomains: labels are the ticked rows. The
-// subdomains leave the site. With removesContents their folders go too, with everything in
-// them; without it a folder stays and is still reachable as a folder of the domain.
-func (service *Service) DeleteSubdomains(ctx context.Context, owner accounts.Account, domain string, labels []string, removesContents bool, watcher steps.Watcher) error {
-	return service.changeSite(ctx, owner, domain, watcher, func(ctx context.Context, domain Domain) (siteChange, error) {
+// subdomains leave the site and the zone. With removesContents their folders go too, with
+// everything in them; without it a folder stays and is still reachable as a folder of the
+// domain. notice says when the zone kept a record of a subdomain.
+func (service *Service) DeleteSubdomains(ctx context.Context, owner accounts.Account, domain string, labels []string, removesContents bool, watcher steps.Watcher) (notice string, err error) {
+	return service.changeSiteWithNotice(ctx, owner, domain, watcher, func(ctx context.Context, domain Domain) (siteChange, error) {
 		change, removed, err := removal(ctx, service.subdomainRows(), domain.Name, labels)
-		if err != nil || !removesContents {
-			return change, err
+		if err != nil {
+			return siteChange{}, err
+		}
+		if change.zones, err = service.zones.SubdomainsRemoved(ctx, domain, removed); err != nil {
+			return siteChange{}, err
+		}
+		if !removesContents {
+			return change, nil
 		}
 		for _, label := range removed {
 			change.after = append(change.after, service.removeSubdomainFolder(domain, label))

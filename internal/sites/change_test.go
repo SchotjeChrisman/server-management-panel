@@ -109,10 +109,11 @@ func TestDelete(t *testing.T) {
 	if err := fixture.service.Delete(ctx, alice, []string{"one.example.org"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	fixture.wantAsked("remove-site one.example.org of alice", "reload-php", "reload-web", "remove-folders one.example.org of alice")
+	fixture.wantAsked("remove-site one.example.org of alice", "reload-php", "reload-web",
+		"remove-zones one.example.org", "reload-names", "remove-folders one.example.org of alice")
 	fixture.wantRows("two.example.org of alice")
 
-	for _, failing := range []string{removeSite, reloadPHP, reloadWebServer, removeFolders} {
+	for _, failing := range []string{removeSite, reloadPHP, reloadWebServer, removeZones, reloadNameServer, removeFolders} {
 		fixture.rootService.failures = map[string]error{failing: notAnswered}
 		wantFailed(t, fixture.service.Delete(ctx, alice, []string{"two.example.org"}, nil), "The server gave no answer.")
 		fixture.wantRows("two.example.org of alice not finished")
@@ -150,6 +151,7 @@ func TestOneJobAtATime(t *testing.T) {
 		"save PHP":        func() error { return fixture.service.SavePHP(ctx, alice, "alice.example.org", validPHPForm(), nil) },
 		"reset PHP":       func() error { return fixture.service.ResetPHP(ctx, alice, "alice.example.org", nil) },
 		"log rotation":    func() error { return fixture.service.WriteLogRotation(ctx) },
+		"run alone":       func() error { return fixture.service.RunAlone(ctx, func(context.Context) error { return nil }) },
 	}
 	for name, change := range waiting {
 		started := time.Now()
@@ -168,8 +170,8 @@ func TestOneJobAtATime(t *testing.T) {
 		t.Errorf("the job that ran ended with %v", err)
 	}
 	fixture.wantRows("alan.example.org of alan; alice.example.org of alice")
-	if asked := strings.Count(fixture.asked(), ",") + 1; asked != 5 {
-		t.Errorf("the job that ran asked %d steps, want all 5: %s", asked, fixture.asked())
+	if asked := strings.Count(fixture.asked(), ",") + 1; asked != 7 {
+		t.Errorf("the job that ran asked %d steps, want all 7: %s", asked, fixture.asked())
 	}
 
 	// The server is free again.
@@ -200,7 +202,8 @@ func TestRemoveSitesOf(t *testing.T) {
 	if err := fixture.service.RemoveSitesOf(ctx, "alice"); err != nil {
 		t.Fatal(err)
 	}
-	fixture.wantAsked("remove-site one.example.org of alice", "remove-site two.example.org of alice", "reload-php", "reload-web")
+	fixture.wantAsked("remove-site one.example.org of alice", "remove-site two.example.org of alice", "reload-php", "reload-web",
+		"remove-zones one.example.org", "remove-zones two.example.org", "reload-names")
 	fixture.wantRows("alan.example.org of alan")
 }
 

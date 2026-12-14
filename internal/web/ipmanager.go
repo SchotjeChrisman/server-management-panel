@@ -121,6 +121,7 @@ func ipManagerList() list[ips.Address] {
 			ipStatusColumn,
 			{Key: "reseller", Title: "Reseller", Cell: reseller},
 			{Key: "users", Title: "Users", Cell: countOfUsers, Compare: compareUsers},
+			ipNameServerColumn,
 		},
 	}
 }

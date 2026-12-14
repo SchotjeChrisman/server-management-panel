@@ -109,7 +109,7 @@ func TestHomePagesLeadToPagesThatExist(t *testing.T) {
 	asBoss := panel.visitorAs("boss")
 	linkToAPage := regexp.MustCompile(`<li class="pf-v6-l-grid__item"><a href="([^"]+)">`)
 	// An admin at Reseller level has neither Contact server admin nor a Message system there.
-	wantLinks := map[string]int{"/admin": 14, "/reseller": 7}
+	wantLinks := map[string]int{"/admin": 15, "/reseller": 8}
 	for home, want := range wantLinks {
 		links := linkToAPage.FindAllStringSubmatch(asBoss.get(home).Body.String(), -1)
 		if len(links) != want {

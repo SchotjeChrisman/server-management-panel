@@ -61,6 +61,8 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /reseller/users/welcome-message", fields: welcomeText, what: "Save the welcome message of users", doneFor: "hostco"},
 		{pattern: "POST /reseller/users/welcome-message/reset", what: "Reset the welcome message of users", doneFor: "hostco"},
 		{pattern: "POST /reseller/users/create", fields: accountFields("newuser", userPackage), what: "Create user newuser", doneFor: "newuser", alsoWhat: "Add domain newuser.example.org"},
+		{pattern: "POST /reseller/name-servers/create", fields: url.Values{"ticked": {secondIP, thirdIP}, "domain": {"newuser.example.org"}}, what: "Create name servers of newuser.example.org", doneFor: "hostco"},
+		{pattern: "POST /reseller/name-servers/delete", fields: url.Values{"ticked": {secondIP}}, what: "Delete the name servers of newuser.example.org", doneFor: "hostco"},
 		{pattern: "POST /reseller/users/suspend", fields: url.Values{"ticked": {"newuser"}}, what: "Suspend user newuser", doneFor: "newuser"},
 		{pattern: "POST /reseller/users/suspend", fields: url.Values{"ticked": {"newuser"}}, what: "Unsuspend user newuser", doneFor: "newuser"},
 		{pattern: "POST /reseller/users/{username}/modify", in: "newuser", fields: limitValues(), what: "Modify user newuser", doneFor: "newuser"},
@@ -72,8 +74,9 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /reseller/user-packages/delete", fields: url.Values{"ticked": {"Extra"}}, what: "Delete user package Extra", doneFor: "hostco"},
 		{pattern: "POST /sign-out", what: "Sign out", doneFor: "hostco"},
 	}
-	// alice needs an address before it can have a domain.
+	// alice needs an address before it can have a domain, and DNS control for its zone.
 	panel.putAddress(fourthIP, ips.Owned, "hostco", "alice")
+	panel.giveAliceDNSControl()
 	asAlice := []actingStep{
 		{pattern: "POST /user/domains/add", fields: url.Values{"domain": {"alice.example.org"}, "php_version": {"8.5"}}, what: "Add domain alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/suspend", fields: url.Values{"ticked": {"alice.example.org"}}, what: "Suspend domain alice.example.org", doneFor: "alice"},
@@ -96,6 +99,9 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/domains/{domain}/php", in: "alice.example.org", fields: phpFields(), what: "Save PHP settings of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/php/reset", in: "alice.example.org", what: "Reset PHP settings of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/statistics/email", in: "alice.example.org", fields: url.Values{"email": {"alice@example.net"}}, what: "Change the own e-mail address", doneFor: "alice"},
+	}
+	// What follows the zone pages, whose steps name records by the numbers they got with the domain.
+	asAliceAfterHerZone := []actingStep{
 		// Delete asks for the word first, which changes nothing and is not written down.
 		{pattern: "POST /user/domains/delete", fields: url.Values{"ticked": {"alice.example.org"}}},
 		{pattern: "POST /user/domains/delete", fields: confirmedDelete("alice.example.org"), what: "Delete domain alice.example.org", doneFor: "alice"},
@@ -137,6 +143,10 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		}
 	}
 
+	// hostco's name servers need a second address of its own.
+	if _, err := panel.database.Exec("UPDATE ips SET reseller = 'hostco' WHERE address = ?", secondIP); err != nil {
+		t.Fatal(err)
+	}
 	inHostco := panel.visitorAs("boss")
 	wantRedirect(t, inHostco.post("/admin/resellers/hostco/sign-in-as", nil), "/")
 	wantLogged(t, panel, "signing in as hostco", did("Sign in as hostco", "hostco", "boss"))
@@ -153,6 +163,8 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 	inAlice := panel.visitorAs("hostco")
 	wantRedirect(t, inAlice.post("/reseller/users/alice/sign-in-as", nil), "/")
 	run(inAlice, "hostco as alice", asAlice)
+	run(inAlice, "hostco as alice", panel.zoneStepsOfAlice())
+	run(inAlice, "hostco as alice", asAliceAfterHerZone)
 
 	var belowAdminLevel []string
 	for pattern := range activityPhrases {
@@ -163,5 +175,18 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 	slices.Sort(belowAdminLevel)
 	if tried := slices.Sorted(maps.Keys(covered)); !slices.Equal(tried, belowAdminLevel) {
 		t.Errorf("the test tries the routes\n%v, the POST routes below Admin level are\n%v", tried, belowAdminLevel)
+	}
+}
+
+// zoneStepsOfAlice are the POST routes of the zone pages of alice.example.org as an acting
+// session uses them: each deletes a record the domain was made with.
+func (panel *testPanel) zoneStepsOfAlice() []actingStep {
+	panel.t.Helper()
+	const domain = "alice.example.org"
+	return []actingStep{
+		{pattern: "POST /user/domains/{domain}/dns/add", in: domain, fields: url.Values{"name": {"shop"}, "type": {"A"}, "value": {fourthIP}}, what: "Add DNS record to " + domain, doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/dns/delete", in: domain, fields: ticked(panel.recordNumber(domain, "ftp", "A")), what: "Delete DNS records of " + domain, doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mx/add", in: domain, fields: url.Values{"mail_server": {"mail2.example.net."}, "priority": {"20"}}, what: "Add MX record to " + domain, doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mx/delete", in: domain, fields: ticked(panel.recordNumber(domain, "", "MX")), what: "Delete MX records of " + domain, doneFor: "alice"},
 	}
 }

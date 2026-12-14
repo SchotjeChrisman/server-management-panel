@@ -13,11 +13,12 @@ import (
 	"serverpanel/internal/steps"
 )
 
-// This file holds what five pages of User level share: Subdomains, Domain pointers, Site
-// redirection, Mime types and Apache handlers. Each lists rows that hang on one domain, with a
-// short form above them that adds a row and a button under them that deletes the ticked ones.
-// They are under /user/domains/{domain}/, where the domain must be one of the session's
-// account; each page describes itself as a rowsPage in its own file.
+// This file holds what the pages share that list rows hanging on one domain, with a short form
+// above them that adds a row and a button under them that deletes the ticked ones: Subdomains,
+// Domain pointers, Site redirection, Mime types, Apache handlers, DNS records and MX records of
+// User level, under /user/domains/{domain}/ for a domain of the session's account, and the zone
+// of a domain under DNS administration of Admin level. Each page describes itself as a rowsPage
+// in its own file.
 
 // domainPagesPath is where the pages of one domain are.
 const domainPagesPath = "/user/domains/{domain}/"
@@ -33,11 +34,16 @@ type SiteRows struct {
 	// are for screen readers and the boxes say themselves what they take.
 	HasLabels bool
 	Table     Table
+	// Below is a sentence under the table; empty: none.
+	Below string
 	// DeletePath is where "Delete selected" posts the ticked rows.
 	DeletePath     string
 	DeleteIsDanger bool
 	// DeleteTick is a tick box that is posted along with the ticked rows; no Name: none.
 	DeleteTick Field
+	// Confirm is the question "Delete selected" opens, whose button posts the ticked rows; no
+	// ID: the button posts them itself.
+	Confirm ConfirmDialog
 }
 
 // rowsPage describes one of the pages.
@@ -53,10 +59,13 @@ type rowsPage struct {
 	form func(actor accounts.Account, domain sites.Domain, typed url.Values) SiteRows
 	// table lists the rows of the domain, each with the name a delete request calls it as its Key.
 	table func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain) (Table, error)
-	// add adds the row the form describes.
-	add func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, form url.Values, watcher steps.Watcher) error
-	// remove deletes the ticked rows; form is the request's, for what is posted along.
-	remove func(ctx context.Context, service *sites.Service, actor accounts.Account, domain string, ticked []string, form url.Values, watcher steps.Watcher) error
+	// below returns the sentence under the table; nil: none.
+	below func(ctx context.Context, site *site, domain sites.Domain) (string, error)
+	// add adds the row the form describes, and remove deletes the ticked rows; form is the
+	// request's, for what is posted along. notice is a sentence about the change that the
+	// page's notice says instead of its own text; empty: its own.
+	add    func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, form url.Values, watcher steps.Watcher) (notice string, err error)
+	remove func(ctx context.Context, site *site, actor accounts.Account, domain sites.Domain, ticked []string, form url.Values, watcher steps.Watcher) (notice string, err error)
 	// whatAdds and whatDeletes name the Activity entries of the two jobs. The log asks for
 	// them when the job begins, and so after everything in the form passed its rule.
 	whatAdds    func(domain string, form url.Values) string
@@ -66,6 +75,17 @@ type rowsPage struct {
 	noticeDeleted  string
 	deleteIsDanger bool
 	deleteTick     Field
+	// deleteQuestion is asked before the ticked rows are deleted: its Title, Text and Confirm.
+	// No Title: none is asked.
+	deleteQuestion ConfirmDialog
+	// isOpenTo says whether an account may use the page for one of its domains; nil: every
+	// account may. A domain the page is not open for is refused like another account's.
+	isOpenTo func(actor accounts.Account, domain sites.Domain) bool
+	// adminList, when it has a Path, puts the page at Admin level under that list, for any
+	// finished domain of the server, at the list's address with the domain behind it and with
+	// the domain as its title. Without one the page is of User level under domainPagesPath, for
+	// a domain of the session's account.
+	adminList Link
 }
 
 // link returns the page for one domain, as the home page of User level leads to it.
@@ -74,19 +94,46 @@ func (page rowsPage) link(domain string) Link {
 }
 
 func (page rowsPage) path(domain string) string {
+	if page.isAtAdminLevel() {
+		return page.adminList.Path + "/" + domain
+	}
 	return "/user/domains/" + domain + "/" + page.segment
 }
 
+func (page rowsPage) isAtAdminLevel() bool {
+	return page.adminList.Path != ""
+}
+
+// frame returns what the frame of the page shows for a domain.
+func (page rowsPage) frame(domain string) (level accounts.Level, title string, breadcrumb []Link) {
+	if page.isAtAdminLevel() {
+		return accounts.LevelAdmin, domain, []Link{AdminLevel, page.adminList}
+	}
+	return accounts.LevelUser, page.name, domainBreadcrumb(domain)
+}
+
 func (site *site) addRowsPageRoutes(mux *http.ServeMux, page rowsPage) {
+	guard := site.atDomain
+	if page.isAtAdminLevel() {
+		guard = site.atAnyFinishedDomain
+	}
 	forDomain := func(handler func(w http.ResponseWriter, r *http.Request, actor accounts.Account, page rowsPage, domain sites.Domain)) http.Handler {
-		return site.atDomain(func(w http.ResponseWriter, r *http.Request, actor accounts.Account, domain sites.Domain) {
+		return guard(func(w http.ResponseWriter, r *http.Request, actor accounts.Account, domain sites.Domain) {
+			if page.isOpenTo != nil && !page.isOpenTo(actor, domain) {
+				refuse(w)
+				return
+			}
 			handler(w, r, actor, page, domain)
 		})
 	}
-	mux.Handle("GET "+domainPagesPath+page.segment, forDomain(site.showRows))
-	mux.Handle("POST "+domainPagesPath+page.segment+"/"+page.addSegment, forDomain(site.addRow))
-	mux.Handle("POST "+domainPagesPath+page.segment+"/delete", forDomain(site.deleteRows))
+	pagePath := page.path(pathDomain)
+	mux.Handle("GET "+pagePath, forDomain(site.showRows))
+	mux.Handle("POST "+pagePath+"/"+page.addSegment, forDomain(site.addRow))
+	mux.Handle("POST "+pagePath+"/delete", forDomain(site.deleteRows))
 }
+
+// pathDomain stands for the domain in the pattern of a route.
+const pathDomain = "{domain}"
 
 // domainHandler handles a request of User level about one domain of the session's account.
 type domainHandler func(w http.ResponseWriter, r *http.Request, actor accounts.Account, domain sites.Domain)
@@ -99,6 +146,26 @@ func (site *site) atDomain(handler domainHandler) http.Handler {
 		if isOwn {
 			handler(w, r, actor, domain)
 		}
+	})
+}
+
+// atAnyFinishedDomain guards a route of Admin level about one domain: a session of Admin level,
+// and in the address a finished domain of any account. Any other name is refused.
+func (site *site) atAnyFinishedDomain(handler domainHandler) http.Handler {
+	return site.at(accounts.LevelAdmin, func(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+		all, err := site.sites.All(r.Context())
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		position := slices.IndexFunc(all, func(domain sites.Domain) bool {
+			return domain.Name == r.PathValue("domain") && !domain.NotFinished
+		})
+		if position < 0 {
+			refuse(w)
+			return
+		}
+		handler(w, r, actor, all[position])
 	})
 }
 
@@ -166,23 +233,34 @@ func (site *site) showRowsWith(w http.ResponseWriter, r *http.Request, actor acc
 		content.Add = content.Add.withError(state.addError)
 	}
 	content.Table = table
+	if page.below != nil {
+		if content.Below, err = page.below(r.Context(), site, domain); err != nil {
+			fail(w, err)
+			return
+		}
+	}
 	content.DeletePath = page.path(domain.Name) + "/delete"
 	content.DeleteIsDanger = page.deleteIsDanger
 	content.DeleteTick = page.deleteTick
 	content.DeleteTick.Checked = state.typed.Has(page.deleteTick.Name)
-	showInFrame(w, r, state.status, actor, accounts.LevelUser, "site-rows", Page{
-		Title:       page.name,
+	if page.deleteQuestion.Title != "" {
+		content.Confirm = page.deleteQuestion
+		content.Confirm.ID, content.Confirm.Form, content.Confirm.PostsTo = confirmDelete, tickedRowsForm, content.DeletePath
+	}
+	level, title, breadcrumb := page.frame(domain.Name)
+	showInFrame(w, r, state.status, actor, level, "site-rows", Page{
+		Title:       title,
 		Description: page.description,
-		Breadcrumb:  domainBreadcrumb(domain.Name),
+		Breadcrumb:  breadcrumb,
 		Message:     state.message,
 		Content:     content,
 	})
 }
 
 func (site *site) addRow(w http.ResponseWriter, r *http.Request, actor accounts.Account, page rowsPage, domain sites.Domain) {
-	watcher := site.watchJobs(r, actor.Username, func(domain string) string { return page.whatAdds(domain, r.PostForm) })
-	err := page.add(r.Context(), site.sites, actor, domain.Name, r.PostForm, watcher)
-	site.answerRowChange(w, r, actor, page, domain, err, rowsState{typed: r.PostForm}, page.noticeAdded)
+	watcher := site.watchJobs(r, domain.Username, func(domain string) string { return page.whatAdds(domain, r.PostForm) })
+	notice, err := page.add(r.Context(), site, actor, domain, r.PostForm, watcher)
+	site.answerRowChange(w, r, actor, page, domain, err, rowsState{typed: r.PostForm}, page.noticeAdded, notice)
 }
 
 func (site *site) deleteRows(w http.ResponseWriter, r *http.Request, actor accounts.Account, page rowsPage, domain sites.Domain) {
@@ -191,23 +269,31 @@ func (site *site) deleteRows(w http.ResponseWriter, r *http.Request, actor accou
 		http.Redirect(w, r, page.path(domain.Name), http.StatusSeeOther)
 		return
 	}
-	watcher := site.watchJobs(r, actor.Username, page.whatDeletes)
-	err := page.remove(r.Context(), site.sites, actor, domain.Name, ticked, r.PostForm, watcher)
+	watcher := site.watchJobs(r, domain.Username, page.whatDeletes)
+	notice, err := page.remove(r.Context(), site, actor, domain, ticked, r.PostForm, watcher)
 	// What was posted along with the ticked rows is shown again, but not in the form that adds.
 	var posted url.Values
 	if r.PostForm.Has(page.deleteTick.Name) {
 		posted = url.Values{page.deleteTick.Name: {"on"}}
 	}
-	site.answerRowChange(w, r, actor, page, domain, err, rowsState{typed: posted, ticked: ticked}, page.noticeDeleted)
+	site.answerRowChange(w, r, actor, page, domain, err, rowsState{typed: posted, ticked: ticked}, page.noticeDeleted, notice)
 }
 
 // answerRowChange answers a request that added a row or deleted the ticked ones. err is what
 // the sites answered. A refusal and a failure show the page again as state has it, with the
 // reason: under its field or, for the ticked rows and for a change the server did not take, as
-// the page's message.
-func (site *site) answerRowChange(w http.ResponseWriter, r *http.Request, actor accounts.Account, page rowsPage, domain sites.Domain, err error, state rowsState, notice string) {
+// the page's message. A change that worked sends the browser on to the notice of the key, or,
+// when the sites said a sentence about it, shows the list with that sentence in the notice,
+// since a sentence that names a row cannot travel in the address.
+func (site *site) answerRowChange(w http.ResponseWriter, r *http.Request, actor accounts.Account, page rowsPage, domain sites.Domain, err error, state rowsState, noticeKey, notice string) {
+	if err == nil && notice == "" {
+		sendOnWithNotice(w, r, page.path(domain.Name), noticeKey)
+		return
+	}
 	if err == nil {
-		sendOnWithNotice(w, r, page.path(domain.Name), notice)
+		message := notices[noticeKey]
+		message.Text = notice
+		site.showRowsWith(w, r, actor, page, domain, rowsState{status: http.StatusOK, message: message})
 		return
 	}
 	why, isForPage := whyNotDone(w, actor, domain, err)

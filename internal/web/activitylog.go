@@ -104,6 +104,9 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /admin/ips/unassign": {what: "Take IP addresses back from a reseller", when: asNoted, isAboutServer: true},
 	"POST /admin/ips/delete":   {what: "Delete IP addresses", when: asNoted, isAboutServer: true},
 
+	"POST /admin/dns/{domain}/add":    {what: "Add a DNS record", when: asNoted},
+	"POST /admin/dns/{domain}/delete": {what: "Delete DNS records", when: asNoted},
+
 	"POST /reseller/users/suspend":               {what: "Suspend or unsuspend users", when: asNoted},
 	"POST /reseller/users/delete":                {what: "Delete users", when: asNoted},
 	"POST /reseller/users/message":               {when: never},
@@ -122,6 +125,9 @@ var activityPhrases = map[string]activityPhrase{
 
 	"POST /reseller/ips/share": {what: "Share IP addresses", when: asNoted},
 	"POST /reseller/ips/free":  {what: "Free IP addresses", when: asNoted},
+
+	"POST /reseller/name-servers/create": {what: "Create name servers", when: asNoted},
+	"POST /reseller/name-servers/delete": {what: "Delete name servers", when: asNoted},
 
 	"POST /reseller/message-all-users":       {what: "Send a message to all users", when: fromActingSession},
 	"POST /reseller/contact-admin":           {what: "Create a ticket", when: fromActingSession},
@@ -146,6 +152,10 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /user/domains/{domain}/mime-types/delete": {what: "Delete mime types", when: asNoted},
 	"POST /user/domains/{domain}/handlers/add":      {what: "Add a handler", when: asNoted},
 	"POST /user/domains/{domain}/handlers/delete":   {what: "Delete handlers", when: asNoted},
+	"POST /user/domains/{domain}/dns/add":           {what: "Add a DNS record", when: asNoted},
+	"POST /user/domains/{domain}/dns/delete":        {what: "Delete DNS records", when: asNoted},
+	"POST /user/domains/{domain}/mx/add":            {what: "Add an MX record", when: asNoted},
+	"POST /user/domains/{domain}/mx/delete":         {what: "Delete MX records", when: asNoted},
 
 	"POST /user/domains/{domain}/protected-directories/protect":      {what: "Protect a directory", when: asNoted},
 	"POST /user/domains/{domain}/protected-directories/users/delete": {what: "Delete users of a protected directory", when: asNoted},

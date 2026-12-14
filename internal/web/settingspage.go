@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -35,7 +36,10 @@ type AdminSettings struct {
 	// Unconfirmed warns that the hostname was changed and no admin has signed in under the new
 	// name yet; no Title: nothing to warn of.
 	Unconfirmed Alert
-	Cards       []SettingsCard
+	// NoAddress warns of each of the server's own names that a zone here answers for without
+	// an address.
+	NoAddress []Alert
+	Cards     []SettingsCard
 }
 
 // SettingsCard is the data of the template "settings-card": one card of settings, a form whose
@@ -117,6 +121,9 @@ func administratorCard(shown shownSettings) SettingsCard {
 	}
 }
 
+// nameServersHelp says before saving what NS1 and NS2 do.
+const nameServersHelp = "Name servers of new zones, for accounts without name servers of their own. A zone that exists keeps its NS records."
+
 // hostnameHelp says before saving what a new hostname does.
 const hostnameHelp = "The name the panel answers under. After a change the old name keeps answering until an admin has signed in under the new one."
 
@@ -135,7 +142,7 @@ func serverCard(shown shownSettings) SettingsCard {
 		Rows: [][]Field{
 			{
 				shown.hostname(settings.Hostname, "Server's hostname", hostnameHelp),
-				shown.hostname(settings.NameServer1, "NS1", ""),
+				shown.hostname(settings.NameServer1, "NS1", nameServersHelp),
 				shown.hostname(settings.NameServer2, "NS2", ""),
 			},
 			{
@@ -170,11 +177,43 @@ func (site *site) showSettings(w http.ResponseWriter, r *http.Request, actor acc
 }
 
 func (site *site) showSettingsCards(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, cards ...SettingsCard) {
+	noAddress, err := site.namesWithoutAddress(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	showInFrame(w, r, status, actor, accounts.LevelAdmin, "admin-settings", Page{
 		Title:      adminSettingsPage.Name,
 		Breadcrumb: []Link{AdminLevel},
-		Content:    AdminSettings{Unconfirmed: site.unconfirmedHostname(r), Cards: cards},
+		Content:    AdminSettings{Unconfirmed: site.unconfirmedHostname(r), NoAddress: noAddress, Cards: cards},
 	})
+}
+
+// namesWithoutAddress warns of the stored hostname, NS1 and NS2 each when a zone of this server
+// answers for it without an address: nothing writes one into a zone that exists. For the
+// hostname a CNAME counts as an address.
+func (site *site) namesWithoutAddress(ctx context.Context) ([]Alert, error) {
+	current := site.settings.Current()
+	var warnings []Alert
+	for _, key := range []settings.Key{settings.Hostname, settings.NameServer1, settings.NameServer2} {
+		name := current.Text(key)
+		if name == "" {
+			continue
+		}
+		zone, err := site.dns.ZoneWithoutAddress(ctx, name, key == settings.Hostname)
+		if err != nil {
+			return nil, err
+		}
+		if zone != "" {
+			warnings = append(warnings, Alert{
+				Kind:  Warning,
+				Title: name + " has no address in the zone " + zone + " on this server.",
+				Text:  "Add an A record under DNS administration.",
+				Link:  dnsAdministrationPage,
+			})
+		}
+	}
+	return warnings, nil
 }
 
 // unconfirmedHostname is the warning shown while the previous hostname is kept: the panel
@@ -198,16 +237,14 @@ func (site *site) unconfirmedHostname(r *http.Request) Alert {
 func (site *site) saveSettings(card settings.Card) levelHandler {
 	return func(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 		typed := settingsOfForm(r)
-		// No site and the panel answer on one name: the panel would hand its session cookie to
-		// that site.
 		if card == settings.CardServer {
-			isOfSite, err := site.sites.Answers(r.Context(), typed[settings.Hostname])
+			refusal, err := site.refuseServerNames(r.Context(), typed)
 			if err != nil {
 				fail(w, err)
 				return
 			}
-			if isOfSite {
-				site.showRefusedCard(w, r, actor, card, &settings.FieldError{Field: settings.Hostname, Message: "A site on this server answers on this name."})
+			if refusal != nil {
+				site.showRefusedCard(w, r, actor, card, refusal)
 				return
 			}
 		}
@@ -236,6 +273,33 @@ func (site *site) saveSettings(card settings.Card) levelHandler {
 		}
 		sendOnWithNotice(w, r, adminSettingsPage.Path, noticeSettingsSaved)
 	}
+}
+
+// refuseServerNames is the refusal of a server card whose hostname a site answers on, which
+// would hand the panel's session cookie to that site, or whose hostname, NS1 or NS2 is or lies
+// under a domain or pointer of an account that is not an admin, whose zone would answer for it.
+// nil: none.
+func (site *site) refuseServerNames(ctx context.Context, typed map[settings.Key]string) (*settings.FieldError, error) {
+	isOfSite, err := site.sites.Answers(ctx, typed[settings.Hostname])
+	if err != nil {
+		return nil, err
+	}
+	if isOfSite {
+		return &settings.FieldError{Field: settings.Hostname, Message: "A site on this server answers on this name."}, nil
+	}
+	for _, key := range []settings.Key{settings.Hostname, settings.NameServer1, settings.NameServer2} {
+		if typed[key] == "" {
+			continue
+		}
+		isInAccountsDomain, err := site.sites.LiesInAccountsDomain(ctx, typed[key])
+		if err != nil {
+			return nil, err
+		}
+		if isInAccountsDomain {
+			return &settings.FieldError{Field: key, Message: "This name lies in a domain of an account on this server, whose zone would answer for it."}, nil
+		}
+	}
+	return nil, nil
 }
 
 // showRefusedCard shows the page again after a card was refused: that card as it was typed,
