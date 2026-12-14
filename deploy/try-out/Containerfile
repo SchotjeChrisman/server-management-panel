@@ -29,6 +29,16 @@ RUN --mount=type=bind,source=install-name-server.sh,target=/install-name-server.
     && apt-get install --yes --no-install-recommends bind9-dnsutils \
     && rm -rf /var/lib/apt/lists/*
 
+# The FTP server's packages come in here, masked as install-ftp-server.sh does it, because the
+# copy of its program is made from them (try-out-proftpd.conf says why). The rest of that script
+# needs a running panel and is run in the started container.
+RUN systemctl mask proftpd.service \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --yes proftpd-core proftpd-mod-vroot \
+    && rm -rf /var/lib/apt/lists/* \
+    && cp /usr/sbin/proftpd /usr/local/sbin/proftpd-try-out
+COPY --chmod=0644 try-out/try-out-proftpd.conf /etc/systemd/system/proftpd.service.d/
+
 COPY --chmod=0755 build/panel-root build/panel-web /usr/local/bin/
 
 # Opened to the network as README.md does it, so that the published port reaches the panel.

@@ -9,6 +9,8 @@ What is here:
 - `install-web-server.sh`: installs and sets up Apache, PHP-FPM 8.5, suexec and logrotate for the sites of the
   accounts.
 - `install-name-server.sh`: installs and sets up BIND 9.20, the name server for the domains of the accounts.
+- `install-ftp-server.sh`: installs ProFTPD 1.3.9 with `mod_vroot`, the FTP server of the accounts, and starts it
+  on the panel's own configuration.
 - `try-out/`: an Ubuntu 26.04 container with systemd to try the panel in.
 - `release/`: the scripts GitHub Actions runs to build a release (`.github/workflows/release.yml`).
 
@@ -40,10 +42,12 @@ Then, on the server, as root, inside that folder:
     ./install-web-server.sh
     ./install-name-server.sh
     systemctl enable --now panel-root.service panel-web.service
+    ./install-ftp-server.sh
 
 `install-web-server.sh` takes Apache, PHP-FPM 8.5, suexec and logrotate from Ubuntu's archive, switches on the
 Apache modules the sites need, switches off Ubuntu's default site, its `/cgi-bin/` for every site and the
-`status` module, lets suexec run scripts under `/home`, and makes the folders for the sites' logs, records and
+`status` module, keeps Apache from following links anywhere under `/home` (`server-panel.conf` in
+`conf-available`), lets suexec run scripts under `/home`, and makes the folders for the sites' logs, records and
 password files. The comments in the script say why. Run it once.
 
 `install-name-server.sh` takes BIND 9.20 from Ubuntu's archive and makes it answer for the panel's zones and
@@ -53,6 +57,14 @@ notifies and limits how often the same answer goes out, and keeps the file it fo
 their list, adds that list to `/etc/bind/named.conf.local` and restarts the name server. A second run leaves
 an options file of its own as it is, also when a later version of the script would write other options:
 remove `/etc/bind/named.conf.options` first to get the new one.
+
+`install-ftp-server.sh` masks `proftpd.service` before it takes ProFTPD and `mod_vroot` from Ubuntu's archive,
+because Ubuntu's own configuration lets every system user with a password sign in and the package starts the
+server as it is installed. It makes `/etc/proftpd/server-panel`, where panel-root writes the configuration and the
+FTP accounts, and a drop-in that starts the server on that configuration only; Ubuntu's
+`/etc/proftpd/proftpd.conf` stays as the package wrote it and is never read. It then restarts panel-web, waits
+until panel-web's start has written the configuration, and unmasks, enables and starts the server. Run it once,
+after the two units are started.
 
 The panel now answers on the server itself only, over HTTPS. To reach it from your own machine:
 
@@ -111,9 +123,11 @@ with a fresh panel on port 2222 of this machine, on all its addresses, under the
 code. Running it again replaces the container, so the accounts made in it are gone.
 
 The image is installed with the same steps as a real server (see `try-out/Containerfile`), the drop-in that
-opens the panel to the network included, so that the published port reaches it. The script's last step runs
-`try-out/check-install.sh` in the container, which fails when the web server or the name server is not set up
-as the panel expects. The image also has `dig`, to ask the name server from inside the container.
+opens the panel to the network included, so that the published port reaches it. The script's last steps run
+`install-ftp-server.sh` and then `try-out/check-install.sh` in the container, which fails when the web server,
+the name server or the FTP server is not set up as the panel expects. The image also has `dig`, to ask the name
+server from inside the container, and starts ProFTPD from a copy of its program; `try-out/try-out-proftpd.conf`
+says why.
 
 A shell in the container: `podman exec -it server-panel-try bash`.
 

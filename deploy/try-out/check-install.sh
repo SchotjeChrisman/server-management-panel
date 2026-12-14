@@ -29,6 +29,12 @@ unit_has() {
     systemctl show "$1" --property "$2" --value | tr ' ' '\n' | grep --quiet --line-regexp --fixed-strings -- "$3"
 }
 
+# The mount of /home in Apache's own namespace, as its main process sees it.
+apache_home_follows_no_link() {
+    awk '$5 == "/home" && $6 ~ /(^|,)nosymfollow(,|$)/ { found = 1 } END { exit !found }' \
+        "/proc/$(systemctl show apache2.service --property MainPID --value)/mountinfo"
+}
+
 check "Apache runs" systemctl is-active --quiet apache2.service
 check "PHP-FPM 8.5 runs" systemctl is-active --quiet php8.5-fpm.service
 check "logrotate is installed" test -x /usr/sbin/logrotate
@@ -39,6 +45,8 @@ done
 check "Apache's module status is off" not a2query -m status
 check "Ubuntu's default site is off" not a2query -s 000-default
 check "Ubuntu's /cgi-bin/ for every site is off" not a2query -c serve-cgi-bin
+check "Apache follows no link under /home (server-panel.conf is on)" a2query -c server-panel
+check "Apache opens no link under /home, a .htaccess included (nosymfollow)" apache_home_follows_no_link
 
 suexec_settings="$(printf '%s\n' /home public_html/cgi-bin)"
 check "suexec runs scripts under /home" test "$(cat /etc/apache2/suexec/www-data)" = "$suexec_settings"
@@ -75,7 +83,15 @@ check "panel-root runs nothing outside /usr" unit_has panel-root.service NoExecP
 check "panel-root gets no memory that is writable and executable" unit_has panel-root.service MemoryDenyWriteExecute yes
 check "panel-web may ask for the server's addresses" unit_has panel-web.service RestrictAddressFamilies AF_NETLINK
 
+check "The FTP server runs" systemctl is-active --quiet proftpd.service
+check "The FTP server starts at boot" systemctl is-enabled --quiet proftpd.service
+check "The FTP server runs on the panel's file" unit_has proftpd.service ExecStart /etc/proftpd/server-panel/proftpd.conf
+check "/etc/proftpd/server-panel is root's" is_folder_of root:root 755 /etc/proftpd/server-panel
+check "The FTP account file is root's alone" test "$(stat --format '%U %a' /etc/proftpd/server-panel/ftpd.passwd)" = "root 600"
+check "The panel wrote the FTP server's configuration" grep --quiet --line-regexp --fixed-strings -- \
+    '# Written by the server panel. A change made by hand is overwritten.' /etc/proftpd/server-panel/proftpd.conf
+
 if [ "$failures" -gt 0 ]; then
     exit 1
 fi
-echo "The web server and the name server are installed as the panel expects."
+echo "The web server, the name server and the FTP server are installed as the panel expects."

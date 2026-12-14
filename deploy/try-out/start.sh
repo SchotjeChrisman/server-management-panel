@@ -64,6 +64,9 @@ podman exec "$container" systemctl start panel-web
 wait_for_panel
 
 wait_for_servers
+# The FTP server is installed as on a real server, last: it waits for the start-up run of a
+# panel-web that answers under its hostname.
+podman exec --interactive "$container" sh -s <deploy/install-ftp-server.sh
 podman exec --interactive "$container" sh -s <deploy/try-out/check-install.sh
 
 echo "The panel answers on port $port of this machine, on all its addresses, under one name:"
