@@ -64,7 +64,7 @@ func TestCreateRefusesWhatBreaksARule(t *testing.T) {
 		{"no local part", typed("", "ftp"), FieldLocal, "Give 1 to 32 lower-case letters, digits, . _ and -, beginning with a letter or digit."},
 		{"anonymous", typed("anonymous", "ftp"), FieldLocal, "anonymous and ftp are the names of anonymous FTP. Choose another."},
 		{"a colon", typed("we:b", "ftp"), FieldLocal, "Give 1 to 32 lower-case letters, digits, . _ and -, beginning with a letter or digit."},
-		{"a short password", Typed{Local: "web", Password: "elevenbytes", Access: "ftp"}, FieldPassword, "An FTP password has 12 to 128 characters."},
+		{"a short password", Typed{Local: "web", Password: "elevenbytes", Access: "ftp"}, FieldPassword, "A password has 12 to 128 characters."},
 		{"a space in the password", Typed{Local: "web", Password: "twelve bytes", Access: "ftp"}, FieldPassword, "Use only letters, digits and signs of an English keyboard, without spaces."},
 		{"main", typed("web", "main"), FieldAccess, "Choose Domain, FTP or User."},
 		{"no access", typed("web", ""), FieldAccess, "Choose Domain, FTP or User."},
@@ -253,7 +253,7 @@ func TestSetMainPassword(t *testing.T) {
 		t.Errorf("the watcher was told %q, want %q", got, want)
 	}
 	err := fixture.service.SetMainPassword(ctx, fixture.account("alice"), "short", nil)
-	wantRefusedAt(t, err, FieldPassword, "An FTP password has 12 to 128 characters.")
+	wantRefusedAt(t, err, FieldPassword, "A password has 12 to 128 characters.")
 }
 
 // Rule: Delete has the lines removed and then the rows; the folder of an account with the access
