@@ -22,6 +22,13 @@ RUN --mount=type=bind,source=install-web-server.sh,target=/install-web-server.sh
     && DEBIAN_FRONTEND=noninteractive /install-web-server.sh \
     && rm -rf /var/lib/apt/lists/*
 
+# bind9-dnsutils is not part of the install: it brings dig, to ask the name server from inside.
+RUN --mount=type=bind,source=install-name-server.sh,target=/install-name-server.sh \
+    apt-get update \
+    && DEBIAN_FRONTEND=noninteractive /install-name-server.sh \
+    && apt-get install --yes --no-install-recommends bind9-dnsutils \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --chmod=0755 build/panel-root build/panel-web /usr/local/bin/
 
 # Opened to the network as README.md does it, so that the published port reaches the panel.

@@ -8,15 +8,29 @@ What is here:
 - `listen-on-all-addresses.conf`: a drop-in for `panel-web.service` that opens the panel to the network.
 - `install-web-server.sh`: installs and sets up Apache, PHP-FPM 8.5, suexec and logrotate for the sites of the
   accounts.
+- `install-name-server.sh`: installs and sets up BIND 9.20, the name server for the domains of the accounts.
 - `try-out/`: an Ubuntu 26.04 container with systemd to try the panel in.
+- `release/`: the scripts GitHub Actions runs to build a release (`.github/workflows/release.yml`).
+
+## Releases
+
+Every release on GitHub Releases is a `server-panel-<version>-linux-amd64.tar.gz` holding this folder with
+`build/` filled in, a `SHA256SUMS` file and its ed25519 signature `SHA256SUMS.sig`. There are three kinds:
+
+- Stable, tagged `vX.Y.0`. A stable version is never patched: a fix comes as the next minor version.
+- Testing, tagged `vX.Y.0-alpha.N` or `vX.Y.0-beta.N`, marked as pre-releases. A fix raises N.
+- Rolling, the pre-release named `rolling`, built again from every push to main. For development only.
+
+A release is made only when the tests pass on its commit, and a tag only from a commit on main. The signing key
+is the repository secret `RELEASE_SIGNING_KEY`.
 
 ## On a real server (Ubuntu 26.04)
 
-Build the two programs in the project folder:
+Unpack a release, or build the two programs in the project folder and copy the `deploy` folder to the server:
 
     CGO_ENABLED=0 tools/go build -o deploy/build/ ./cmd/panel-web ./cmd/panel-root
 
-Copy the `deploy` folder to the server. There, as root, inside that folder:
+Then, on the server, as root, inside that folder:
 
     install -m 0755 build/panel-root build/panel-web /usr/local/bin/
     install -m 0644 -D -t /etc/sysusers.d/ server-panel.conf
@@ -24,12 +38,21 @@ Copy the `deploy` folder to the server. There, as root, inside that folder:
     systemd-sysusers /etc/sysusers.d/server-panel.conf
     apt-get update
     ./install-web-server.sh
+    ./install-name-server.sh
     systemctl enable --now panel-root.service panel-web.service
 
 `install-web-server.sh` takes Apache, PHP-FPM 8.5, suexec and logrotate from Ubuntu's archive, switches on the
 Apache modules the sites need, switches off Ubuntu's default site, its `/cgi-bin/` for every site and the
 `status` module, lets suexec run scripts under `/home`, and makes the folders for the sites' logs, records and
 password files. The comments in the script say why. Run it once.
+
+`install-name-server.sh` takes BIND 9.20 from Ubuntu's archive and makes it answer for the panel's zones and
+nothing else: it replaces `/etc/bind/named.conf.options` with one that turns off recursion, zone transfers and
+notifies and limits how often the same answer goes out, and keeps the file it found as
+`named.conf.options.before-server-panel`. It makes `/etc/bind/server-panel`, where panel-root writes the zones and
+their list, adds that list to `/etc/bind/named.conf.local` and restarts the name server. A second run leaves
+an options file of its own as it is, also when a later version of the script would write other options:
+remove `/etc/bind/named.conf.options` first to get the new one.
 
 The panel now answers on the server itself only, over HTTPS. To reach it from your own machine:
 
@@ -89,7 +112,8 @@ code. Running it again replaces the container, so the accounts made in it are go
 
 The image is installed with the same steps as a real server (see `try-out/Containerfile`), the drop-in that
 opens the panel to the network included, so that the published port reaches it. The script's last step runs
-`try-out/check-install.sh` in the container, which fails when the web server is not set up as the panel expects.
+`try-out/check-install.sh` in the container, which fails when the web server or the name server is not set up
+as the panel expects. The image also has `dig`, to ask the name server from inside the container.
 
 A shell in the container: `podman exec -it server-panel-try bash`.
 

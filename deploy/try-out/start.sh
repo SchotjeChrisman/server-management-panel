@@ -20,11 +20,11 @@ wait_for_panel() {
     fi
 }
 
-# Apache and PHP-FPM start with the machine, beside the panel and not before it.
-wait_for_web_server() {
-    if ! timeout "$seconds_to_wait" sh -c "until podman exec $container systemctl is-active --quiet apache2.service php8.5-fpm.service; do sleep 1; done"; then
-        echo "Apache and PHP-FPM did not come up within $seconds_to_wait seconds. Look at:" >&2
-        echo "  podman exec $container journalctl -u apache2 -u php8.5-fpm" >&2
+# Apache, PHP-FPM and the name server start with the machine, beside the panel and not before it.
+wait_for_servers() {
+    if ! timeout "$seconds_to_wait" sh -c "until podman exec $container systemctl is-active --quiet apache2.service php8.5-fpm.service named.service; do sleep 1; done"; then
+        echo "Apache, PHP-FPM and the name server did not come up within $seconds_to_wait seconds. Look at:" >&2
+        echo "  podman exec $container journalctl -u apache2 -u php8.5-fpm -u named" >&2
         exit 1
     fi
 }
@@ -63,7 +63,7 @@ podman exec "$container" panel-web set-hostname "$hostname"
 podman exec "$container" systemctl start panel-web
 wait_for_panel
 
-wait_for_web_server
+wait_for_servers
 podman exec --interactive "$container" sh -s <deploy/try-out/check-install.sh
 
 echo "The panel answers on port $port of this machine, on all its addresses, under one name:"

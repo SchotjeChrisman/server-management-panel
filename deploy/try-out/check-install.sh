@@ -48,6 +48,22 @@ check "/var/log/server-panel/sites is for root and panel" is_folder_of root:pane
 check "/etc/server-panel/sites is root's" is_folder_of root:root 755 /etc/server-panel/sites
 check "/etc/server-panel/htpasswd is for root and www-data" is_folder_of root:www-data 750 /etc/server-panel/htpasswd
 
+check "The name server runs" systemctl is-active --quiet named.service
+check "The name server's configuration passes its test with every zone" named-checkconf -z /etc/bind/named.conf
+# The configuration as the name server reads it, on one line with single spaces.
+options_as_read="$(named-checkconf -p /etc/bind/named.conf | tr --squeeze-repeats ' \t\n' ' ')"
+for option in 'recursion no;' 'allow-transfer { "none"; };' 'notify no;' 'minimal-responses yes;' \
+    'rate-limit { responses-per-second 10; };'; do
+    check "The name server's options hold $option" grep --quiet --fixed-strings -- "$option" <<EOF
+$options_as_read
+EOF
+done
+check "The name server reads the panel's list of zones" grep --quiet --line-regexp --fixed-strings -- \
+    'include "/etc/bind/server-panel/zones.conf";' /etc/bind/named.conf.local
+check "/etc/bind/server-panel is root's" is_folder_of root:root 755 /etc/bind/server-panel
+check "/etc/bind/server-panel/zones is root's" is_folder_of root:root 755 /etc/bind/server-panel/zones
+check "panel-root may write the zones (ReadWritePaths /etc)" unit_has panel-root.service ReadWritePaths /etc
+
 check "panel-root may become an account (CAP_SETUID)" unit_has panel-root.service CapabilityBoundingSet cap_setuid
 check "panel-root may become an account (CAP_SETGID)" unit_has panel-root.service CapabilityBoundingSet cap_setgid
 check "panel-root may become an account (@setuid)" unit_has panel-root.service SystemCallFilter setuid
@@ -62,4 +78,4 @@ check "panel-web may ask for the server's addresses" unit_has panel-web.service 
 if [ "$failures" -gt 0 ]; then
     exit 1
 fi
-echo "The web server is installed as the panel expects."
+echo "The web server and the name server are installed as the panel expects."
