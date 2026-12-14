@@ -3,7 +3,7 @@ package rootapi
 // The fields of each operation. The root service refuses a request whose fields hold a member that
 // is not in the struct of its operation, a member twice, or one in other capitals.
 
-// UserFields are the fields of create_user, delete_user and end_account_processes.
+// UserFields are the fields of create_user, delete_user, end_account_processes and remove_crontab.
 type UserFields struct {
 	Username string `json:"username"`
 }

@@ -37,36 +37,44 @@ var errLineTooLong = fmt.Errorf("a line is longer than %d bytes", MaxLineBytes)
 // does not know what comes next can tell what it got: a piece of content, a part of a listing, or
 // an answer. Answers are written as Answer, which always holds "ok".
 type Line struct {
-	OK      bool           `json:"ok,omitzero"`
-	Error   string         `json:"error,omitzero"`
-	End     bool           `json:"end,omitzero"`
-	Result  jsontext.Value `json:"result,omitzero"`
-	Data    []byte         `json:"data,omitzero"`
-	Entries []Entry        `json:"entries,omitzero"`
+	OK       bool            `json:"ok,omitzero"`
+	Error    string          `json:"error,omitzero"`
+	Output   []string        `json:"output,omitzero"`
+	End      bool            `json:"end,omitzero"`
+	Result   jsontext.Value  `json:"result,omitzero"`
+	Data     []byte          `json:"data,omitzero"`
+	Entries  []Entry         `json:"entries,omitzero"`
+	Progress *BackupProgress `json:"progress,omitzero"`
 }
 
 // IsPiece says whether the line is a piece of content and nothing else.
 func (line Line) IsPiece() bool {
-	return len(line.Data) > 0 && line.Entries == nil && line.isNoAnswer()
+	return len(line.Data) > 0 && line.Entries == nil && line.Progress == nil && line.isNoAnswer()
 }
 
 // IsEntries says whether the line is a part of a listing and nothing else.
 func (line Line) IsEntries() bool {
-	return len(line.Entries) > 0 && line.Data == nil && line.isNoAnswer()
+	return len(line.Entries) > 0 && line.Data == nil && line.Progress == nil && line.isNoAnswer()
+}
+
+// IsProgress says whether the line is a progress line of a long job and nothing else.
+func (line Line) IsProgress() bool {
+	return line.Progress != nil && line.Data == nil && line.Entries == nil && line.isNoAnswer()
 }
 
 // IsEnd says whether the line is the web part's last line of write_file.
 func (line Line) IsEnd() bool {
-	return line.End && !line.OK && line.Error == "" && line.Result == nil && line.Data == nil && line.Entries == nil
+	return line.End && !line.OK && line.Error == "" && line.Output == nil && line.Result == nil && line.Data == nil &&
+		line.Entries == nil && line.Progress == nil
 }
 
-// IsAnswer says whether the line is an answer: it holds no content and no entries.
+// IsAnswer says whether the line is an answer: it holds no content, no entries and no progress.
 func (line Line) IsAnswer() bool {
-	return line.Data == nil && line.Entries == nil
+	return line.Data == nil && line.Entries == nil && line.Progress == nil
 }
 
 func (line Line) isNoAnswer() bool {
-	return !line.OK && line.Error == "" && !line.End && line.Result == nil
+	return !line.OK && line.Error == "" && line.Output == nil && !line.End && line.Result == nil
 }
 
 // Lines reads and writes the lines of a conversation: each one JSON value and a newline, at most

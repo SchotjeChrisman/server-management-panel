@@ -54,6 +54,9 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 	}
 	const subjectJSON = `{"username":"alice1","domain":"example.org","country":"NL","state":"Noord-Holland","city":"Amsterdam",` +
 		`"company":"Example BV","division":"","common_name":"www.example.org","email":"anna@example.net"}`
+	storage := StorageFields{Storage: 2, Host: "storage.example.net", Port: 23, User: "u123456", Folder: "backups", Keys: []string{"ssh-ed25519 AAAA"}}
+	// storageJSON is the storage's members, without the brace that closes them.
+	const storageJSON = `{"storage":2,"host":"storage.example.net","port":23,"user":"u123456","folder":"backups","keys":["ssh-ed25519 AAAA"]`
 	changing := func(call func(Client) ([]string, error)) func(Client) error {
 		return func(client Client) error {
 			_, err := call(client)
@@ -306,6 +309,22 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 			`{"hostname":"web-01.example.net","pair":"panel"}`,
 		},
 		{
+			WriteCrontab,
+			changing(func(client Client) ([]string, error) {
+				return client.WriteCrontab(ctx, CrontabFields{Username: "alice1", Jobs: []CronJob{
+					{Minute: "*/5", Hour: "*", Day: "*", Month: "*", Weekday: "*", Command: "date +%F"},
+				}})
+			}),
+			`{"username":"alice1","jobs":[{"minute":"*/5","hour":"*","day":"*","month":"*","weekday":"*","command":"date +%F"}]}`,
+		},
+		{
+			RemoveCrontab,
+			changing(func(client Client) ([]string, error) {
+				return client.RemoveCrontab(ctx, UserFields{Username: "alice1"})
+			}),
+			`{"username":"alice1"}`,
+		},
+		{
 			WriteMailDomain,
 			changing(func(client Client) ([]string, error) {
 				return client.WriteMailDomain(ctx, MailDomainFields{
@@ -376,6 +395,45 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 				return err
 			},
 			`{"username":"alice1","domain":"example.org","path":"members"}`,
+		},
+		{
+			MakeStorageKey,
+			func(client Client) error {
+				_, _, err := client.MakeStorageKey(ctx, StorageKeyFields{Storage: 2, Replace: true})
+				return err
+			},
+			`{"storage":2,"replace":true}`,
+		},
+		{
+			RemoveStorageKey,
+			changing(func(client Client) ([]string, error) {
+				return client.RemoveStorageKey(ctx, StorageNumberFields{Storage: 2})
+			}),
+			`{"storage":2}`,
+		},
+		{
+			CheckStorage,
+			changing(func(client Client) ([]string, error) { return client.CheckStorage(ctx, storage) }),
+			storageJSON + "}",
+		},
+		{
+			SendBackup,
+			changing(func(client Client) ([]string, error) {
+				return client.SendBackup(ctx, SendBackupFields{StorageFields: storage, Run: "20261212-030000", Username: "alice1"})
+			}),
+			storageJSON + `,"run":"20261212-030000","username":"alice1"}`,
+		},
+		{
+			RemoveStored,
+			changing(func(client Client) ([]string, error) {
+				return client.RemoveStored(ctx, RemoveStoredFields{StorageFields: storage, Files: []StoredFile{{Run: "20261212-030000", Username: "alice1"}}})
+			}),
+			storageJSON + `,"files":[{"run":"20261212-030000","username":"alice1"}]}`,
+		},
+		{
+			RemoveRun,
+			changing(func(client Client) ([]string, error) { return client.RemoveRun(ctx, RunFields{Run: "20261212-030000"}) }),
+			`{"run":"20261212-030000"}`,
 		},
 	}
 	for _, test := range tests {
@@ -641,5 +699,11 @@ func TestClientWaitsNoLongerThanTheAnswerWait(t *testing.T) {
 	}
 	if wait := (Client{}).waitingForCertbot().wait(); wait != 230*time.Second {
 		t.Errorf("a client waits %s for an operation that starts certbot, want 230 seconds", wait)
+	}
+	if wait := (Client{}).waitingForDeploy().wait(); wait != 930*time.Second {
+		t.Errorf("a client waits %s for deploy, want 930 seconds", wait)
+	}
+	if wait := (Client{}).waitingForTransfer().wait(); wait != 21670*time.Second {
+		t.Errorf("a client waits %s for a transfer, want 21670 seconds", wait)
 	}
 }

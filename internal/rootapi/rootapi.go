@@ -122,6 +122,39 @@ const (
 	// and wait for it.
 	RequestCertificate       Operation = "request_certificate"
 	RequestServerCertificate Operation = "request_server_certificate"
+
+	// The cron operations (cron.go): the crontab of an account.
+	WriteCrontab  Operation = "write_crontab"
+	RemoveCrontab Operation = "remove_crontab"
+
+	// The deploy operations (deploy.go): the pinned host keys of the git servers, a domain's
+	// deploy key, and a deployment, which runs in a unit of its own and is waited for.
+	WriteGitHosts Operation = "write_git_hosts"
+	MakeDeployKey Operation = "make_deploy_key"
+	Deploy        Operation = "deploy"
+
+	// The backup operations (backups.go, restore.go): a backup of an account and its restore,
+	// both long jobs, the manifest of a backup, and the doors of the database users that dumps
+	// and imports run through.
+	CreateBackup       Operation = "create_backup"
+	RestoreBackup      Operation = "restore_backup"
+	ReadBackupManifest Operation = "read_backup_manifest"
+	CloseDatabaseDoors Operation = "close_database_doors"
+
+	// The database jobs (databasejobs.go): the export of one database into the account's folder
+	// of backups and the import of a file of its home, long jobs with one door each.
+	ExportDatabase Operation = "export_database"
+	ImportDatabase Operation = "import_database"
+
+	// The storage operations (storage.go): the key of a backup storage, and the transfers there,
+	// which run in a unit of their own and are waited for.
+	MakeStorageKey   Operation = "make_storage_key"
+	RemoveStorageKey Operation = "remove_storage_key"
+	CheckStorage     Operation = "check_storage"
+	SendBackup       Operation = "send_backup"
+	RemoveStored     Operation = "remove_stored"
+	// RemoveRun removes a run of the server's backups from the server's own folder.
+	RemoveRun Operation = "remove_run"
 )
 
 // Request is one line of JSON from the web part. Fields holds the fields of that one operation
