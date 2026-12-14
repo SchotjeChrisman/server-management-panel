@@ -80,15 +80,17 @@ func answerServiceError(w http.ResponseWriter, err error) {
 		answerError(w, http.StatusForbidden, messageNotAllowed)
 	case errors.As(err, &fieldError):
 		answer(w, http.StatusUnprocessableEntity, ErrorAnswer{Error: fieldError.Message, Field: fieldError.Field})
+	// A change that is stored says so before the reason the server did not follow it: the caller
+	// must not take it for one that was not done.
+	case errors.Is(err, accounts.ErrChangeNotFollowed):
+		log.Printf("a request of the API failed: %v", err)
+		answer(w, http.StatusInternalServerError, ErrorAnswer{Error: messageChangeNotFollowed, Code: CodeChangeNotFollowed})
 	case errors.As(err, &failed):
 		log.Printf("a request of the API was not done by the server: %v", err)
 		answerError(w, http.StatusBadGateway, failed.Reason)
 	case errors.Is(err, sites.ErrBusy):
 		w.Header().Set("Retry-After", strconv.Itoa(int(sites.LockWait/time.Second)))
 		answer(w, http.StatusServiceUnavailable, ErrorAnswer{Error: messageBusy, Code: CodeBusy})
-	case errors.Is(err, accounts.ErrChangeNotFollowed):
-		log.Printf("a request of the API failed: %v", err)
-		answer(w, http.StatusInternalServerError, ErrorAnswer{Error: messageChangeNotFollowed, Code: CodeChangeNotFollowed})
 	default:
 		fail(w, err)
 	}
