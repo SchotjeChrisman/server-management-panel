@@ -1,0 +1,3 @@
+alice1: quota=0 dir=/home/alice1
+info: quota=500 dir=/home/alice1/domains/example.org/mail/info
+sales.team: quota=0 dir=/home/alice1/domains/example.org/mail/sales.team
