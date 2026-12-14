@@ -96,6 +96,10 @@ func TestRuleOfEachSetting(t *testing.T) {
 		{PHPMemoryLimit, []string{"16M", "256M", "1024M"}, append([]string{"15M", "1025M", "256", "256m", "256MB", "1G"}, notNumbers...)},
 		{PHPUploadLimit, []string{"1M", "64M", "1024M"}, append([]string{"0M", "1025M", "64", "64m"}, notNumbers...)},
 		{PHPRunSeconds, []string{"1", "60", "300"}, append([]string{"0", "301", "60s", "60 seconds"}, notNumbers...)},
+		{BackupHour, []string{"0", "3", "23"}, append([]string{"24"}, notNumbers...)},
+		{BackupDailyKept, []string{"1", "14", "90"}, append([]string{"0", "91"}, notNumbers...)},
+		{BackupWeeklyKept, []string{"0", "8", "52"}, append([]string{"53"}, notNumbers...)},
+		{BackupStorage, []string{"1", "2", "2147483647"}, append([]string{"0", "2147483648"}, notNumbers...)},
 	}
 	covered := make(map[Key]bool)
 	for _, test := range tests {
@@ -138,6 +142,7 @@ func TestFreshInstall(t *testing.T) {
 		LostPasswordRecovery:         true,
 		NeverBlockLoopback:           false,
 		PHPOPcache:                   true,
+		BackupScheduleOn:             false,
 	}
 	for key, want := range wantOn {
 		if values.IsOn(key) != want {
@@ -153,6 +158,10 @@ func TestFreshInstall(t *testing.T) {
 		FailedSignInsBeforeBlock:  10,
 		PartitionWarningPercent:   90,
 		PHPRunSeconds:             60,
+		BackupHour:                3,
+		BackupDailyKept:           14,
+		BackupWeeklyKept:          8,
+		BackupStorage:             1,
 	}
 	for key, want := range wantNumber {
 		if values.Number(key) != want {

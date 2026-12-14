@@ -47,6 +47,17 @@ const (
 	PHPOPcache     Key = "php_opcache"
 )
 
+// The schedule of the server's backups, Edit schedule of Backups (032): whether a run starts every
+// night, the whole hour it starts at, how many daily and weekly runs are kept, and the number of
+// the storage the runs are sent to, 1 for "This server".
+const (
+	BackupScheduleOn Key = "backup_schedule_on"
+	BackupHour       Key = "backup_hour"
+	BackupDailyKept  Key = "backup_daily_kept"
+	BackupWeeklyKept Key = "backup_weekly_kept"
+	BackupStorage    Key = "backup_storage"
+)
+
 // PreviousHostname is on no card: the panel keeps it by itself. It is the name the panel answered
 // on before the hostname was changed on the page, and it is empty once an admin has signed in
 // under the new name.
@@ -60,6 +71,7 @@ const (
 	CardAdministrator Card = "administrator"
 	CardServer        Card = "server"
 	CardPHP           Card = "php"
+	CardSchedule      Card = "schedule"
 )
 
 // What a tick is stored as.
@@ -110,6 +122,12 @@ var fields = []field{
 	{key: PHPUploadLimit, card: CardPHP, fallback: "64M", check: readBy(siterules.ParseUploadLimit)},
 	{key: PHPRunSeconds, card: CardPHP, fallback: "60", check: readBy(siterules.ParseRunSeconds)},
 	{key: PHPOPcache, card: CardPHP, fallback: tickOn},
+
+	{key: BackupScheduleOn, card: CardSchedule, fallback: tickOff},
+	{key: BackupHour, card: CardSchedule, fallback: "3", check: numberFrom(0, 23)},
+	{key: BackupDailyKept, card: CardSchedule, fallback: "14", check: numberFrom(1, 90)},
+	{key: BackupWeeklyKept, card: CardSchedule, fallback: "8", check: numberFrom(0, 52)},
+	{key: BackupStorage, card: CardSchedule, fallback: "1", check: numberFrom(1, 2147483647)},
 
 	{key: PreviousHostname, fallback: "", check: hostnameOrNothing},
 }
