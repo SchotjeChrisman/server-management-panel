@@ -11398,10 +11398,10 @@ update unit and tries its sandbox by hand, and the run in the container (12), st
 - Moving or backing up the panel. The card "Move or back up the panel" (024) is left out: the database holds
   password hashes and two-step keys, and its accounts mean nothing without their system users (milestone 9 asks
   the same about the panel's database in a server backup).
-- The release key. The panel installs nothing until Chris makes the ed25519 signing key, puts its private half
-  into the repository secret `RELEASE_SIGNING_KEY` and its public half (`openssl pkey -pubout`) into
-  `internal/releasesource/release-key.pem`. Until then 024 says "Updates cannot be checked because the panel
-  holds no release key." and nothing is fetched (see Panel updates).
+- The release key. Settled 2026-12-14: on Chris's yes, Claude made the ed25519 signing key, put its private
+  half into the repository secret `RELEASE_SIGNING_KEY` (piped from memory, never written to disk, so no copy
+  exists elsewhere: a lost or leaked key means a new key and a release that carries its public half) and its
+  public half into `internal/releasesource/release-key.pem`.
 - Whether the firewall should be on from the install. This plan leaves it off until an admin turns it on.
 - Whether an account may add its own SSH keys at User level. Not drawn; here only admins give keys.
 - The limit per domain of 081, should Chris want it.
