@@ -4,8 +4,13 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
+	"slices"
+	"strings"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
+	"serverpanel/internal/ips"
 	"serverpanel/internal/sites"
 )
 
@@ -24,8 +29,9 @@ const (
 var nameServersPage = Link{Name: "Name servers", Path: nameServersPath}
 
 func (site *site) addNameServerRoutes(mux *http.ServeMux) {
+	// The pages call the API, which writes the Activity log.
 	at := func(handler levelHandler) http.Handler {
-		return site.at(accounts.LevelReseller, handler)
+		return site.through(accounts.LevelReseller, handler)
 	}
 	mux.Handle("GET "+nameServersPath, at(site.showNameServers))
 	mux.Handle("POST "+createNameServersPath, at(site.createNameServers))
@@ -56,13 +62,13 @@ func (site *site) showNameServers(w http.ResponseWriter, r *http.Request, actor 
 }
 
 func (site *site) showNameServersWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, state nameServersState) {
-	addresses, err := site.ips.Of(r.Context(), actor)
+	addresses, err := site.addressesAt(r, ipAssignmentAPIPath)
 	if err != nil {
 		answerServiceError(w, err)
 		return
 	}
-	domains, err := site.dns.PairDomains(r.Context(), actor)
-	if err != nil {
+	var nameServers api.NameServers
+	if err := site.callAPI(r, http.MethodGet, nameServersAPIPath, nil, &nameServers); err != nil {
 		answerServiceError(w, err)
 		return
 	}
@@ -70,8 +76,8 @@ func (site *site) showNameServersWith(w http.ResponseWriter, r *http.Request, ac
 	list.Path = nameServersPath
 	shown := list.show(list.query(r), addresses)
 	choice := Field{Kind: Select, Name: fieldNameServersDomain, Label: "Domain", Value: state.domain}
-	for _, domain := range domains {
-		choice.Options = append(choice.Options, Option{Value: domain.Name, Label: domain.Name})
+	for _, domain := range nameServers.Domains {
+		choice.Options = append(choice.Options, Option{Value: domain, Label: domain})
 	}
 	showInFrame(w, r, state.status, actor, accounts.LevelReseller, "name-servers", Page{
 		Title:       nameServersPage.Name,
@@ -88,12 +94,13 @@ func (site *site) showNameServersWith(w http.ResponseWriter, r *http.Request, ac
 	})
 }
 
-// createNameServers makes the pair as a job of its own, which writes its Activity entry with
-// its steps.
+// nameServersAPIPath is where the API has the name server pairs of Reseller level.
+const nameServersAPIPath = "/api/v1/reseller/name-servers"
+
 func (site *site) createNameServers(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	state := nameServersState{ticked: r.PostForm[TickedField], domain: r.PostFormValue(fieldNameServersDomain)}
-	watcher := site.watchJobs(r, actor.Username, func(domain string) string { return "Create name servers of " + domain })
-	err := site.dns.CreatePair(r.Context(), actor, state.ticked, state.domain, watcher)
+	body := api.NewNameServerPair{Domain: state.domain, Addresses: state.ticked}
+	err := site.callAPI(r, http.MethodPost, nameServersAPIPath, body, nil)
 	var failed *sites.FailedError
 	if errors.As(err, &failed) {
 		log.Printf("the name servers of %s were not made for %s: %v", state.domain, actor.Username, err)
@@ -108,21 +115,41 @@ func (site *site) createNameServers(w http.ResponseWriter, r *http.Request, acto
 	sendOnWithNotice(w, r, nameServersPath, noticeNameServersCreated)
 }
 
-// deleteNameServers deletes the pairs, which touches no file, and notes each in Activity.
+// deleteNameServers deletes the pair of each domain a ticked address carries a name server of,
+// one request each. A tick that names no address of the list, or one that carries no name server,
+// refuses the request before anything is sent.
 func (site *site) deleteNameServers(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	state := nameServersState{ticked: r.PostForm[TickedField], domain: r.PostFormValue(fieldNameServersDomain)}
-	domains, err := site.dns.DeletePairs(r.Context(), actor, state.ticked)
+	listed, err := site.addressesAt(r, ipAssignmentAPIPath)
 	if err != nil {
-		site.showRefusedNameServers(w, r, actor, err, state)
+		answerServiceError(w, err)
 		return
+	}
+	var domains []string
+	for _, ticked := range state.ticked {
+		position := slices.IndexFunc(listed, func(address ips.Address) bool { return address.Address == ticked })
+		if position < 0 {
+			refuse(w)
+			return
+		}
+		// The name is ns1. or ns2. before the domain.
+		_, domain, hasPair := strings.Cut(listed[position].NameServer, ".")
+		if !hasPair {
+			site.showRefusedNameServers(w, r, actor, &accounts.FieldError{Message: ticked + " carries no name server."}, state)
+			return
+		}
+		domains = append(domains, domain)
 	}
 	if len(domains) == 0 {
 		// Nothing was ticked, so nothing happened that a notice could tell of.
 		http.Redirect(w, r, nameServersPath, http.StatusSeeOther)
 		return
 	}
-	for _, domain := range domains {
-		noteActivity(r, "Delete the name servers of "+domain, actor.Username)
+	for _, domain := range slices.Compact(slices.Sorted(slices.Values(domains))) {
+		if err := site.callAPI(r, http.MethodDelete, nameServersAPIPath+"/"+url.PathEscape(domain), nil, nil); err != nil {
+			site.showRefusedNameServers(w, r, actor, err, state)
+			return
+		}
 	}
 	sendOnWithNotice(w, r, nameServersPath, noticeNameServersDeleted)
 }

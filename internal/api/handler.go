@@ -39,6 +39,7 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/deployments"
+	"serverpanel/internal/dns"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/lostpassword"
 	"serverpanel/internal/mail"
@@ -66,6 +67,7 @@ type Parts struct {
 	Activity      *activity.Log
 	Sites         *sites.Service
 	IPs           *ips.Service
+	DNS           *dns.Service
 	Usage         *usage.Service
 	Deployments   *deployments.Service
 	Welcome       *welcome.Store
@@ -90,6 +92,7 @@ type handler struct {
 	activity        *activity.Log
 	sites           *sites.Service
 	ips             *ips.Service
+	dns             *dns.Service
 	usage           *usage.Service
 	deployments     *deployments.Service
 	welcomes        *welcome.Store
@@ -109,7 +112,7 @@ func NewHandler(parts Parts) http.Handler {
 	api := &handler{
 		accounts: parts.Accounts, tokens: parts.Tokens, sessions: parts.Sessions, firstRun: parts.FirstRun,
 		lostPassword: parts.LostPassword, settings: parts.Settings, notifications: parts.Notifications,
-		activity: parts.Activity, sites: parts.Sites, ips: parts.IPs, usage: parts.Usage, deployments: parts.Deployments,
+		activity: parts.Activity, sites: parts.Sites, ips: parts.IPs, dns: parts.DNS, usage: parts.Usage, deployments: parts.Deployments,
 		welcomes: parts.Welcome, messages: parts.Messages, mail: parts.Mail,
 		isOverDiskLimit: parts.IsOverDiskLimit, setupCodePath: parts.SetupCodePath, now: parts.Now,
 		routes: http.NewServeMux(),
@@ -121,6 +124,7 @@ func NewHandler(parts Parts) http.Handler {
 	api.addAccountsRoutes()
 	api.addPackageRoutes()
 	api.addMessageRoutes()
+	api.addIPRoutes()
 	api.addDeploymentRoutes()
 	api.addDescriptionRoute()
 	api.routes.HandleFunc(PathPrefix, api.answerNoRoute)

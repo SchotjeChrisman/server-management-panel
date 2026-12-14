@@ -1,10 +1,10 @@
 package web
 
 import (
-	"context"
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/ips"
 )
 
@@ -20,8 +20,9 @@ const (
 var ipAssignmentPage = Link{Name: "IP assignment", Path: ipAssignmentPath}
 
 func (site *site) addIPAssignmentRoutes(mux *http.ServeMux) {
+	// The pages call the API, which writes the Activity log.
 	at := func(handler levelHandler) http.Handler {
-		return site.at(accounts.LevelReseller, handler)
+		return site.through(accounts.LevelReseller, handler)
 	}
 	mux.Handle("GET "+ipAssignmentPath, at(site.showIPAssignment))
 	mux.Handle("POST "+shareIPsPath, at(site.shareIPs))
@@ -35,7 +36,7 @@ func (site *site) showIPAssignment(w http.ResponseWriter, r *http.Request, actor
 // showIPAssignmentWith shows the list. After a refused request, ticked holds the rows that were
 // ticked and message says why nothing was done.
 func (site *site) showIPAssignmentWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, ticked []string, message Alert) {
-	addresses, err := site.ips.Of(r.Context(), actor)
+	addresses, err := site.addressesAt(r, ipAssignmentAPIPath)
 	if err != nil {
 		answerServiceError(w, err)
 		return
@@ -85,25 +86,23 @@ func ipAssignmentList() list[ips.Address] {
 }
 
 func (site *site) shareIPs(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	done := tickedAddressesDone{
-		listPath: ipAssignmentPath, notice: noticeIPsShared, doneFor: actor.Username,
-		what: func(address string) string { return "Share the IP address " + address },
-	}
-	site.turnTickedIPs(w, r, actor, done, site.ips.Share)
+	site.turnTickedIPs(w, r, actor, noticeIPsShared, ips.Shared)
 }
 
 func (site *site) freeIPs(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	done := tickedAddressesDone{
-		listPath: ipAssignmentPath, notice: noticeIPsFreed, doneFor: actor.Username,
-		what: func(address string) string { return "Free the IP address " + address },
-	}
-	site.turnTickedIPs(w, r, actor, done, site.ips.Free)
+	site.turnTickedIPs(w, r, actor, noticeIPsFreed, ips.Free)
 }
 
-// turnTickedIPs carries out one button of IP assignment on the ticked rows.
-func (site *site) turnTickedIPs(w http.ResponseWriter, r *http.Request, actor accounts.Account, done tickedAddressesDone, turn func(ctx context.Context, actor accounts.Account, ticked []string) error) {
-	ticked := r.PostForm[TickedField]
-	answerTickedAddresses(w, r, turn(r.Context(), actor, ticked), ticked, done, func(status int, message Alert) {
-		site.showIPAssignmentWith(w, r, actor, status, ticked, message)
+// turnTickedIPs gives each ticked row of IP assignment the status.
+func (site *site) turnTickedIPs(w http.ResponseWriter, r *http.Request, actor accounts.Account, notice string, status ips.Status) {
+	listed, err := site.addressesAt(r, ipAssignmentAPIPath)
+	if err != nil {
+		answerServiceError(w, err)
+		return
+	}
+	changeEachTicked(w, r, listed, ipAssignmentPath, notice, func(address string) error {
+		return site.callAPI(r, http.MethodPatch, addressPath(ipAssignmentAPIPath, address), api.IPStatus{Status: string(status)}, nil)
+	}, func(status int, message Alert) {
+		site.showIPAssignmentWith(w, r, actor, status, r.PostForm[TickedField], message)
 	})
 }

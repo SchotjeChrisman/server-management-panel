@@ -149,8 +149,9 @@ func TestAChangeOfTheAddressesTheRootServiceFailsAt(t *testing.T) {
 
 // Rule: "Assign to" gives the ticked addresses to the reseller chosen, when each is Free and no
 // reseller's and the reseller stays within its IPs limit; "Remove from reseller" takes the Free
-// ones back; "Delete" removes those that are Free and no reseller's. One ticked address that
-// does not allow it refuses the request, and the page keeps the ticks and the reseller chosen.
+// ones back; "Delete" removes those that are Free and no reseller's. Each ticked address is a
+// request of its own, in address order: one that does not allow it is refused with those after
+// it, and the page keeps the ticks and the reseller chosen.
 func TestIPManagerButtons(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
@@ -165,12 +166,12 @@ func TestIPManagerButtons(t *testing.T) {
 		fields    url.Values
 		reason    string
 	}{
-		{"an address a reseller has", "/admin/ips/assign", url.Values{"reseller": {"webhaus"}, "ticked": {secondIP, thirdIP}}, thirdIP + " is assigned to hostco already."},
+		{"an address a reseller has", "/admin/ips/assign", url.Values{"reseller": {"webhaus"}, "ticked": {thirdIP}}, thirdIP + " is assigned to hostco already."},
 		{"the server's address", "/admin/ips/assign", url.Values{"reseller": {"webhaus"}, "ticked": {serverIP}}, serverIP},
 		{"a receiver that is a user", "/admin/ips/assign", url.Values{"reseller": {"alice"}, "ticked": {secondIP}}, "Choose the reseller the addresses go to."},
 		{"a receiver nobody is", "/admin/ips/assign", url.Values{"reseller": {markup}, "ticked": {secondIP}}, "Choose the reseller the addresses go to."},
 		{"an address no reseller has", "/admin/ips/unassign", ticked(thirdIP, secondIP), secondIP},
-		{"an address a reseller has", "/admin/ips/delete", ticked(secondIP, thirdIP), thirdIP},
+		{"an address a reseller has", "/admin/ips/delete", ticked(thirdIP, fourthIP), thirdIP},
 		{"the server's address while others are listed", "/admin/ips/delete", ticked(serverIP), serverIP},
 	}
 	for _, refused := range refusals {
@@ -218,14 +219,18 @@ func TestIPManagerButtons(t *testing.T) {
 	if list := panel.addressList(); list != serverIP+" server; "+thirdIP+" free" {
 		t.Errorf("after deleting two addresses the list is %q", list)
 	}
-	if asked, want := panel.rootService.requests(), "default sites "+serverIP+" "+thirdIP+", "+reloadAsked; asked != want {
+	// One job per address, each with its own entry.
+	want := "default sites " + serverIP + " " + thirdIP + " " + fourthIP + ", " + reloadAsked + ", default sites " + serverIP + " " + thirdIP + ", " + reloadAsked
+	if asked := panel.rootService.requests(); asked != want {
 		t.Errorf("the root service was asked %q, want %q", asked, want)
 	}
-	// One job for both addresses, and so one entry.
-	wantLoggedNext(t, panel, logged, "two addresses deleted", did("Delete the IP addresses "+secondIP+", "+fourthIP, activity.ForServer, "boss"))
+	wantLoggedNext(t, panel, logged, "two addresses deleted",
+		did("Delete the IP address "+secondIP, activity.ForServer, "boss"), did("Delete the IP address "+fourthIP, activity.ForServer, "boss"))
 }
 
-// Rule: a reseller has no more addresses than its IPs limit.
+// Rule: a reseller has no more addresses than its IPs limit. The addresses ticked before the one
+// that would pass it are assigned.
+// Address order is by number: 203.0.113.9 goes before 203.0.113.10.
 func TestAssignKeepsToTheIPsLimitOfTheReseller(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
@@ -233,14 +238,22 @@ func TestAssignKeepsToTheIPsLimitOfTheReseller(t *testing.T) {
 	panel.putAddress(fourthIP, ips.Free, "")
 	panel.putAddress("203.0.113.14", ips.Free, "")
 	boss := panel.visitorAs("boss")
-	before := panel.addressList()
-	overLimit := boss.post("/admin/ips/assign", url.Values{"reseller": {"hostco"}, "ticked": {secondIP, fourthIP, "203.0.113.14"}})
+	overLimit := boss.post("/admin/ips/assign", url.Values{"reseller": {"hostco"}, "ticked": {"203.0.113.14", fourthIP, secondIP}})
 	wantStatus(t, overLimit, statusRefusedForm)
-	wantAll(t, overLimit.Body.String(), failureMessageMark, "hostco may have 3 IP addresses and has 1.", `<option value="hostco" selected>hostco</option>`)
-	if list := panel.addressList(); list != before {
-		t.Errorf("an assignment over the limit changed the list to %q", list)
+	wantAll(t, overLimit.Body.String(), failureMessageMark, "hostco may have 3 IP addresses and has 3.", `<option value="hostco" selected>hostco</option>`)
+	want := serverIP + " server; " + secondIP + " free of hostco; " + thirdIP + " free of hostco; " + fourthIP + " free of hostco; 203.0.113.14 free"
+	if list := panel.addressList(); list != want {
+		t.Errorf("after an assignment over the limit the list is %q, want %q", list, want)
 	}
-	wantRedirect(t, boss.post("/admin/ips/assign", url.Values{"reseller": {"hostco"}, "ticked": {secondIP, fourthIP}}), "/admin/ips?notice=ips-assigned")
+
+	panel.putAddress("203.0.113.9", ips.Free, "")
+	boss.post("/admin/ips/unassign", ticked(fourthIP))
+	byNumber := boss.post("/admin/ips/assign", url.Values{"reseller": {"hostco"}, "ticked": {"203.0.113.14", "203.0.113.9"}})
+	wantStatus(t, byNumber, statusRefusedForm)
+	want = "203.0.113.9 free of hostco; " + serverIP + " server; " + secondIP + " free of hostco; " + thirdIP + " free of hostco; " + fourthIP + " free; 203.0.113.14 free"
+	if list := panel.addressList(); list != want {
+		t.Errorf("after assigning 203.0.113.9 and .14 over the limit the list is %q, want %q", list, want)
+	}
 }
 
 // Rule: the server's address can be deleted when it is the last one.
@@ -289,7 +302,8 @@ func TestIPAssignmentPage(t *testing.T) {
 }
 
 // Rule: "Share selected" turns Free addresses into Shared ones, "Free selected" turns Shared
-// ones without accounts back. One ticked address that does not allow it refuses the request.
+// ones without accounts back. Each ticked address is a request of its own, in address order: one
+// that does not allow it is refused with those after it.
 // An address of another reseller is not on the page.
 func TestShareAndFreeIPs(t *testing.T) {
 	t.Parallel()
@@ -308,7 +322,7 @@ func TestShareAndFreeIPs(t *testing.T) {
 		reason    string
 	}{
 		{"the server's address", "/reseller/ips/share", []string{thirdIP, serverIP}, serverIP + " is the server&#39;s address and not yours to change."},
-		{"an address a user owns", "/reseller/ips/share", []string{thirdIP, fourthIP}, fourthIP},
+		{"an address a user owns", "/reseller/ips/share", []string{fourthIP, "203.0.113.14"}, fourthIP},
 		{"an address that is shared", "/reseller/ips/share", []string{"203.0.113.14"}, "203.0.113.14"},
 		{"an address accounts use", "/reseller/ips/free", []string{"203.0.113.14"}, "203.0.113.14 cannot be freed: accounts still use it."},
 		{"an address that is free", "/reseller/ips/free", []string{thirdIP}, thirdIP},

@@ -1103,7 +1103,7 @@ func startTestPanelWithReleases(t *testing.T, folder, hostname string, now func(
 		Alerts:        serverAlerts,
 		API: api.NewHandler(api.Parts{
 			Accounts: service, Tokens: tokens, Sessions: sessions, FirstRun: firstRun, LostPassword: lostPasswords,
-			Settings: settingsStore, Notifications: notifications, Activity: activityLog, Sites: domains, IPs: addresses, Usage: usageCount,
+			Settings: settingsStore, Notifications: notifications, Activity: activityLog, Sites: domains, IPs: addresses, DNS: zones, Usage: usageCount,
 			Deployments: deploymentService, IsOverDiskLimit: usageCount.IsOverDiskLimit, SetupCodePath: setupCodePath, Now: now,
 			Welcome: welcomes, Messages: messageSystem, Mail: mailService,
 		}),

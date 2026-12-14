@@ -109,19 +109,8 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /admin/monitoring/heartbeat":                  {what: "Save the heartbeat", when: always, isAboutServer: true},
 	"POST /admin/monitoring/certificates/renew":         {what: "Renew certificates", when: asNoted, isAboutServer: true},
 
-	"POST /admin/ips/add":      {what: "Add an IP address", when: asNoted, isAboutServer: true},
-	"POST /admin/ips/assign":   {what: "Assign IP addresses", when: asNoted, isAboutServer: true},
-	"POST /admin/ips/unassign": {what: "Take IP addresses back from a reseller", when: asNoted, isAboutServer: true},
-	"POST /admin/ips/delete":   {what: "Delete IP addresses", when: asNoted, isAboutServer: true},
-
 	"POST /admin/dns/{domain}/add":    {what: "Add a DNS record", when: asNoted},
 	"POST /admin/dns/{domain}/delete": {what: "Delete DNS records", when: asNoted},
-
-	"POST /reseller/ips/share": {what: "Share IP addresses", when: asNoted},
-	"POST /reseller/ips/free":  {what: "Free IP addresses", when: asNoted},
-
-	"POST /reseller/name-servers/create": {what: "Create name servers", when: asNoted},
-	"POST /reseller/name-servers/delete": {what: "Delete name servers", when: asNoted},
 
 	"POST /user/domains/add":     {what: "Add a domain", when: asNoted},
 	"POST /user/resources/stop":  {what: "Stop a process", when: asNoted},

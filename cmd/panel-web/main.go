@@ -730,7 +730,7 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	welcomes := welcome.NewStore(database)
 	apiHandler := api.NewHandler(api.Parts{
 		Accounts: service, Tokens: tokens, Sessions: sessions, FirstRun: firstRun, LostPassword: lostPasswords,
-		Settings: settingsStore, Notifications: notifications, Activity: activityLog, Sites: domains, IPs: addresses, Usage: usageCount,
+		Settings: settingsStore, Notifications: notifications, Activity: activityLog, Sites: domains, IPs: addresses, DNS: zones, Usage: usageCount,
 		Deployments: deploymentService, IsOverDiskLimit: usageCount.IsOverDiskLimit, SetupCodePath: where.setupCodePath,
 		Welcome: welcomes, Messages: messageSystem, Mail: mailService, Now: time.Now,
 	})

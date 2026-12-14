@@ -1,12 +1,10 @@
 package web
 
 import (
-	"context"
 	"net/http"
-	"strings"
 
 	"serverpanel/internal/accounts"
-	"serverpanel/internal/activity"
+	"serverpanel/internal/api"
 	"serverpanel/internal/ips"
 )
 
@@ -24,8 +22,9 @@ const (
 var ipManagerPage = Link{Name: "IP manager", Path: ipManagerPath}
 
 func (site *site) addIPManagerRoutes(mux *http.ServeMux) {
+	// The pages call the API, which writes the Activity log.
 	at := func(handler levelHandler) http.Handler {
-		return site.at(accounts.LevelAdmin, handler)
+		return site.through(accounts.LevelAdmin, handler)
 	}
 	mux.Handle("GET "+ipManagerPath, at(site.showIPManager))
 	mux.Handle("POST "+addIPPath, at(site.addIP))
@@ -57,12 +56,12 @@ func (site *site) showIPManager(w http.ResponseWriter, r *http.Request, actor ac
 }
 
 func (site *site) showIPManagerWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, state ipManagerState) {
-	addresses, err := site.ips.All(r.Context(), actor)
+	addresses, err := site.addressesAt(r, ipManagerAPIPath)
 	if err != nil {
 		answerServiceError(w, err)
 		return
 	}
-	receivers, err := site.addressReceivers(r.Context(), actor)
+	receivers, err := site.addressReceivers(r)
 	if err != nil {
 		answerServiceError(w, err)
 		return
@@ -127,15 +126,15 @@ func ipManagerList() list[ips.Address] {
 }
 
 // addressReceivers lists the accounts "Assign to" can give an address: the resellers, then the
-// admins, each as a choice.
-func (site *site) addressReceivers(ctx context.Context, actor accounts.Account) ([]Option, error) {
+// addressReceivers are the choices of "Assign to": the finished resellers, then the finished admins.
+func (site *site) addressReceivers(r *http.Request) ([]Option, error) {
 	var receivers []Option
 	for _, role := range []accounts.Role{accounts.RoleReseller, accounts.RoleAdmin} {
-		withRole, err := site.accounts.Accounts(ctx, actor, accounts.LevelAdmin, role)
-		if err != nil {
+		var withRole api.ManagedAccountList
+		if err := site.callAPI(r, http.MethodGet, "/api/v1/admin/"+string(role)+"s", nil, &withRole); err != nil {
 			return nil, err
 		}
-		for _, account := range withRole {
+		for _, account := range withRole.Accounts {
 			if !account.NotFinished {
 				receivers = append(receivers, Option{Value: account.Username, Label: account.Username})
 			}
@@ -146,8 +145,8 @@ func (site *site) addressReceivers(ctx context.Context, actor accounts.Account) 
 
 func (site *site) addIP(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	address, netmask := r.PostFormValue(ips.FieldAddress), r.PostFormValue(ips.FieldNetmask)
-	watcher := site.watchJobs(r, activity.ForServer, func(added string) string { return "Add the IP address " + added })
-	if err := site.ips.Add(r.Context(), actor, address, netmask, watcher); err != nil {
+	err := site.callAPI(r, http.MethodPost, ipManagerAPIPath, api.NewIPAddress{Address: address, Netmask: netmask}, nil)
+	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			site.showIPManagerWith(w, r, actor, ipManagerState{
 				status: statusRefusedForm, typedAddress: address, typedNetmask: netmask, addError: fieldError,
@@ -160,49 +159,33 @@ func (site *site) addIP(w http.ResponseWriter, r *http.Request, actor accounts.A
 
 func (site *site) assignIPs(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	reseller := r.PostFormValue(ips.FieldReseller)
-	done := tickedAddressesDone{
-		listPath: ipManagerPath, notice: noticeIPsAssigned, doneFor: reseller,
-		what: func(address string) string { return "Assign the IP address " + address + " to " + reseller },
-	}
-	site.changeTickedIPs(w, r, actor, reseller, done, func(ticked []string) error {
-		return site.ips.Assign(r.Context(), actor, reseller, ticked)
+	site.changeTickedIPs(w, r, actor, noticeIPsAssigned, func(address string) error {
+		return site.callAPI(r, http.MethodPut, addressPath(ipManagerAPIPath, address)+"/reseller", api.IPAssignment{Reseller: reseller}, nil)
 	})
 }
 
 func (site *site) unassignIPs(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	done := tickedAddressesDone{
-		listPath: ipManagerPath, notice: noticeIPsUnassigned, doneFor: activity.ForServer,
-		what: func(address string) string { return "Take the IP address " + address + " back from its reseller" },
-	}
-	site.changeTickedIPs(w, r, actor, r.PostFormValue(ips.FieldReseller), done, func(ticked []string) error {
-		return site.ips.Unassign(r.Context(), actor, ticked)
+	site.changeTickedIPs(w, r, actor, noticeIPsUnassigned, func(address string) error {
+		return site.callAPI(r, http.MethodDelete, addressPath(ipManagerAPIPath, address)+"/reseller", nil, nil)
 	})
 }
 
-// deleteIPs has the ticked addresses deleted as one job, which changes the server and so writes
-// its own entry with its steps.
 func (site *site) deleteIPs(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	done := tickedAddressesDone{listPath: ipManagerPath, notice: noticeIPsDeleted}
-	watcher := site.watchJobs(r, activity.ForServer, whatDeletesAddresses)
-	site.changeTickedIPs(w, r, actor, r.PostFormValue(ips.FieldReseller), done, func(ticked []string) error {
-		return site.ips.Delete(r.Context(), actor, ticked, watcher)
+	site.changeTickedIPs(w, r, actor, noticeIPsDeleted, func(address string) error {
+		return site.callAPI(r, http.MethodDelete, addressPath(ipManagerAPIPath, address), nil, nil)
 	})
 }
 
-// whatDeletesAddresses names the Activity entry of the job that deletes addresses, which come
-// as the address service lists them: "203.0.113.11, 203.0.113.12".
-func whatDeletesAddresses(addresses string) string {
-	if strings.Contains(addresses, ",") {
-		return "Delete the IP addresses " + addresses
+// changeTickedIPs sends change for each ticked row of the IP manager.
+func (site *site) changeTickedIPs(w http.ResponseWriter, r *http.Request, actor accounts.Account, notice string, change func(address string) error) {
+	listed, err := site.addressesAt(r, ipManagerAPIPath)
+	if err != nil {
+		answerServiceError(w, err)
+		return
 	}
-	return "Delete the IP address " + addresses
-}
-
-// changeTickedIPs carries out one button of the IP manager on the ticked rows. A refusal shows
-// the list again with the rows ticked and the reseller chosen as they were.
-func (site *site) changeTickedIPs(w http.ResponseWriter, r *http.Request, actor accounts.Account, reseller string, done tickedAddressesDone, change func(ticked []string) error) {
-	ticked := r.PostForm[TickedField]
-	answerTickedAddresses(w, r, change(ticked), ticked, done, func(status int, message Alert) {
-		site.showIPManagerWith(w, r, actor, ipManagerState{status: status, ticked: ticked, reseller: reseller, message: message})
+	changeEachTicked(w, r, listed, ipManagerPath, notice, change, func(status int, message Alert) {
+		site.showIPManagerWith(w, r, actor, ipManagerState{
+			status: status, ticked: r.PostForm[TickedField], reseller: r.PostFormValue(ips.FieldReseller), message: message,
+		})
 	})
 }

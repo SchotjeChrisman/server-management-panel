@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"slices"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/ips"
@@ -54,7 +55,7 @@ func domainField(typed string) Field {
 // its address, or "IP" of the Create account form, a choice among the creator's addresses.
 func (pages accountPages) addressField(r *http.Request, actor accounts.Account, chosen string) (Field, error) {
 	if pages.role == accounts.RoleReseller {
-		listed, err := pages.site.ips.All(r.Context(), actor)
+		listed, err := pages.site.addressesAt(r, ipManagerAPIPath)
 		if err != nil {
 			return Field{}, err
 		}
@@ -67,10 +68,12 @@ func (pages accountPages) addressField(r *http.Request, actor accounts.Account, 
 		}
 		return field, nil
 	}
-	choices, err := pages.site.ips.ChoicesFor(r.Context(), actor)
+	shown, err := pages.site.addressesAt(r, ipAssignmentAPIPath)
 	if err != nil {
 		return Field{}, err
 	}
+	// An address one user owns is no choice for another.
+	choices := slices.DeleteFunc(shown, func(address ips.Address) bool { return address.Status == ips.Owned })
 	field := Field{Kind: Select, Name: ips.FieldIP, Label: "IP", Value: chosen, Required: true}
 	for _, choice := range choices {
 		field.Options = append(field.Options, Option{Value: choice.Address, Label: choice.Address + " - " + string(choice.Status)})

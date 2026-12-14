@@ -18,6 +18,7 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/deployments"
+	"serverpanel/internal/dns"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/lostpassword"
 	"serverpanel/internal/messages"
@@ -74,7 +75,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := accounts.UpgradeSchema(ctx, database, accounts.Schema, signin.Schema, settings.Schema, apitokens.Schema, activity.Schema, activity.StepsSchema, notify.Schema, messages.Schema, welcome.Schema); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, sites.CertificateSchema, deployments.Schema, apitokens.DeploySchema, lostpassword.Schema, usage.Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, dns.Schema, sites.CertificateSchema, deployments.Schema, apitokens.DeploySchema, lostpassword.Schema, usage.Schema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -96,6 +97,8 @@ func newFixture(t *testing.T) *fixture {
 		overDisk:    map[string]bool{},
 	}
 	sessions := signin.NewSessions(database, store, settingsStore, now)
+	domains := sites.New(database, store, nil, settingsStore, nil, nil, now)
+	addresses := ips.New(database, store, nil, nil, nil, func(ctx context.Context) (map[string]string, error) { return dns.NamesByAddress(ctx, database) })
 	noMail := func(context.Context, string, string, string) error { return nil }
 	fixture.handler = NewHandler(Parts{
 		Accounts: service, Tokens: fixture.tokens, Sessions: sessions,
@@ -104,8 +107,9 @@ func newFixture(t *testing.T) *fixture {
 		Settings:      settingsStore,
 		Notifications: notify.New(database, settingsStore, notify.NewSender(http.DefaultTransport)),
 		Activity:      fixture.log,
-		Sites:         sites.New(database, store, nil, settingsStore, nil, nil, now),
-		IPs:           ips.New(database, store, nil, nil, nil, nil),
+		Sites:         domains,
+		IPs:           addresses,
+		DNS:           dns.New(database, store, addresses, settingsStore, domains, nil, now),
 		Usage:         usage.New(database, store, nil, usage.Reach{}, now),
 		Deployments:   deploymentService,
 		Welcome:       welcome.NewStore(database),
