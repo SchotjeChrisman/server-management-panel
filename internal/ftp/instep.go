@@ -2,7 +2,6 @@ package ftp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"serverpanel/internal/accounts"
@@ -16,7 +15,8 @@ import (
 // of an account, the suspension of a domain, and the start of the panel. An account that is kept
 // out has every line of it locked, its anonymous domain left out of the server, and then
 // whatever it still runs ended, its FTP sessions among it: in that order, so that a client that
-// is cut off finds the sign-in closed already.
+// is cut off finds the sign-in closed already. Between the two, the program has the database
+// users and the mail follow the account.
 
 // WriteServer sends the FTP server the two settings and every domain with anonymous FTP, as one
 // job about the whole server: the settings were saved and the server is to follow them.
@@ -46,24 +46,15 @@ func (service *Service) BringInStep(ctx context.Context, watcher steps.Watcher) 
 
 // FollowAccount brings the FTP accounts in step with an account whose suspended mark or limits
 // changed, and with the users it created, which are kept out with it: each has its lines locked
-// or opened, the FTP server is written when one of them has a domain with anonymous FTP, and the
-// processes of each that is kept out are ended. The ending is a job of its own and runs also
-// when the first failed, because ending what a kept-out account runs is never wrong.
+// or opened, and the FTP server is written when one of them has a domain with anonymous FTP.
+// EndProcessesOf then ends what those that are kept out still run.
 func (service *Service) FollowAccount(ctx context.Context, username string) error {
 	return service.sites.RunAlone(ctx, func(ctx context.Context) error {
-		account, found, err := service.accounts.Account(ctx, username)
+		concerned, err := service.accountAndUsers(ctx, username)
 		if err != nil {
 			return err
 		}
-		if !found {
-			return fmt.Errorf("there is no account %s whose FTP accounts could follow it", username)
-		}
-		users, err := service.accounts.UsersOf(ctx, username)
-		if err != nil {
-			return err
-		}
-		concerned := append([]accounts.Account{account}, users...)
-		lockAndServer, keptOut, err := service.lockSteps(ctx, concerned)
+		lockAndServer, _, err := service.lockSteps(ctx, concerned)
 		if err != nil {
 			return err
 		}
@@ -74,13 +65,46 @@ func (service *Service) FollowAccount(ctx context.Context, username string) erro
 		if hasAnonymous {
 			lockAndServer = append(lockAndServer, service.writeServer())
 		}
-		lockErr := sites.RunSteps(ctx, nil, "", lockAndServer...)
+		return sites.RunSteps(ctx, nil, "", lockAndServer...)
+	})
+}
+
+// EndProcessesOf ends whatever an account whose suspended mark or limits changed, and each user
+// it created, still runs while it is kept out, its FTP sessions among it. It is a job of its own,
+// meant to run after FollowAccount and the other steps of the change also when they failed,
+// because ending what a kept-out account runs is never wrong.
+func (service *Service) EndProcessesOf(ctx context.Context, username string) error {
+	return service.sites.RunAlone(ctx, func(ctx context.Context) error {
+		concerned, err := service.accountAndUsers(ctx, username)
+		if err != nil {
+			return err
+		}
+		_, keptOut, err := service.lockSteps(ctx, concerned)
+		if err != nil {
+			return err
+		}
 		var ending []steps.Step
 		for _, keptOutUsername := range keptOut {
 			ending = append(ending, service.endProcesses(keptOutUsername))
 		}
-		return errors.Join(lockErr, sites.RunSteps(ctx, nil, "", ending...))
+		return sites.RunSteps(ctx, nil, "", ending...)
 	})
+}
+
+// accountAndUsers returns an account and the users it created.
+func (service *Service) accountAndUsers(ctx context.Context, username string) ([]accounts.Account, error) {
+	account, found, err := service.accounts.Account(ctx, username)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, fmt.Errorf("there is no account %s whose FTP accounts could follow it", username)
+	}
+	users, err := service.accounts.UsersOf(ctx, username)
+	if err != nil {
+		return nil, err
+	}
+	return append([]accounts.Account{account}, users...), nil
 }
 
 // SuspensionTurned is for sites, inside the job of a domain whose suspended mark was turned and

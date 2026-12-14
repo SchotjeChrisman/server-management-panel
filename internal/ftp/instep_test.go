@@ -82,10 +82,10 @@ func TestBringInStepLocksEveryAccountAndThenWritesTheServer(t *testing.T) {
 }
 
 // Rule: a change of an account's suspension or limits locks or opens the lines of the account
-// and of the users kept out with it, writes the FTP server when one of them has a domain with a
-// row for anonymous FTP, and then ends the processes of each that is kept out: the lock and the
-// configuration always before the ending.
-func TestFollowAccountLocksThenWritesThenEnds(t *testing.T) {
+// and of the users kept out with it, and writes the FTP server when one of them has a domain with
+// a row for anonymous FTP; ending the processes of each that is kept out is left to
+// EndProcessesOf.
+func TestFollowAccountLocksThenWrites(t *testing.T) {
 	fixture := aliceCanHaveAnonymous(t)
 	fixture.turnOnAnonymous(aliceDomain, false)
 	fixture.suspend("hostco")
@@ -96,10 +96,9 @@ func TestFollowAccountLocksThenWritesThenEnds(t *testing.T) {
 	fixture.wantAsked(
 		"lock hostco locked=true", "lock alan locked=true", "lock alice locked=true",
 		"write-server "+defaultSettings,
-		"end hostco", "end alan", "end alice",
 	)
 
-	// Unsuspended: the lines are opened, alice's anonymous FTP is back, and nothing is ended.
+	// Unsuspended: the lines are opened and alice's anonymous FTP is back.
 	fixture.rootService.asked = nil
 	fixture.exec("UPDATE accounts SET suspended = 0 WHERE username = 'hostco'")
 	if err := fixture.service.FollowAccount(ctx, "hostco"); err != nil {
@@ -116,23 +115,29 @@ func TestFollowAccountLocksThenWritesThenEnds(t *testing.T) {
 	if err := fixture.service.FollowAccount(ctx, "alan"); err != nil {
 		t.Fatal(err)
 	}
-	fixture.wantAsked("lock alan locked=true", "end alan")
+	fixture.wantAsked("lock alan locked=true")
 }
 
-// Rule: the processes of a kept-out account are ended also when its lock or the FTP server
-// failed; the failure is the answer all the same.
-func TestFollowAccountEndsTheProcessesWhenTheLockFails(t *testing.T) {
-	for _, failing := range []string{lockFTP, writeServer} {
-		fixture := aliceCanHaveAnonymous(t)
-		fixture.turnOnAnonymous(aliceDomain, false)
-		fixture.suspend("alice")
-		fixture.rootService.failures[failing] = refusal
+// Rule: EndProcessesOf ends the processes of an account and of each user kept out with it, and of
+// nobody who is not kept out; a lock that failed before does not hold it back.
+func TestEndProcessesOfEndsWhoIsKeptOut(t *testing.T) {
+	fixture := aliceCanHaveAnonymous(t)
+	fixture.suspend("hostco")
+	fixture.rootService.failures[lockFTP] = refusal
+	wantFailedWith(t, fixture.service.FollowAccount(ctx, "hostco"), "The server refused: the root service says no.")
 
-		wantFailedWith(t, fixture.service.FollowAccount(ctx, "alice"), "The server refused: the root service says no.")
-		if asked := strings.Join(fixture.rootService.asked, ", "); !strings.HasSuffix(asked, "end alice") {
-			t.Errorf("with %s failing the root service was asked %q, want the processes of alice ended last", failing, asked)
-		}
+	fixture.rootService.asked = nil
+	if err := fixture.service.EndProcessesOf(ctx, "hostco"); err != nil {
+		t.Fatal(err)
 	}
+	fixture.wantAsked("end hostco", "end alan", "end alice")
+
+	fixture.rootService.asked = nil
+	fixture.exec("UPDATE accounts SET suspended = 0 WHERE username = 'hostco'")
+	if err := fixture.service.EndProcessesOf(ctx, "hostco"); err != nil {
+		t.Fatal(err)
+	}
+	fixture.wantAsked()
 }
 
 // Rule: a domain whose suspension turned has the FTP server written only when it has a row for
