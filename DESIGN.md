@@ -5294,6 +5294,206 @@ Needs Chris after this round: nothing. Two more choices he may want otherwise: s
 seconds old; the panel's start never unlocks a database user, so one locked by hand stays locked until the account
 is unsuspended.
 
+### As built (2026-12-11, awaiting Chris's review)
+
+Built by agents in eight stages. New packages: `dbrules`, `mariadb` and `databases`; the root service gained the
+seven operations (`databases.go`, `databaseserver.go`) and `delete_user`'s look at MariaDB; `deploy/` gained
+`install-database-server.sh`, which the try-out's `start.sh` runs after the FTP script and before
+`check-install.sh`. Stage 1 ran the client by hand under a copy of the real `panel-root.service` (same sandbox,
+oneshot drop-in), since `panel-root` had no MariaDB operation yet: create, lock and drop worked, a failed run
+printed only its `ERROR 1396` line. Stage 8 rebuilt `server-panel-try` and walked the milestone over HTTPS as admin,
+reseller and user against MariaDB 11.8.6; nothing it covered failed against the plan and no code changed in it.
+
+Choices the agents made where the plan was silent:
+
+- Install: the image installs `mariadb-server` and `php8.5-mysql` in a layer of its own before the programs are
+  copied in; the script itself runs in the started container, because it restarts services and asks the server,
+  which needs systemd. `check-install.sh` checks the unit running and enabled, the `.cnf` file's content, owner and
+  mode, `/var/lib/mariadb` as mysql:mysql 750, `have_symlink` DISABLED, and `mysqli` and `pdo_mysql` in PHP-FPM.
+- `dbrules`: `DatabaseName` and `UserName` are structs with an unexported field; the refusals read "The name does
+  not begin with abcd_." and "Give 1 to 32 lower-case letters, digits and _.". `mariadb.Hash` is made only by
+  `HashPassword`. A failed run comes back as `*mariadb.FailedRun` with its kept `ERROR ` lines; its `Error()` is one
+  line, the runner's error and the lines joined by "; ".
+- `ReadPicture` refuses an answer that lists no database (a real server always has `information_schema`), so an
+  empty picture can never let `delete_user` through; it accepts MariaDB's anonymous user (empty name).
+  `ReadSizes` refuses an answer without a version line, with two, and a database given twice. `SizesStatements`
+  for no databases sends the version line alone, since `IN ()` is a syntax error.
+- Root service: three new codes `invalid`, `not_panel_made` and `unreachable`; `exists`, `missing`, `too_many` and
+  `failed` reuse milestone 5's constants. Any refusal without a code is answered as `invalid`. A coded refusal is
+  `{"ok":false,"error":"<code>","output":[...,"<reason>"]}`. The log line also names ` database %q`, ` user %q` and
+  ` users %q` where a request has them. The list caps are 50 for `users` and 1000 for `databases`; zero users is
+  refused for `remove_database_users` and allowed for `remove_database`. `delete_user` looks at MariaDB after its
+  FTP check and before `UserExists`, so it refuses also for a name the system no longer has. With only the data
+  folder there it starts the client, which fails, and answers `unreachable`.
+- `databases`: the kept sizes are tied to the exact list of finished names asked for, so a view that started before
+  a create cannot keep an answer that lacks the new database and show "Missing" for 30 seconds. Every job drops the
+  kept sizes when it ends, not only one that worked: one more read, never stale. A refusal that changed nothing
+  (`exists`, `too_many`) shows above the form; the other codes give the code's sentence; a code the panel does not
+  know gets the `failed` sentence. The caps read "This account has 1000 databases, the most the panel allows." and
+  "This database has 50 users, the most the panel allows."; the reseller's limit "The reseller of this account has
+  as many databases as its package allows.". The limits are read from the session's account, as `ftp` does, and
+  not looked up again under the lock.
+- 109 opens for a database that is not finished too: Size shows that label, and creating a user is refused with
+  "This database is not finished, so it takes no users. Delete it and create it again.". The password routes
+  answer 403 for a user that is not finished. When the server does not answer, the Size line itself says "The
+  database server did not answer."; there is no separate line. Names are plain text, not monospace, as on 107
+  (Cell has no monospace option). 109's "Delete selected" is a plain secondary button, as drawn. 108 and 110 show
+  the prefix in monospace in front of each name box through a new `Field.Before`.
+- Start-up clearing: `accounts.ClearNotFinished` leaves an account "not finished" when `delete_user` refuses it
+  with `exists` or `unreachable`, goes on with the others and returns `accounts.ErrStaysNotFinished`, which `cmd`
+  logs before serving. `accounts` tells the codes apart through a method `DatabaseServerMayHold()` on
+  `rootapi.RefusedError`, without importing `rootapi`. `rootapi.Client.DeleteUser` puts the root service's output
+  into the refusal's error, so the server's log names a database made by hand that stops a delete (seen: `exists:
+  the database server still holds the database "abcd1x_handmade"`).
+
+Deviations from the plan, each with its reason:
+
+- `mariadb`'s runner is `Runner{ RunProgram(program, arguments, input) ([]byte, error) }`, and `System` gained
+  `RunProgram` as a thin call to `Run`: `System.Run` takes `rootservice.Command`, which `mariadb` must not import.
+- milestone 5's password sentence now reads "A password has 12 to 128 characters." (was "An FTP password ..."),
+  since the database forms use the same function.
+- `read_databases` and `remove_database_users` read no picture: each is one run and neither decides anything.
+  `read_databases` answers `failed`, not `unreachable`, when the client fails or the sizes answer is unknown,
+  because a statement was sent.
+- The confirm dialog on 109 reads "Delete the ticked database users?" with the plan's second sentence: the count of
+  ticked rows is known only in the browser, and the list's ordinary dialog has fixed text.
+- The home shows "Databases 2" without a limit, as the plan says, while its other figures show "N of Unlimited";
+  the home now mixes the two forms.
+- Suspension: `FollowAccount` sends lock or unlock only for accounts with a database row (the start-up run's rule),
+  so suspending an account without databases does not need MariaDB or fail when it is down. The hook also fires on
+  a change of limits, so such a change on an account that is not kept out and has a row unlocks its database users,
+  one locked by hand included; FTP behaves the same.
+- The account-delete steps reuse 107's step, so they are called "Remove database D" where the plan says "Delete
+  database D"; that job is unwatched, so the phrase shows only in the log.
+
+Checked: the race test run passed at the end of every stage. Stage 3 broke six rules one at a time (the grant on
+`D`, the `\` taken out for `delete_user`, the host check in lock, "not installed", `KILL USER` after a new
+password, the database cap), stages 4 to 6 eight more, and the matching test failed each time. The stage 8 walk, as
+reported (not repeated here): a site's PHP signed in from its pool with `mysqli` and PDO; isolation between
+`abcd_x_y` and `abcd1x_y` held (1142, nothing in `SHOW DATABASES` or `information_schema`; GRANT, CREATE USER,
+INTO OUTFILE, SET GLOBAL refused, `LOAD_FILE` NULL, DATA DIRECTORY ignored, the 31st connection ERROR 1226,
+`scandir('/var/lib/mariadb')` false); suspension ended an open connection and gave ERROR 4151; the start-up run
+locked a suspended account whose lock had failed and left a hand lock alone; a 4000-table delete whose client was
+killed answered 500 and the repeat left nothing; with MariaDB stopped the pages showed rows without sizes, Create
+answered 500 and an account delete was refused; with MariaDB purged and its data folder removed accounts were
+created, suspended, unsuspended and deleted. The logs held no password and no hash. No report names a breaker rule
+check or a fresh verifier for this milestone.
+
+Known limits, not built:
+
+- Open for Chris: on a real Ubuntu 26.04 machine, that the package starts the server at install (the container's
+  `policy-rc.d` blocks that) and that MariaDB starts with `90-server-panel.cnf` under Ubuntu's own confinement (the
+  host has no MariaDB AppArmor profile).
+- A suspend whose lock step fails, and an account delete stopped by a database step or by `delete_user`, show in
+  Activity only as the request ("Suspend or unsuspend users", "Delete users", Failed, "No output") with the
+  generic 500 page; the failed step and the hand-made name are in the server's log only, although the plan says
+  Activity shows the step. Accounts' hooks run unwatched jobs (milestone 5's design, followed by FTP too); even a
+  successful suspend lists no steps. Fixing it changes earlier milestones' hook code.
+- An account delete that fails at the database step has already removed the account's sites, zones and FTP
+  accounts, because the plan puts the database step last; the account stays and can be deleted again.
+
+Changed after the breakers (2026-12-12; 24 breaker runs on the 12 rules, two angles each, about 1,500 attempts;
+results in the session). Four runs came back broken (m6r4-shape, m6r4-hostile, m6r11-state, m6r12-state), and
+Claude judged them with the observations of the others. Each change below was first shown by a test that failed,
+then made:
+
+- m6r4-shape and m6r4-hostile: the root service acted on a database operation with a member missing or null.
+  `remove_database` without `users` dropped the database, `lock_database_users` without `locked` or with `"locked":
+  null` unlocked every user of the account, `read_databases` without `databases` ran the client. json/v2 keeps the
+  zero value for both, and the zero value is a request of its own. `readFields` in `internal/rootservice`, which
+  every operation's fields pass through, now refuses a member of the operation's fields struct that is missing or
+  null, before anything runs; the database operations answer it `invalid` through `coded`. The members are those
+  the struct marshals to, so the client, which marshals the same struct, always sends all of them; an empty list
+  given as `[]` stays valid where the plan allows none (`TestDatabaseOperationsRefuseFieldsThatBreakARule`, nine
+  new cases). The weakness was the same for the operations of earlier milestones (`write_site` without `suspended`
+  wrote the site unsuspended, `set_ftp_account` without `locked` wrote the account unlocked, `lock_ftp` likewise),
+  and since the fix is that one shared function they now refuse such a request too, with their usual "request is
+  not valid" answer. Three older test cases sent null or nothing where they meant an empty value; they now send
+  `[]` or expect that answer. The socket framing's answers for JSON it cannot read are milestone 1's and did not
+  change.
+- m6r12-state, with m6r10-hostile and m6r12-boundaries: an account delete that was going to fail at the database
+  step was not refused up front. With MariaDB installed but stopped, deleting a user ran `remove_all_ftp`,
+  `remove_site` and `remove_zones`, then `delete_user` answered `unreachable` and the account stayed half removed;
+  with a database or grant made by hand under one user's prefix, deleting their reseller dropped that user's
+  panel-made databases first and then stopped at `not_panel_made`. Now `accounts.Service.Delete`, after its own
+  checks and before the first step of any account it removes (sessions, the "not finished" mark, FTP, sites,
+  addresses, databases, `delete_user`), calls the function `cmd` hands it through `CallToCheckDelete` for every
+  one of them, a reseller's users included; `cmd` hands it `databases.CheckRemovable`. That sends the new
+  read-only root operation `check_database_leftovers` (`username`, `databases`, `users`: the account's database
+  rows and their user rows, unfinished ones included). The root service reads the picture, takes away what the
+  delete's `remove_database` steps would remove (the databases, at `localhost` the users of the rows and every
+  user of the account's name that holds a grant on one of the databases, with their grants) and runs
+  `delete_user`'s own look (`heldUnderPrefix`) on what is left: anything found answers `not_panel_made` naming it,
+  a picture it cannot read `unreachable`, and a machine without MariaDB ok. The panel refuses the delete with
+  nothing changed, in the list's message: "<username> cannot be deleted: the database server holds the database
+  "abcd_hand", which the panel did not make. The server's owner has to remove or rename it first." or "<username>
+  cannot be deleted while the database server cannot be reached." A grant held by another account's user on one
+  of the databases is named by the grant's database, never by that user, since a reseller reads the message.
+  `delete_user`'s own look stays the last guard. Tests: `TestCheckDatabaseLeftoversPassesWhatTheDeleteRemoves`,
+  `TestCheckDatabaseLeftoversNamesWhatThePanelDidNotMake` and the unreachable and not-installed cases in
+  `rootservice`, `TestCheckRemovable...` in `databases`, `TestDeleteChecksEveryAccountBeforeItsFirstStep` in
+  `accounts`, `TestDeleteIsRefusedBeforeItsFirstStepWhileTheDatabaseServerCannotBeAsked` in `web`.
+  Deviation from the plan's order, chosen as the smallest sound way: the plan puts the look at MariaDB in
+  `delete_user` alone, at the end; it now runs before the first step as well, through an operation of its own
+  rather than a dry run of `delete_user`, because before the steps the panel's own databases are still there and
+  `delete_user`'s look would refuse every account that has one. Its costs and limits: one more client run per
+  account a delete removes; MariaDB can stop, or something can be made under the prefix, between the look and the
+  database step, and then the delete stops halfway as before (the known limit above now holds only for that race).
+  The page asks its typed question before the look, so the refusal comes after the word is typed.
+- m6r8-state, m6r8-boundaries and m6r11-state (observations): Modify answered 303 and the stored MySQL databases
+  limit did not change. Judged not a fault, after reading milestone 1's plan ("Modify gives another package or
+  sets the limits by hand"): the Modify page has two forms, Change package (the field `package`) and Manually
+  change settings (the limit fields), and a POST that carries `package` is Change package, which copies the
+  package's limits and so drops any limit field sent with it. The breakers posted both together (one report says
+  so). The page's limits form posts no `package`, and a POST of it alone stored MySQL databases 5 and Domains 7 for
+  a user and for a reseller (tried in a test, not kept). The value the form shows is the value stored.
+
+Judged not to be faults (the reasons are those of the sheet's "What the rules mean"):
+
+- The socket framing's answers for JSON it cannot read (a key given twice, two objects on a line, a BOM, an
+  operation in other capitals): milestone 1's framing, which answers before any operation's codes apply.
+- A "Not finished" row whose create reached MariaDB (m6r11-state: panel-web restarted while the root service was
+  paused): the plan says nothing clears it by itself and the owner deletes it.
+- A "Missing" row after a delete whose answer was lost: the plan's "Missing", deleted from 107.
+- The prefix typed twice (`carol_hu` becomes `carol_carol_hu`): the plan puts the prefix in front of what is typed.
+- A create made by hand on the socket writes no row: rows are written by `panel-web`, and the socket is root's
+  and `panel`'s alone.
+
+Open, for Chris's review, not fixed:
+
+- `remove_database` drops any user named in its `users` list that passes the name rule, also one that holds its
+  grant on another database of the same account: the root service does not check the list against the
+  database's grants.
+- `remove_database_users` answers ok for a user that does not exist, while `set_database_password` answers
+  `missing`.
+- Both the users route of 109 and the databases route remove duplicate ticked names before the cap of 100
+  (`internal/databases/delete.go` and `deleteusers.go`), so both accept 101 ticks of one name.
+- A suspend whose request raced a paused root service answered 500 although the suspension was applied.
+- `remove_database` drops every user of the database in MariaDB, also one not in its `users` list (round 2,
+  m6r4-shape); the panel always sends the full list, so the list is only a record.
+- A database delete refused as `not_panel_made` (a grant held by another account's user) answers 500 "The server
+  did not do this" without naming the object, while the account delete names it.
+- The refusal text for a grant shows the escaped pattern with doubled backslashes ("a grant on abcd1x\\_y").
+- An unknown member name in a socket request's fields is echoed in the answer and in panel-root's log; a caller
+  that put a secret as a member name would have it logged. panel-web never sends one.
+- A create or user job checks the account's limits as they were when the request came, so a limit lowered during
+  the wait of up to 10 s for the lock can be passed once.
+- A limits Modify or Change package unlocks database users the server's owner locked by hand, and with MariaDB
+  stopped answers 500 "The change is stored, but the server does not follow it yet".
+- cmd builds two `databases.Service` values, so their kept-sizes caches are separate (no wrong result found).
+- Page details from the browser look: the typed-confirmation field on 148 shows a required asterisk the drawing
+  does not have; 109 opened by address for a Not finished database still shows "Create new database user" and
+  "Delete selected" (the create is refused after sending); at 400 px the "Not finished" label stretches across its
+  cell.
+
+Round 2 (re-runs of m6r4-shape, m6r12-state, m6r10-hostile and m6r8-state): m6r4-shape, m6r12-state and
+m6r8-state held. m6r10-hostile reported that a grant made by hand on a database outside every prefix (`hand_db`)
+to a panel-made user (`abcd1x_y`) disappears when the account or the database is deleted. Claude judged it not a
+fault: the panel drops only the user it made, MariaDB removes a dropped user's privileges with it, the hand-made
+database stays, and nothing under the prefix is left; a grant to a panel user is not a database or user made by
+hand under the prefix, which is what stops a delete. m6r8-state saw Modify ignore `mysql_databases` again; a form
+that carries `package` is Change package, which copies the package's limits, as recorded above.
+
 ## Milestone 7: e-mail (build plan, 2026-12-10, Claude's proposal within Chris's decisions)
 
 What works at the end: on a server set up with the install steps, Exim 4.99 takes and sends mail, Dovecot 2.4
