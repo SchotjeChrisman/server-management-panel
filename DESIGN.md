@@ -14151,3 +14151,154 @@ of the commercial panels came back mostly "not found".
 - A yellow label with a text of its own is `Cell.IsWarning`; the status label knows "Good" (green) and "Failing"
   (red). The "monitoring-charts" page shows its period and cards only when it has cards, and a section's line
   `Under` its table when the table has rows.
+
+## Milestones 12 to 19: the full API and a headless web UI (build plan, 2026-12-14)
+
+Chris's ask: "Build out the full api, I basically want the web UI be headless and use the API for everything. I also
+want to be able to do everything from a hypothetical 3rd party client". Chris's decisions (2026-12-14):
+
+- Pages stay server-rendered Go without JavaScript, but every page reads and changes data only by calling the API's
+  handler in-process as the signed-in session. A page can do nothing a third-party client cannot.
+- Every role (admin, reseller, user) can make scoped API tokens. A client can also sign in through the API with
+  username, password and the second step and get a session token, under the same brakes as the sign-in page.
+- REST resources: GET reads, POST creates or runs an action, PATCH changes, DELETE removes. A ticked-rows delete on
+  a page becomes one DELETE per row, no longer all or none.
+- The panel serves an OpenAPI 3.1 description at `/api/v1/openapi.json`.
+- Each area is committed in small conventional commits and pushed to main once it is built and verified.
+
+### Milestones
+
+12. Foundation: callers, scopes, request and answer conventions, the route table with its Activity phrase and disk
+    rule, OpenAPI, the in-process client, sessions and the account's own way in (sign in, second step, sign out,
+    devices, sign in as, password, two-step, appearance, API tokens for every role), first run and lost password.
+    The six routes of before are moved onto the new conventions.
+13. Accounts: admins, resellers, users, packages, passwords, comments, messages to accounts, welcome messages,
+    messages and tickets, IPs and name servers.
+14. Domains and sites: domains, subdomains, pointers, redirects, error pages, protected directories, mime types,
+    handlers, PHP, SSL, DNS and MX, site logs and statistics.
+15. Mail, FTP, databases and cron jobs.
+16. Files, backups (site and server, with storage), deployments and source control.
+17. Server care: settings, PHP versions, firewall, SSH keys, OS updates, restart, services, panel updates, logs,
+    usage, notifications.
+18. Monitoring: resources, disks, processes, web and database server, mail queue, sign-ins, certificates, checks,
+    alerts and rules, heartbeat, activity log.
+19. The web package holds no service any more: `web.Parts` is the API handler, the settings store for the host guard,
+    the clock and the setup-code path. A test fails when the web package imports a service package.
+
+Each area: its API routes with tests, then its pages switched to the API with their tests unchanged in behaviour,
+then a verifier, then commits and a push.
+
+### Callers (12)
+
+- A request names its caller in `Authorization: Bearer <secret>`; cookies are never read under `/api/`.
+- Two kinds of secret. An API token (`spt_...`) acts as its owner at every level the owner has, never as somebody
+  else. A session token is the token of a session in the `sessions` table, the same as the page cookie holds: a
+  page's in-process call passes its cookie's token, and a client gets one from `POST /api/v1/sessions`. A session
+  token carries its acting state (sign in as) and the session's idle limit and end.
+- The owner of an API token must be able to sign in (finished, not kept out); the admin-only rule goes.
+  `MaxPerOwner` stays 20 per account.
+- Scopes: `read` reaches GET routes only; `everything` reaches every route but the account's own way in; `deploy`
+  reaches the two deployment routes of its one domain. A session token reaches every route its account's levels
+  allow.
+- The account's own way in (password, two-step, sessions and devices, API tokens) needs a session token of the
+  account itself, not acting: a leaked API token cannot make more tokens, sign out the owner or lock the owner out.
+- A route has a level (admin, reseller, user, or none for the public ones); the caller's account must have it.
+  Sign in as is how an admin or reseller works on a user's resources, as on the pages: it returns a new session
+  token of the acting session.
+- A request without a secret that counts is counted against its address like a failed sign-in, as today.
+  In-process calls carry the page request's RemoteAddr and User-Agent.
+
+### Requests and answers (12)
+
+- Bodies are JSON objects (`Content-Type: application/json`), at most 64 KiB but for routes with a cap of their own
+  (saving a file in the editor, uploads). An unknown field, a field given twice, trailing data or a body that is not
+  an object answer 400. Uploads and downloads are raw bytes on routes of their own.
+- `/api/` is routed around the form reader (`capBody`), which reads every body; the API reads its own.
+- Answers are JSON. An error is `{"error": "<sentence>", "field": "<name>"}`, the field only for a refusal of one
+  field. Statuses: 200 with the resource, 201 created with it, 202 accepted for work that goes on in the background
+  (the resource comes back with `not_finished` or `running`, and the client reads it again), 204 deleted;
+  400 unreadable, 401 no secret that counts (with `WWW-Authenticate: Bearer`), 403 not allowed or no such resource
+  (the API does not tell the two apart, as today), 404 no such route, 413 too large, 415 a body not sent as JSON, 422 refused by a rule,
+  429 brake, 500 the panel failed (the log says why), 502 the root service did not do it (the error is the reason
+  the pages show today), 503 busy with `Retry-After`.
+- JSON names are snake_case; times are RFC 3339 in UTC; durations are whole milliseconds; sizes are bytes.
+- Lists are objects with an array (`{"databases": [...]}`), so paging can be added. Lists the pages page today
+  (activity, processes, mail queue, alerts, usage) take `?page=` and `?per_page=` and answer `total`.
+
+### The route table (12)
+
+- Every route is registered with: method and path, level, which scopes reach it, its Activity phrase (for
+  non-GET routes), whether it adds data under the disk space limit (for user-level non-GET routes), a summary, and
+  its request and answer types. A route cannot be registered without them, so the tables of before (the page
+  table of Activity phrases and the disk table) become part of the API's route table and stop being kept apart.
+- Activity is written by the API around the handler, by the rules the pages have today (`always`,
+  `fromActingSession`, `asNoted`, jobs through a watcher). An API token counts as acting: what a token does is
+  always written, as `StartedByToken`. The pages stop writing Activity for what they do through the API.
+- OpenAPI is generated from the route table by reflection over the request and answer types, served without a
+  secret at `GET /api/v1/openapi.json`. A test checks the document against the table.
+
+### The in-process client (12)
+
+- `web` calls the API handler directly (no socket) with a request built from the page's request: its context,
+  RemoteAddr, User-Agent and the cookie's session token. Answers are decoded into the API's exported Go types.
+- An error comes back as a value with its status, sentence and field. The page shows a field refusal on its form,
+  a 502 as the failure alert with the reason, a 403 as the page's refusal, and anything else as a failure.
+- What only a page needs stays in the page: the typed confirmation word, the form shown again with what was typed,
+  sorting, searching and paging of what the API returned, notices after a redirect.
+
+### Sessions and the own account (12)
+
+- `POST /api/v1/sessions` {username, password, keep_signed_in, device_token?} answers 201 {token, kept,
+  new_device_token?} or, when the second step is asked, 202 {second_step_token}. `POST /api/v1/sessions/second-step`
+  {second_step_token, code | recovery_code, trust_device} answers 201 as above. Same brakes and answers as the pages;
+  one sentence for a wrong name or password.
+- `GET /api/v1/session` the caller's own session: account, level list, acting_for, appearance.
+  `DELETE /api/v1/session` signs out. `GET /api/v1/sessions` and `DELETE /api/v1/sessions/{id}` are the signed-in
+  devices; `POST /api/v1/sessions/sign-out-others` signs out every session of the account but the caller's.
+- `POST /api/v1/accounts/{username}/sessions` {level} is sign in as: 201 {token}. Only a session caller may.
+- `PUT /api/v1/account/password`, `/api/v1/account/two-step` (start, turn on, off, recovery codes),
+  `PATCH /api/v1/account` {appearance}; `GET/POST /api/v1/tokens`, `DELETE /api/v1/tokens/{id}`.
+- Public: `GET /api/v1/first-run` (is it open), `POST /api/v1/first-run`; `POST /api/v1/password-resets`
+  {username}, `GET/POST /api/v1/password-resets/{token}`.
+
+### Routes of before
+
+- `GET /api/v1/accounts`, `GET /api/v1/accounts/{username}` stay. Suspend and unsuspend become
+  `PATCH /api/v1/accounts/{username}` {suspended}. The deployment routes stay under `/api/v1/domains/{domain}/`.
+
+### Open
+
+- A third-party client in a browser on another origin is refused (no CORS, and the origin checks of every POST
+  stay). Native and command-line clients send no Origin and pass.
+
+### Settled after the critic (2026-12-14)
+
+- Sign in as through the API (Chris): it returns a second, acting session token and the caller's own session stays,
+  so a client can switch back. An `everything` API token may sign in as too; the acting session then names the
+  token's owner as the person. The pages keep ending the own session (the page passes `end_own_session`).
+- The in-process client does not go through the Bearer entry: it hands the API the session `at()` already resolved,
+  in the request's context, where nothing from the network can put it. No second session lookup, no write of
+  `last_request`, no address brake, no wait behind sign-in hashing.
+- The address brake counts a missing secret or an unknown `spt_` token, as today, but not a session-shaped secret
+  that finds no session (it may simply have run out), and never a request to a public route.
+- A deploy token's domain must be one of the owner's own at its highest level, at creation and at every use;
+  `deployableDomain` works at the owner's highest level, not at Admin level. Every handler takes its level from
+  its route.
+- The own-way-in rule protects the owner's own account. An `everything` token is as strong as its owner: an admin's
+  can create an admin and sign in as it. That is what "everything" means; scope `read` or `deploy` is for less.
+- A token stops counting when its owner is kept out (suspended, or its creator suspended), as a session does. A
+  password change, a reset and "sign out everywhere" leave tokens; the owner revokes them on the tokens page.
+- Activity: entries are written with `context.WithoutCancel`. What a token does is always written, deployments and
+  the file manager's actions included.
+- Migration: a page route that calls the API is registered with a guard that resolves the session and fills the
+  frame but writes no Activity and runs no disk check (`through` beside `at`); it needs no entry in the page
+  tables, which shrink area by area. Tests check exactly one Activity entry for a migrated action.
+- The page's errors: 401 sends to sign in, 403 refuses, 422 with a field shows it on the form (form field names
+  equal the JSON names), 422 with `code: over_disk_limit` shows the disk problem page, 502 the failure alert with
+  the reason, 429 and 503 the sentence, anything else a failure.
+- Bodies: `/api/` is split off before `capBody`; CrossOriginProtection and the origin check stay in front of it.
+  Body caps are per route in the route table. Every guard treats all methods but GET and HEAD as changing.
+- Downloads go through the in-process client to the page's own ResponseWriter (headers, Range and deadlines
+  pass); uploads become one raw PUT per file. Settled in detail with milestone 16.
+- A route's body type is the type its handler decodes (`takes[T]`), so the OpenAPI request schemas cannot drift.
+- Suspend and unsuspend move to PATCH without a deprecation path: the panel has no outside users yet.
