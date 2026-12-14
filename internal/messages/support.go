@@ -71,7 +71,12 @@ func (service *Service) Answer(ctx context.Context, actor accounts.Account, leve
 	if err != nil {
 		return err
 	}
-	return service.addEntry(ctx, from, ticket, actor.Username, typed, isOpenAfter)
+	text, err := service.addEntry(ctx, from, ticket, actor.Username, typed, isOpenAfter)
+	if err != nil {
+		return err
+	}
+	service.mailCopies(ctx, []string{ticket.Sender}, actor.Username, ticket.Subject, text)
+	return nil
 }
 
 // SetStatus opens or closes a ticket the actor answers at this level, without a reply.

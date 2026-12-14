@@ -3,13 +3,11 @@ package messages
 import (
 	"context"
 	"database/sql"
-	"errors"
-	"fmt"
 
 	"serverpanel/internal/accounts"
 )
 
-// "E-mail a copy of all messages to" is stored only: the panel sends no mail yet.
+// "E-mail a copy of all messages to": copies.go mails the copies.
 const copyAddressSchema = `
 CREATE TABLE message_copy_addresses (
 	username TEXT PRIMARY KEY REFERENCES accounts (username) ON DELETE CASCADE,
@@ -40,16 +38,7 @@ func (copyTo CopyAddress) check() error {
 
 // CopyAddress returns the actor's own choice; an account that never saved one has none.
 func (service *Service) CopyAddress(ctx context.Context, actor accounts.Account) (CopyAddress, error) {
-	var copyTo CopyAddress
-	const query = "SELECT is_on, address FROM message_copy_addresses WHERE username = ?"
-	err := service.database.QueryRowContext(ctx, query, actor.Username).Scan(&copyTo.IsOn, &copyTo.Address)
-	if errors.Is(err, sql.ErrNoRows) {
-		return CopyAddress{}, nil
-	}
-	if err != nil {
-		return CopyAddress{}, fmt.Errorf("read the copy address of %s: %w", actor.Username, err)
-	}
-	return copyTo, nil
+	return service.copyAddressOf(ctx, actor.Username)
 }
 
 // SetCopyAddress stores the actor's own choice.

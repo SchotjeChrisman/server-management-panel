@@ -149,17 +149,17 @@ func (service *Service) entries(ctx context.Context, number int64) ([]Entry, err
 }
 
 // addEntry puts a typed text under a ticket, from the side that wrote it, and leaves the ticket
-// open or closed. The writer has seen its own entry. The caller holds the lock and has read
-// the ticket under it.
-func (service *Service) addEntry(ctx context.Context, from side, ticket Ticket, author, typed string, isOpenAfter bool) error {
+// open or closed, and returns the text as it was stored. The writer has seen its own entry. The
+// caller holds the lock and has read the ticket under it.
+func (service *Service) addEntry(ctx context.Context, from side, ticket Ticket, author, typed string, isOpenAfter bool) (string, error) {
 	text, err := checkText(typed)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if ticket.Replies+1 >= MaxEntries {
-		return &accounts.FieldError{Field: FieldMessage, Message: fmt.Sprintf("This ticket has %d entries and takes no more.", MaxEntries)}
+		return "", &accounts.FieldError{Field: FieldMessage, Message: fmt.Sprintf("This ticket has %d entries and takes no more.", MaxEntries)}
 	}
-	return service.inTransaction(ctx, fmt.Sprintf("add an entry to ticket %d", ticket.Number), func(transaction *sql.Tx) error {
+	return text, service.inTransaction(ctx, fmt.Sprintf("add an entry to ticket %d", ticket.Number), func(transaction *sql.Tx) error {
 		// SQLite reads every right-hand side before it writes, so both get the same new count.
 		grow := "UPDATE messages SET entries = entries + 1, " + from.seenColumn + " = entries + 1, is_open = ? WHERE number = ?"
 		if _, err := transaction.ExecContext(ctx, grow, isOpenAfter, ticket.Number); err != nil {

@@ -58,7 +58,15 @@ func (service *Service) Send(ctx context.Context, actor accounts.Account, level 
 	if sent >= MaxMessagesADay {
 		return ErrTooMany
 	}
-	return service.store(ctx, newRow{draft: checked, sender: actor.Username}, recipients)
+	if err := service.store(ctx, newRow{draft: checked, sender: actor.Username}, recipients); err != nil {
+		return err
+	}
+	var receivers []string
+	for _, recipient := range recipients {
+		receivers = append(receivers, recipient.Username)
+	}
+	service.mailCopies(ctx, receivers, actor.Username, checked.subject, checked.text)
+	return nil
 }
 
 // SendWelcome puts the welcome message of a new account into its Message system, from the

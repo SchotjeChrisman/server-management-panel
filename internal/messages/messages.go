@@ -12,6 +12,7 @@
 //	options.go      whether tickets are taken, and the text shown while they are not
 //	offtext.go      the links in that text
 //	copyaddress.go  the address a copy of every message is to go to
+//	copies.go       mailing those copies
 //	waiting.go      the count of what waits for an account
 package messages
 
@@ -119,6 +120,8 @@ type Service struct {
 	database *sql.DB
 	accounts *accounts.Store
 	now      func() time.Time
+	// copies mails the copies; nil until CallToMailCopies, and then none is mailed.
+	copies *copyMailer
 
 	// changes is held by every method that looks at what is stored and then writes, so two
 	// requests cannot both pass a limit.

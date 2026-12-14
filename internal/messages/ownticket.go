@@ -64,10 +64,24 @@ func (service *Service) CreateTicket(ctx context.Context, actor accounts.Account
 		return &accounts.FieldError{Message: fmt.Sprintf("You have %d open tickets. Wait until one of them is closed.", MaxOpenTickets)}
 	}
 	row := newRow{draft: checked, sender: actor.Username, isTicket: true, answerer: answerer}
-	return service.inTransaction(ctx, "store a ticket of "+actor.Username, func(transaction *sql.Tx) error {
+	err = service.inTransaction(ctx, "store a ticket of "+actor.Username, func(transaction *sql.Tx) error {
 		_, err := service.insert(ctx, transaction, row)
 		return err
 	})
+	if err != nil {
+		return err
+	}
+	return service.mailCopiesToAnswerers(ctx, answerer, actor.Username, checked.subject, checked.text)
+}
+
+// mailCopiesToAnswerers mails what a ticket's sender wrote to whoever answers it.
+func (service *Service) mailCopiesToAnswerers(ctx context.Context, answerer sql.NullString, author, subject, text string) error {
+	receivers, err := service.answerersOf(ctx, answerer)
+	if err != nil {
+		return err
+	}
+	service.mailCopies(ctx, receivers, author, subject, text)
+	return nil
 }
 
 func (service *Service) openTicketsOf(ctx context.Context, sender string) (int, error) {
@@ -102,5 +116,10 @@ func (service *Service) Reply(ctx context.Context, actor accounts.Account, numbe
 	if !ticket.IsOpen {
 		return &accounts.FieldError{Field: FieldMessage, Message: "This ticket is closed."}
 	}
-	return service.addEntry(ctx, from, ticket, actor.Username, typed, true)
+	text, err := service.addEntry(ctx, from, ticket, actor.Username, typed, true)
+	if err != nil {
+		return err
+	}
+	answerer, _ := answererOf(actor)
+	return service.mailCopiesToAnswerers(ctx, answerer, actor.Username, ticket.Subject, text)
 }
