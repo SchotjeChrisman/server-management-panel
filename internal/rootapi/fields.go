@@ -3,13 +3,14 @@ package rootapi
 // The fields of each operation. The root service refuses a request whose fields hold a member that
 // is not in the struct of its operation, a member twice, or one in other capitals.
 
-// UserFields are the fields of create_user and delete_user.
+// UserFields are the fields of create_user, delete_user and end_account_processes.
 type UserFields struct {
 	Username string `json:"username"`
 }
 
 // DomainFields are the fields of make_site_folders, remove_site_folders, remove_site,
-// read_error_pages and remove_zones: a domain and the account it belongs to.
+// read_error_pages, remove_zones and remove_all_ftp: a domain and the account it belongs to.
+// remove_all_ftp alone takes an empty domain, for every FTP account of the account.
 type DomainFields struct {
 	Username string `json:"username"`
 	Domain   string `json:"domain"`
@@ -159,6 +160,48 @@ type ZoneRecord struct {
 	Type     string `json:"type"`
 	Value    string `json:"value"`
 	Priority int    `json:"priority"`
+}
+
+// FTPAccountFields are the fields of set_ftp_account. Access is one of package filerules'
+// accesses. The account named after the user has the access "main" and no domain or local part.
+type FTPAccountFields struct {
+	Username string `json:"username"`
+	Access   string `json:"access"`
+	Domain   string `json:"domain"`
+	Local    string `json:"local"`
+	Password string `json:"password"`
+	// Locked writes the account so that no password opens it, for an account that is kept out.
+	Locked bool `json:"locked"`
+}
+
+// FTPAccountsFields are the fields of remove_ftp_accounts: FTP accounts of one domain, by the
+// part of their sign-in name in front of "@".
+type FTPAccountsFields struct {
+	Username string   `json:"username"`
+	Domain   string   `json:"domain"`
+	Locals   []string `json:"locals"`
+}
+
+// LockFTPFields are the fields of lock_ftp.
+type LockFTPFields struct {
+	Username string `json:"username"`
+	Locked   bool   `json:"locked"`
+}
+
+// FTPServerFields are the fields of write_ftp_server: the two settings it takes and every domain
+// that has anonymous FTP.
+type FTPServerFields struct {
+	StallSeconds         int            `json:"stall_seconds"`
+	AnonymousUploadBytes int64          `json:"anonymous_upload_bytes"`
+	Anonymous            []AnonymousFTP `json:"anonymous"`
+}
+
+// AnonymousFTP is a domain whose anonymous visitors are served on the account's own address.
+type AnonymousFTP struct {
+	Username string `json:"username"`
+	Domain   string `json:"domain"`
+	Address  string `json:"address"`
+	Upload   bool   `json:"upload"`
 }
 
 // NoFields are the fields of reload_php, reload_web_server and reload_name_server.

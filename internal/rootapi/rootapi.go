@@ -56,6 +56,30 @@ const (
 	WriteZones            Operation = "write_zones"
 	RemoveZones           Operation = "remove_zones"
 	ReloadNameServer      Operation = "reload_name_server"
+
+	// The FTP operations: the FTP account file, the FTP server's configuration and the end of
+	// what a kept-out account runs.
+	SetFTPAccount       Operation = "set_ftp_account"
+	RemoveFTPAccounts   Operation = "remove_ftp_accounts"
+	RemoveAllFTP        Operation = "remove_all_ftp"
+	LockFTP             Operation = "lock_ftp"
+	EndAccountProcesses Operation = "end_account_processes"
+	WriteFTPServer      Operation = "write_ftp_server"
+
+	// The home operations (homework.go): the work of the file manager in an account's home.
+	ListFolder           Operation = "list_folder"
+	ReadFile             Operation = "read_file"
+	WriteFile            Operation = "write_file"
+	MakeFolder           Operation = "make_folder"
+	MakeFile             Operation = "make_file"
+	RenameEntry          Operation = "rename_entry"
+	DuplicateFile        Operation = "duplicate_file"
+	CopyEntries          Operation = "copy_entries"
+	MoveEntries          Operation = "move_entries"
+	DeleteEntries        Operation = "delete_entries"
+	SetPermission        Operation = "set_permission"
+	RemoveEmptyFolder    Operation = "remove_empty_folder"
+	MakeAnonymousFolders Operation = "make_anonymous_folders"
 )
 
 // Request is one line of JSON from the web part. Fields holds the fields of that one operation
@@ -73,6 +97,8 @@ type Answer struct {
 	// Output is what the root service did, step by step, and the last lines of a program that failed.
 	// It can name files of other accounts, so it is for the Activity entry and the server's log only.
 	Output []string `json:"output,omitempty"`
-	// Result is what an operation that reads found (results.go).
+	// Result is what an operation that reads found (results.go, homework.go).
 	Result jsontext.Value `json:"result,omitempty"`
+	// End marks the answer that ends a conversation of several lines (conversation.go).
+	End bool `json:"end,omitzero"`
 }

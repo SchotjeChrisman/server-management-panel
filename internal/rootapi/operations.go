@@ -135,3 +135,37 @@ func (client Client) RemoveZones(ctx context.Context, fields DomainFields) ([]st
 func (client Client) ReloadNameServer(ctx context.Context) ([]string, error) {
 	return client.change(ctx, ReloadNameServer, NoFields{})
 }
+
+// SetFTPAccount writes the line of an FTP account with a new password and makes its folder when
+// it is missing. A line of that name is replaced.
+func (client Client) SetFTPAccount(ctx context.Context, fields FTPAccountFields) ([]string, error) {
+	return client.change(ctx, SetFTPAccount, fields)
+}
+
+// RemoveFTPAccounts removes FTP accounts of a domain; one that is not there is no error.
+func (client Client) RemoveFTPAccounts(ctx context.Context, fields FTPAccountsFields) ([]string, error) {
+	return client.change(ctx, RemoveFTPAccounts, fields)
+}
+
+// RemoveAllFTP removes every FTP account of a domain, the anonymous one included, or with an
+// empty domain every FTP account of the account.
+func (client Client) RemoveAllFTP(ctx context.Context, fields DomainFields) ([]string, error) {
+	return client.change(ctx, RemoveAllFTP, fields)
+}
+
+// LockFTP makes every FTP account of the account refuse every password, or opens them again
+// with the passwords they had.
+func (client Client) LockFTP(ctx context.Context, fields LockFTPFields) ([]string, error) {
+	return client.change(ctx, LockFTP, fields)
+}
+
+// EndAccountProcesses ends everything the account runs, its FTP sessions and PHP workers too.
+func (client Client) EndAccountProcesses(ctx context.Context, fields UserFields) ([]string, error) {
+	return client.change(ctx, EndAccountProcesses, fields)
+}
+
+// WriteFTPServer writes the FTP server's configuration, tests it and reloads the server. When the
+// test fails nothing is changed and the error is a refusal.
+func (client Client) WriteFTPServer(ctx context.Context, fields FTPServerFields) ([]string, error) {
+	return client.change(ctx, WriteFTPServer, fields)
+}

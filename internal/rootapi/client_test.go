@@ -144,6 +144,48 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 		},
 		{RemoveZones, changing(func(client Client) ([]string, error) { return client.RemoveZones(ctx, inDomain) }), inDomainJSON},
 		{ReloadNameServer, changing(func(client Client) ([]string, error) { return client.ReloadNameServer(ctx) }), `{}`},
+		{
+			SetFTPAccount,
+			changing(func(client Client) ([]string, error) {
+				return client.SetFTPAccount(ctx, FTPAccountFields{
+					Username: "alice1", Access: "user", Domain: "example.org", Local: "anna", Password: "correct-horse", Locked: true,
+				})
+			}),
+			`{"username":"alice1","access":"user","domain":"example.org","local":"anna","password":"correct-horse","locked":true}`,
+		},
+		{
+			RemoveFTPAccounts,
+			changing(func(client Client) ([]string, error) {
+				return client.RemoveFTPAccounts(ctx, FTPAccountsFields{Username: "alice1", Domain: "example.org", Locals: []string{"anna"}})
+			}),
+			`{"username":"alice1","domain":"example.org","locals":["anna"]}`,
+		},
+		{RemoveAllFTP, changing(func(client Client) ([]string, error) { return client.RemoveAllFTP(ctx, inDomain) }), inDomainJSON},
+		{
+			LockFTP,
+			changing(func(client Client) ([]string, error) {
+				return client.LockFTP(ctx, LockFTPFields{Username: "alice1", Locked: true})
+			}),
+			`{"username":"alice1","locked":true}`,
+		},
+		{
+			EndAccountProcesses,
+			changing(func(client Client) ([]string, error) {
+				return client.EndAccountProcesses(ctx, UserFields{Username: "alice1"})
+			}),
+			`{"username":"alice1"}`,
+		},
+		{
+			WriteFTPServer,
+			changing(func(client Client) ([]string, error) {
+				return client.WriteFTPServer(ctx, FTPServerFields{
+					StallSeconds: 600, AnonymousUploadBytes: 10485760,
+					Anonymous: []AnonymousFTP{{Username: "alice1", Domain: "example.org", Address: "203.0.113.10", Upload: true}},
+				})
+			}),
+			`{"stall_seconds":600,"anonymous_upload_bytes":10485760,` +
+				`"anonymous":[{"username":"alice1","domain":"example.org","address":"203.0.113.10","upload":true}]}`,
+		},
 		{ReadErrorPages, func(client Client) error { _, err := client.ReadErrorPages(ctx, inDomain); return err }, inDomainJSON},
 		{ReadErrorPage, func(client Client) error { _, err := client.ReadErrorPage(ctx, page); return err }, pageJSON},
 		{
