@@ -1,0 +1,55 @@
+# One deployment of a site, as the account whose username is the instance. Installed as
+# /etc/systemd/system/server-panel-deploy@.service by install-backups-cron-git.sh.
+#
+# panel-root writes the checked task into /var/lib/server-panel-deploy/<username>/task.json,
+# starts server-panel-deploy@<username>.service with "systemctl start" and reads the output from
+# there when the start returns. It has no [Install] section: nothing else starts it. git, ssh and
+# the deploy script run as the account and see its own home and no other.
+[Unit]
+Description=Server panel, deployment of a site of the account %i
+
+[Service]
+Type=oneshot
+User=%i
+Group=%i
+WorkingDirectory=/home/%i
+# panel-root gives the start 920 seconds, so the unit ends first.
+TimeoutStartSec=900
+UMask=0022
+StandardInput=null
+# panel-root opens this file, written by systemd as root; the program writes it through its
+# standard output, and the programs it runs get pipes of their own instead.
+StandardOutput=truncate:/var/lib/server-panel-deploy/%i/output
+StandardError=inherit
+TasksMax=256
+MemoryMax=1G
+ExecStart=/usr/local/bin/panel-root deploy-work %i
+
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindPaths=/home/%i
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+# git fetches over SSH; panel-root itself keeps PrivateNetwork.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+# MemoryDenyWriteExecute is not set: deploy scripts run PHP and other interpreters.

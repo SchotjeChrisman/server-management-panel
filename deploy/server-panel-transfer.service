@@ -1,0 +1,51 @@
+# OpenSSH's sftp for one transfer to a backup storage. Installed as
+# /etc/systemd/system/server-panel-transfer.service by install-backups-cron-git.sh.
+#
+# panel-root writes ssh_config, known_hosts and the batch into
+# /var/lib/server-panel-backups/request, starts this unit with "systemctl start" and reads the
+# output from there when the start returns. It has no [Install] section: nothing else starts it.
+# sftp runs as panel-backup, which reads the files of the runs and the storages' keys and writes
+# nothing on this server.
+[Unit]
+Description=Server panel, transfer to a backup storage
+
+[Service]
+Type=oneshot
+User=panel-backup
+Group=panel-backup
+WorkingDirectory=/var/lib/server-panel-backups/request
+# panel-root gives the start 21660 seconds, so the unit ends first.
+TimeoutStartSec=21600
+UMask=0077
+# panel-root shows the last lines of this file when a transfer fails.
+StandardOutput=truncate:/var/lib/server-panel-backups/request/output
+StandardError=inherit
+# The same arguments for every transfer: what changes lies in the request folder.
+ExecStart=/usr/bin/sftp -F /var/lib/server-panel-backups/request/ssh_config -b /var/lib/server-panel-backups/request/batch storage
+
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateIPC=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM

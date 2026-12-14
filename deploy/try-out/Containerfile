@@ -72,6 +72,20 @@ RUN systemctl enable pebble.service
 COPY --chmod=0755 install-certificates.sh /root/server-panel/
 COPY --chmod=0644 server-panel.conf server-panel-acme.service /root/server-panel/
 
+# The packages of backups, cron jobs and deployments likewise; install-backups-cron-git.sh
+# reloads systemd, so start.sh runs it in the started container, from here.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --yes cron git openssh-client \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 install-backups-cron-git.sh /root/server-panel/
+COPY --chmod=0644 server-panel-deploy@.service server-panel-transfer.service /root/server-panel/
+
+# Not part of the install: an SSH server that stands in for a git server and an SFTP storage in
+# walk-backups.sh.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends openssh-server \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --chmod=0755 build/panel-root build/panel-web /usr/local/bin/
 
 # Opened to the network as README.md does it, so that the published port reaches the panel.

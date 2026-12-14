@@ -74,6 +74,10 @@ podman exec "$container" /root/server-panel/install-certificates.sh "$acme_conta
 # certbot asks pebble in place of Let's Encrypt (Containerfile), whose certificate it cannot check.
 podman exec "$container" sh -c \
     "printf '%s\n' 'server = https://localhost:14000/dir' 'no-verify-ssl = true' >>/etc/server-panel/acme/cli.ini"
+# The steps before restarted panel-web five times within seconds, which systemd's start limit
+# counts; on a real server they are minutes apart.
+podman exec "$container" systemctl reset-failed panel-web.service
+podman exec "$container" /root/server-panel/install-backups-cron-git.sh
 podman exec --interactive "$container" sh -s <deploy/try-out/check-install.sh
 
 echo "The panel answers on port $port of this machine, on all its addresses, under one name:"

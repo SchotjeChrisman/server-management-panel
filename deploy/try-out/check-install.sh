@@ -179,7 +179,33 @@ check "certbot runs as panel-acme" unit_has server-panel-acme.service User panel
 check "certbot runs on the request file" unit_has server-panel-acme.service ExecStart "$acme/request/request.pem"
 check "panel-root may write certbot's request folder" unit_has panel-root.service ReadWritePaths "-$acme/request"
 
+backups=/var/lib/server-panel-backups
+
+for program in /usr/bin/crontab /usr/bin/git /usr/bin/ssh-keygen /usr/bin/sftp /usr/bin/mariadb-dump; do
+    check "$program is installed" test -x "$program"
+done
+check "cron runs" systemctl is-active --quiet cron.service
+check "cron starts at boot" systemctl is-enabled --quiet cron.service
+check "cron's spool is there" test -d /var/spool/cron/crontabs
+check "panel-backup can log in nowhere" test "$(getent passwd panel-backup | cut --delimiter : --fields 7)" = \
+    /usr/sbin/nologin
+check "panel-backup is in no group but its own" test "$(id --groups --name panel-backup)" = panel-backup
+check "/etc/server-panel/git is root's, readable for all" is_folder_of root:root 755 /etc/server-panel/git
+check "/var/lib/server-panel-deploy lists for root alone" is_folder_of root:root 711 /var/lib/server-panel-deploy
+for folder in "$backups" "$backups/runs" "$backups/keys" "$backups/request"; do
+    check "$folder is for root and panel-backup" is_folder_of root:panel-backup 750 "$folder"
+done
+check "A deployment runs as the account of its instance" unit_has server-panel-deploy@alice.service User alice
+check "A deployment sees the one home of its account" unit_has server-panel-deploy@alice.service BindPaths \
+    /home/alice:/home/alice:rbind
+check "A transfer runs as panel-backup" unit_has server-panel-transfer.service User panel-backup
+check "A transfer runs sftp on the request folder" unit_has server-panel-transfer.service ExecStart \
+    "$backups/request/batch"
+for folder in /var/spool/cron/crontabs /var/lib/server-panel-deploy "$backups"; do
+    check "panel-root may write $folder" unit_has panel-root.service ReadWritePaths "-$folder"
+done
+
 if [ "$failures" -gt 0 ]; then
     exit 1
 fi
-echo "The web server, the name server, the FTP server, the database server, the mail servers and certbot are installed as the panel expects."
+echo "The web server, the name server, the FTP server, the database server, the mail servers, certbot, cron, git and the backup transfers are installed as the panel expects."

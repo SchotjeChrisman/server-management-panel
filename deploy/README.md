@@ -2,8 +2,8 @@
 
 What is here:
 
-- `server-panel.conf`: a sysusers.d file. It makes the system users `panel` and `panel-acme` and the group
-  `panel-accounts`.
+- `server-panel.conf`: a sysusers.d file. It makes the system users `panel`, `panel-acme` and `panel-backup` and
+  the group `panel-accounts`.
 - `panel-root.service`: the root service. It runs as root, as far restricted as useradd and userdel allow.
 - `panel-web.service`: the web program. It runs as `panel` and listens on 127.0.0.1:2222, over HTTPS.
 - `listen-on-all-addresses.conf`: a drop-in for `panel-web.service` that opens the panel to the network.
@@ -20,6 +20,12 @@ What is here:
   of Let's Encrypt, and sets up the places the panel keeps its certificates and keys in.
 - `server-panel-acme.service`: certbot's unit, which panel-root starts for one certificate request at a time. It
   runs as `panel-acme` and reads no key.
+- `install-backups-cron-git.sh`: installs cron, git and OpenSSH's client and sets up the places the panel keeps
+  deployments and the server's backups in.
+- `server-panel-deploy@.service`: the unit of one deployment, which panel-root starts as the account of its
+  instance.
+- `server-panel-transfer.service`: the unit of one transfer to a backup storage, which panel-root starts. It runs
+  `sftp` as `panel-backup`.
 - `try-out/`: an Ubuntu 26.04 container with systemd to try the panel in.
 - `release/`: the scripts GitHub Actions runs to build a release (`.github/workflows/release.yml`).
 
@@ -55,6 +61,7 @@ Then, on the server, as root, inside that folder:
     ./install-database-server.sh
     ./install-mail-server.sh
     ./install-certificates.sh admin@example.com
+    ./install-backups-cron-git.sh
 
 `install-web-server.sh` takes Apache, PHP-FPM 8.5, suexec and logrotate from Ubuntu's archive, switches on the
 Apache modules the sites need, switches off Ubuntu's default site, its `/cgi-bin/` for every site and the
@@ -115,6 +122,14 @@ from outside: Let's Encrypt checks every name on port 80. Running the script agr
 Agreement in the name of whoever runs it, and the address becomes the contact of the server's account at Let's
 Encrypt, which certbot registers at its first request.
 
+`install-backups-cron-git.sh` takes cron, git and `openssh-client` from Ubuntu's archive, adds the user
+`panel-backup` from `server-panel.conf`, makes `/etc/server-panel/git` (where panel-root writes the git servers'
+host keys), `/var/lib/server-panel-deploy` (one folder per account for its deployment) and
+`/var/lib/server-panel-backups` with `runs`, `keys` and `request` (the server's backups, the storages' keys and
+what one transfer needs), installs `server-panel-deploy@.service` and `server-panel-transfer.service`, and
+restarts the panel, which can write those folders only from a start after they were made. Run it once, after
+`install-certificates.sh`, from this folder: it installs the files beside it.
+
 The panel now answers on the server itself only, over HTTPS. To reach it from your own machine:
 
     ssh -L 2222:127.0.0.1:2222 root@the-server
@@ -173,9 +188,10 @@ code. Running it again replaces the container, so the accounts made in it are go
 
 The image is installed with the same steps as a real server (see `try-out/Containerfile`), the drop-in that
 opens the panel to the network included, so that the published port reaches it. The script's last steps run
-`install-ftp-server.sh`, `install-database-server.sh`, `install-mail-server.sh`, `install-certificates.sh` and then
-`try-out/check-install.sh` in the container, which fails when the web server, the name server, the FTP server, the
-database server, the mail servers or certbot are not set up as the panel expects. In the container certbot asks
+`install-ftp-server.sh`, `install-database-server.sh`, `install-mail-server.sh`, `install-certificates.sh`,
+`install-backups-cron-git.sh` and then `try-out/check-install.sh` in the container, which fails when the web
+server, the name server, the FTP server, the database server, the mail servers, certbot, cron, git or the backup
+transfers are not set up as the panel expects. In the container certbot asks
 `pebble` (`try-out/pebble.service`), a small test server that speaks Let's Encrypt's protocol and checks the names
 on port 80 of the container, so certificates come without the internet; a real install has no pebble. The image also has `dig`, to ask the name
 server from inside the container, and starts ProFTPD from a copy of its program; `try-out/try-out-proftpd.conf`
@@ -191,6 +207,13 @@ SSL certificates and Add another domain, their renewal by the hourly look, paste
 request and CA certificates, the redirect to HTTPS, the brakes, the hostname's certificates on the panel, the mail
 servers and FTP over TLS, suspension, deletion, and where keys lie. It needs `curl` and `nsenter` on this machine,
 and copies `try-out/sql`, a small program that puts the clock of a row forward, into the container.
+
+`try-out/walk-backups.sh` does the same for backups, cron jobs and deployments: cron jobs that run, deployments
+from a git server and the API with its tokens, an account's backup made, emptied and restored, a hostile archive,
+export and import with hostile statements, a door left open by a killed root service, the reseller setting,
+storages and runs to an SFTP storage, the schedule and what is kept, suspension and deletion. The container's own
+SSH server, which the image brings for this walk only, stands in for the git server and the storage. It needs
+`curl` and `nsenter` on this machine and takes about ten minutes.
 
 A shell in the container: `podman exec -it server-panel-try bash`.
 
