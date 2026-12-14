@@ -127,3 +127,13 @@ func TestCaps(t *testing.T) {
 		}
 	}
 }
+
+func TestTheOwnerOfAUserIsTheNameBeforeThePrefixEnd(t *testing.T) {
+	user, err := CheckUserName("alice", "alice_site_two")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if user.Owner() != "alice" {
+		t.Errorf("the owner of %s is %q", user, user.Owner())
+	}
+}

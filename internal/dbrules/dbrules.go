@@ -56,6 +56,13 @@ func (user UserName) String() string {
 	return user.name
 }
 
+// Owner is the username of the one account the user can belong to: the part of its name before
+// the prefix's end, since a username holds none.
+func (user UserName) Owner() string {
+	owner, _, _ := strings.Cut(user.name, prefixEnd)
+	return owner
+}
+
 // Prefix returns what every database and database user name of the account begins with: the
 // username and "_".
 func Prefix(username string) (string, error) {
