@@ -14302,3 +14302,39 @@ then a verifier, then commits and a push.
   pass); uploads become one raw PUT per file. Settled in detail with milestone 16.
 - A route's body type is the type its handler decodes (`takes[T]`), so the OpenAPI request schemas cannot drift.
 - Suspend and unsuspend move to PATCH without a deprecation path: the panel has no outside users yet.
+
+### The level in the path (Chris, 2026-12-14, before milestone 13)
+
+- Chris chose "Level in the path": the API's addresses mirror the pages' levels. Admin level is under
+  `/api/v1/admin/`, Reseller level under `/api/v1/reseller/`, User level under `/api/v1/user/`, each route with one
+  level, so a page maps to its route one to one and a client always knows which view it gets.
+- Accounts go per role as the pages do: `/api/v1/admin/admins`, `/api/v1/admin/resellers`, `/api/v1/admin/users`
+  and `/api/v1/reseller/users`, each with `/{username}` below it. `GET /api/v1/accounts` and
+  `PATCH /api/v1/accounts/{username}` of milestone 12 move there; sign in as becomes
+  `POST /api/v1/{level}/{role}/{username}/sessions` {end_own_session}, its level from the path.
+- What has no level stays without one: the own account (`/api/v1/account`, `/api/v1/session`, `/api/v1/sessions`,
+  `/api/v1/tokens`), the public routes and the description. The two deployment routes stay at
+  `/api/v1/domains/{domain}/deployments`: they are the domain's, for whoever may deploy it, by the settled rule that a
+  deploy token's domain is one of the owner's own at its highest level.
+
+### Milestone 13, accounts (2026-12-14)
+
+- Four sets of account routes, one per page: `/api/v1/admin/admins`, `/api/v1/admin/resellers`, `/api/v1/admin/users`,
+  `/api/v1/reseller/users`. Each has the list (`GET`), one account (`GET /{username}`, with its own domains and its
+  address), `PATCH /{username}` {package | suspended} (Chris: one field per PATCH; both answer 422 and change nothing),
+  `PUT /{username}/limits` (Chris: every limit must be in the body; one left out answers 422 on its name),
+  `GET /{username}/deletion` (every account a delete removes, or the refusal), `DELETE /{username}`,
+  `GET/PUT /{username}/comment` and, but for admins, `POST /{username}/sessions` (sign in as). An account of another
+  role answers 403 under a base, as the pages of one role do.
+- A listed account carries its limits (a number limit is null for unlimited; the JSON names are the form field
+  names), its usage (bytes and `is_at_least` for bandwidth and disk), `suspended_for_bandwidth`, and its counts:
+  `users` for a reseller, `domains` with a reseller's users' domains. The description writes a pointer as nullable.
+- Passwords of other accounts: `POST /api/v1/{admin|reseller}/passwords` {username, password, repeat_password,
+  turn_off_two_step}. The name is in the body because the page has the name typed, and a refusal belongs on that field.
+- Ticked rows: the page refuses the whole request, before it sends anything, when a ticked name is not in the API's
+  list or `accounts.May` says no; past that each row is its own request, and a refused row stops the rest. Delete asks
+  `/deletion` of every ticked row first, so a refusal still comes before the question.
+- The page client refuses a body with text that is not UTF-8, under its field with the text rule's sentence: JSON
+  would carry it with replacement characters. It also takes a redirect from the API for an error, never for success.
+- A change that is stored but that the server does not follow answers 500 `change_not_followed` even when the root
+  service named a reason; before, a reason made it a 502, which tells a client the change was not done.

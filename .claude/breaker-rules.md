@@ -657,3 +657,27 @@ defaults under Chris's rule-check note (few rules, ask only unclear), awaiting h
 - R6: A body that is not one JSON object, names a field that is not one of the route's letter for letter (so "Suspended" is unknown), gives a field twice, carries trailing data, or exceeds 64 KiB answers 400 or 413, a body that is not sent as application/json 415, and it changes nothing. A POST with a foreign Origin is refused even with a valid Bearer.
   Entry point: PATCH /api/v1/accounts/{username}, POST /tokens, POST /sessions
   Why: Source: "An unknown field, a field given twice, trailing data or a body that is not an object answer 400"; "CrossOriginProtection and the origin check stay in front of it". Input: `{"suspended":false,"suspended":true}`, case variants, `{}{}`, null, arrays, 64 KiB plus one byte, chunked bodies without a length, `Origin: https://evil`. Violation: a 2xx, or any stored change.
+
+## Milestone 13: accounts in the API (2026-12-14)
+
+Request: "Build out the full api, I basically want the web UI be headless and use the API for everything. I also
+want to be able to do everything from a hypothetical 3rd party client". R1, R2 and R5 to R8 approved by Claude as
+obvious defaults under Chris's rule-check note, awaiting his review; R3 and R4 as Chris settled them (2026-12-14:
+"One field per PATCH", "Refuse missing fields").
+
+- R1: Under each of the four account bases, every per-account route (GET one, PATCH, PUT /limits, GET /deletion, DELETE, GET/PUT /comment, POST /sessions) answers 403, with one identical body and changing nothing, for an account of another role, an account the caller does not reach, and a name that does not exist. /api/v1/admin/admins/{username}/sessions never signs anyone in.
+  Entry point: /api/v1/admin/{admins,resellers,users}/{username}/..., /api/v1/reseller/users/{username}/...; the ticked-row pages
+- R2: No account answer carries a password hash or the comment. The comment is read and written only at /comment, and only by a caller that may modify that account.
+  Entry point: every account route and /passwords, 4xx bodies included
+- R3: A PATCH {base}/{username} with both package and suspended answers 422 and changes nothing. `suspended` sets the state outright and never toggles it, so a repeated PATCH leaves the same state. A refused PATCH changes nothing.
+  Entry point: PATCH {base}/{username}
+- R4: PUT /limits takes only whole numbers from 0 to 2147483647 or null for number limits, true or false for booleans, and "none", "2-ips" or "3-ips" for name_servers, and every limit must be in the body. Anything else answers 4xx (a value or a left-out limit 422 naming the field) and changes nothing. An accepted PUT reads back from GET exactly as sent, with package "".
+  Entry point: PUT {base}/{username}/limits, then GET {base}/{username}
+- R5: GET /deletion changes nothing and lists exactly the accounts a following DELETE removes. When /deletion refuses, DELETE refuses too and removes nothing. On the delete pages a refused ticked row means the confirmation question is never shown.
+  Entry point: GET {base}/{username}/deletion, DELETE {base}/{username}; /admin/resellers/delete, /reseller/users/delete
+- R6: A sign-in-as token reaches only the target account's levels, never an /api/v1/admin/* route for a reseller or a user. With end_own_session true the caller's session token then answers 401; with false it keeps working. An API token has no session to end and keeps working either way.
+  Entry point: POST {base}/{username}/sessions, then any route with the returned token
+- R7: On POST /{admin|reseller}/passwords, turn_off_two_step for an admin's account refuses the whole request: the old password still signs in and two-step stays on. A name the caller does not reach and a name that does not exist get the same 422 on username.
+  Entry point: POST /api/v1/admin/passwords, /api/v1/reseller/passwords
+- R8: A page form whose text is not valid UTF-8 is refused under its field with "This is not text the panel can store.", and nothing is stored.
+  Entry point: the comments forms of /admin/resellers/{username} and /reseller/users/{username}, /admin/passwords, /reseller/passwords
