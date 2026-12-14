@@ -123,7 +123,7 @@ func (sessions *Sessions) secondStep(ctx context.Context, pendingToken string, t
 		return SignedIn{}, err
 	}
 	if !isRight {
-		sessions.countAgainstAddress(browser.RemoteAddr, now)
+		sessions.countAgainstAddress(browser.RemoteAddr, pending.username, now)
 		sessions.failedByAccount.add(pending.username, now, sessions.failuresBeforeBlock())
 		if err := sessions.countWrongCode(ctx, tokenHash); err != nil {
 			return SignedIn{}, err
@@ -155,7 +155,7 @@ func (sessions *Sessions) secondStep(ctx context.Context, pendingToken string, t
 	if !canSignIn {
 		return SignedIn{}, ErrNoPendingSignIn
 	}
-	return sessions.enter(ctx, account, choices{keepSignedIn: pending.isKept, trustDevice: trustDevice}, browser, now)
+	return sessions.enter(ctx, account, choices{keepSignedIn: pending.isKept, trustDevice: trustDevice}, browser, now, true)
 }
 
 // countWrongCode notes one wrong code on a pending sign-in and removes it at the last one allowed.

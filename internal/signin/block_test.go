@@ -169,7 +169,7 @@ func TestTheAddressBrakeTellsAndForgets(t *testing.T) {
 		t.Fatalf("%d failures were told, want %d", len(told), limit)
 	}
 	last := told[limit-1]
-	if last.Address != netip.MustParseAddr(fmt.Sprintf("2001:db8:1:2::%x", limit)) || !last.BlockedUntil.Equal(last.Moment.Add(blockTime)) {
+	if last.Address != netip.MustParseAddr(fmt.Sprintf("2001:db8:1:2::%x", limit)) || last.TypedName != "boss" || !last.BlockedUntil.Equal(last.Moment.Add(blockTime)) {
 		t.Errorf("the last failure was told as %+v", last)
 	}
 	if !told[0].BlockedUntil.IsZero() {

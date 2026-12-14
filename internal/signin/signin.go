@@ -61,7 +61,7 @@ func (sessions *Sessions) SignIn(ctx context.Context, username, password string,
 		return SignedIn{}, "", err
 	}
 	if !mayEnter {
-		sessions.countAgainstAddress(browser.RemoteAddr, now)
+		sessions.countAgainstAddress(browser.RemoteAddr, username, now)
 		return SignedIn{}, "", ErrWrongNameOrPassword
 	}
 	needsSecondStep, err := sessions.needsSecondStep(ctx, account, browser, now)
@@ -72,7 +72,7 @@ func (sessions *Sessions) SignIn(ctx context.Context, username, password string,
 		pendingToken, err = sessions.beginPending(ctx, username, keepSignedIn, now)
 		return SignedIn{}, pendingToken, err
 	}
-	signedIn, err = sessions.enter(ctx, account, choices{keepSignedIn: keepSignedIn}, browser, now)
+	signedIn, err = sessions.enter(ctx, account, choices{keepSignedIn: keepSignedIn}, browser, now, false)
 	return signedIn, "", err
 }
 
@@ -117,9 +117,9 @@ func (sessions *Sessions) needsSecondStep(ctx context.Context, account accounts.
 	return !isTrusted, err
 }
 
-// enter begins the account's own session, once everything it had to show was right, and writes
-// down the browser it came from.
-func (sessions *Sessions) enter(ctx context.Context, account accounts.Account, chosen choices, browser Browser, now time.Time) (SignedIn, error) {
+// enter begins the account's own session, once everything it had to show was right, writes down
+// the browser it came from and tells the function CallOnSignIn handed in.
+func (sessions *Sessions) enter(ctx context.Context, account accounts.Account, chosen choices, browser Browser, now time.Time, isSecondStepAsked bool) (SignedIn, error) {
 	device, err := sessions.noteDevice(ctx, account.Username, browser.DeviceToken, chosen.trustDevice, now)
 	if err != nil {
 		return SignedIn{}, err
@@ -128,6 +128,9 @@ func (sessions *Sessions) enter(ctx context.Context, account accounts.Account, c
 	if err != nil {
 		return SignedIn{}, err
 	}
+	if sessions.tellSignIn != nil {
+		sessions.tellSignIn(SignInDone{Username: account.Username, Moment: now, IsSecondStepAsked: isSecondStepAsked})
+	}
 	return SignedIn{
 		Account:         account,
 		SessionToken:    token,
@@ -135,4 +138,18 @@ func (sessions *Sessions) enter(ctx context.Context, account accounts.Account, c
 		NewDeviceToken:  device.newToken,
 		IsFromNewDevice: device.isNew,
 	}, nil
+}
+
+// SignInDone is a sign-in to the panel that succeeded: the account, when, and whether the second
+// step was asked.
+type SignInDone struct {
+	Username          string
+	Moment            time.Time
+	IsSecondStepAsked bool
+}
+
+// CallOnSignIn hands in the function told of every sign-in that succeeded. It is called while
+// sign-ins wait, so it must return at once and must not call back into Sessions.
+func (sessions *Sessions) CallOnSignIn(tell func(SignInDone)) {
+	sessions.tellSignIn = tell
 }

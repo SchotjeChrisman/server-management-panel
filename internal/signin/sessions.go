@@ -107,6 +107,8 @@ type Sessions struct {
 	failedByAccount failedAttempts
 	// tellAddressFailure is told of each failed attempt failedByAddress counts; nil: nobody.
 	tellAddressFailure func(AddressFailure)
+	// tellSignIn is told of each sign-in that succeeded; nil: nobody.
+	tellSignIn func(SignInDone)
 }
 
 // NewSessions works on a database that holds the tables of Schema. now is the clock.

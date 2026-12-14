@@ -395,3 +395,34 @@ func TestCodeIsUsedUpByOneStatement(t *testing.T) {
 		}
 	}
 }
+
+// Rule: every sign-in that succeeded is told with its account, its moment and whether the second
+// step was asked; a wrong password and a wrong code are not, and a wrong code tells the brake the
+// name of the pending sign-in.
+func TestSignInsAreTold(t *testing.T) {
+	t.Parallel()
+	panel := newPanel(t)
+	panel.addFirstAdmin("boss")
+	var told []SignInDone
+	var failures []AddressFailure
+	panel.sessions.CallOnSignIn(func(signIn SignInDone) { told = append(told, signIn) })
+	panel.sessions.CallOnAddressFailure(func(failure AddressFailure) { failures = append(failures, failure) })
+	token := panel.signIn("boss")
+	if _, err := panel.signInFrom("boss", "not the password", "192.0.2.1:40000"); err != ErrWrongNameOrPassword {
+		t.Fatalf("a wrong password: %v", err)
+	}
+	key, _ := panel.turnOnTwoStep("boss", token)
+	pendingToken := panel.passwordStep("boss", Browser{RemoteAddr: "192.0.2.2:40000"})
+	if _, err := panel.sessions.EnterCode(context.Background(), pendingToken, wrongCode(panel.nextCode(key)), false, Browser{RemoteAddr: "192.0.2.2:40000"}); err != ErrWrongCode {
+		t.Fatalf("a wrong code: %v", err)
+	}
+	if _, err := panel.sessions.EnterCode(context.Background(), pendingToken, panel.nextCode(key), false, Browser{RemoteAddr: "192.0.2.2:40000"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(told) != 2 || told[0].Username != "boss" || told[0].IsSecondStepAsked || !told[1].IsSecondStepAsked || !told[1].Moment.Equal(panel.clock.Now()) {
+		t.Errorf("the sign-ins told are %+v", told)
+	}
+	if len(failures) != 2 || failures[1].TypedName != "boss" {
+		t.Errorf("the failures told are %+v", failures)
+	}
+}

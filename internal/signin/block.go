@@ -87,25 +87,28 @@ func (sessions *Sessions) failuresBeforeBlock() int {
 	return sessions.settings.Current().Number(settings.FailedSignInsBeforeBlock)
 }
 
-// countAgainstAddress notes a failed attempt from the address a request came from, and tells
-// the function CallOnAddressFailure handed in. With the setting that keeps loopback from being
-// blocked, a failure from the server itself is not counted. The caller holds signInLock.
-func (sessions *Sessions) countAgainstAddress(remoteAddr string, now time.Time) {
+// countAgainstAddress notes a failed attempt from the address a request came from, with the
+// name typed (empty when none was), and tells the function CallOnAddressFailure handed in. With
+// the setting that keeps loopback from being blocked, a failure from the server itself is not
+// counted. The caller holds signInLock.
+func (sessions *Sessions) countAgainstAddress(remoteAddr, typedName string, now time.Time) {
 	address, isAddress := addressOf(remoteAddr)
 	if sessions.settings.Current().IsOn(settings.NeverBlockLoopback) && address.IsLoopback() {
 		return
 	}
 	blockedUntil := sessions.failedByAddress.add(brakeKey(remoteAddr), now, sessions.failuresBeforeBlock())
 	if isAddress && sessions.tellAddressFailure != nil {
-		sessions.tellAddressFailure(AddressFailure{Address: address, Moment: now, BlockedUntil: blockedUntil})
+		sessions.tellAddressFailure(AddressFailure{Address: address, TypedName: typedName, Moment: now, BlockedUntil: blockedUntil})
 	}
 }
 
 // AddressFailure is a failed attempt the brake of an address counted: the address the request
-// came from, when, and until when the brake refuses that address from then on; the zero time:
-// the attempt did not make the brake refuse it.
+// came from, the name typed (as it was typed, empty for an API token), when, and until when the
+// brake refuses that address from then on; the zero time: the attempt did not make the brake
+// refuse it.
 type AddressFailure struct {
 	Address      netip.Addr
+	TypedName    string
 	Moment       time.Time
 	BlockedUntil time.Time
 }
@@ -161,7 +164,7 @@ func (sessions *Sessions) AttemptFrom(remoteAddr string, attempt func() (credent
 	}
 	credentialWasWrong, err := attempt()
 	if credentialWasWrong {
-		sessions.countAgainstAddress(remoteAddr, now)
+		sessions.countAgainstAddress(remoteAddr, "", now)
 	}
 	return err
 }
