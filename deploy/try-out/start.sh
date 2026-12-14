@@ -7,8 +7,18 @@ project="$(cd "$(dirname "$0")/../.." && pwd)"
 image=localhost/server-panel-try
 container=server-panel-try
 port=2222
+hostname=server-panel.dev.internal
 setup_code=/var/lib/server-panel/setup-code
 seconds_to_wait=60
+
+# panel-web writes the setup code when it is ready to serve.
+wait_for_panel() {
+    if ! timeout "$seconds_to_wait" sh -c "until podman exec $container test -e $setup_code 2>/dev/null; do sleep 1; done"; then
+        echo "The panel did not come up within $seconds_to_wait seconds. Look at:" >&2
+        echo "  podman exec $container journalctl -u panel-root -u panel-web" >&2
+        exit 1
+    fi
+}
 
 image_id() {
     podman images --quiet --no-trunc "$image"
@@ -33,13 +43,19 @@ if [ -n "$image_of_last_run" ] && [ "$image_of_last_run" != "$(image_id)" ]; the
     podman rmi "$image_of_last_run" >/dev/null
 fi
 
-# panel-web writes the setup code when it is ready to serve.
-if ! timeout "$seconds_to_wait" sh -c "until podman exec $container test -e $setup_code 2>/dev/null; do sleep 1; done"; then
-    echo "The panel did not come up within $seconds_to_wait seconds. Look at:" >&2
-    echo "  podman exec $container journalctl -u panel-root -u panel-web" >&2
-    exit 1
-fi
+wait_for_panel
 
-echo "The panel answers on port $port of this machine, on all its addresses: http://localhost:$port/"
+# The panel answers under its hostname only, and reads it when it starts. The first start made
+# the database the name is kept in. The setup code goes with the stop, so that the wait after
+# it sees the code of the second start.
+podman exec "$container" systemctl stop panel-web
+podman exec "$container" rm --force "$setup_code"
+podman exec "$container" panel-web set-hostname "$hostname"
+podman exec "$container" systemctl start panel-web
+wait_for_panel
+
+echo "The panel answers on port $port of this machine, on all its addresses, under one name:"
+echo "  https://$hostname:$port/"
+echo "Its certificate is self-signed, so the browser warns about it."
 echo "First run asks for the setup code. It is read from the file $setup_code in the container:"
 echo "  podman exec $container cat $setup_code"

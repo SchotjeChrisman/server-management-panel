@@ -4,7 +4,8 @@ What is here:
 
 - `server-panel.conf`: a sysusers.d file. It makes the system user `panel` and the group `panel-accounts`.
 - `panel-root.service`: the root service. It runs as root, as far restricted as useradd and userdel allow.
-- `panel-web.service`: the web program. It runs as `panel` and listens on 127.0.0.1:2222.
+- `panel-web.service`: the web program. It runs as `panel` and listens on 127.0.0.1:2222, over HTTPS.
+- `listen-on-all-addresses.conf`: a drop-in for `panel-web.service` that opens the panel to the network.
 - `try-out/`: an Ubuntu 26.04 container with systemd to try the panel in.
 
 ## On a real server (Ubuntu 26.04)
@@ -21,18 +22,51 @@ Copy the `deploy` folder to the server. There, as root, inside that folder:
     systemd-sysusers /etc/sysusers.d/server-panel.conf
     systemctl enable --now panel-root.service panel-web.service
 
-The panel now answers on the server itself only, as plain HTTP. To reach it from your own machine:
+The panel now answers on the server itself only, over HTTPS. To reach it from your own machine:
 
     ssh -L 2222:127.0.0.1:2222 root@the-server
 
-Then open http://127.0.0.1:2222/ and create the first admin. The form asks for the setup code:
+Then open https://127.0.0.1:2222/ and create the first admin. The browser warns about the certificate:
+the panel made it itself (see "The certificate" below). The form asks for the setup code:
 
     cat /var/lib/server-panel/setup-code
+
+### Give the panel its name
+
+The panel answers under one hostname and under no other name, so that its cookie never reaches a
+website on the same server. Until it has one it answers as `localhost`, `127.0.0.1` and `[::1]` on the
+server itself only. Pick a name that points at the server and is not a domain of an account:
+
+    panel-web set-hostname panel.example.com
+    systemctl restart panel-web
+
+The system's own hostname is not touched. Later the name can be changed on Administrator settings.
+
+### Open the panel to the network
+
+Only after the panel has its name:
+
+    install -m 0644 -D -t /etc/systemd/system/panel-web.service.d/ listen-on-all-addresses.conf
+    systemctl daemon-reload
+    systemctl restart panel-web
+
+The panel is now at https://panel.example.com:2222/ on every address of the server.
+
+### The certificate
+
+The panel keeps a self-signed certificate in `/var/lib/server-panel/tls/` and renews it itself; browsers
+warn about it. To use a certificate of your own, put it there as `cert.pem` with its key as `key.pem`,
+both owned by `panel` with mode 0600, and restart panel-web. It answers for the names it covers while
+it is in date; for anything else the self-signed one answers.
 
 Good to know:
 
 - Logs: `journalctl -u panel-root -u panel-web`.
 - A lost admin password, as root: `panel-web set-password <username>`, then type the new password and Enter.
+- A hostname that does not reach the panel, as root: `panel-web set-hostname <name>` and restart panel-web.
+- Lost phone and recovery codes, as root: `panel-web two-step-off <username>`.
+- A webhook is sent to public addresses only, and the receiver's certificate is checked against the
+  system's (`ca-certificates`, which Ubuntu Server has).
 - What is left open in the two units: `systemd-analyze security panel-root.service panel-web.service`.
 
 ## Trying it in a container
@@ -40,12 +74,12 @@ Good to know:
     deploy/try-out/start.sh
 
 builds the programs and the image `localhost/server-panel-try`, and starts the container `server-panel-try`
-with a fresh panel on port 2222 of this machine, on all its addresses. It ends by printing the command that
-shows the setup code. Running it again replaces the container, so the accounts made in it are gone.
+with a fresh panel on port 2222 of this machine, on all its addresses, under the hostname
+`server-panel.dev.internal`. It ends by printing the panel's address and the command that shows the setup
+code. Running it again replaces the container, so the accounts made in it are gone.
 
-The image is installed with the same five steps as a real server (see `try-out/Containerfile`). One thing
-differs: a drop-in makes panel-web listen on 0.0.0.0:2222 instead of 127.0.0.1:2222, so that the published
-port reaches it.
+The image is installed with the same steps as a real server (see `try-out/Containerfile`), the drop-in that
+opens the panel to the network included, so that the published port reaches it.
 
 A shell in the container: `podman exec -it server-panel-try bash`.
 

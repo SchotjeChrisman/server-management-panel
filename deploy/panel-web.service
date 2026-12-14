@@ -13,7 +13,7 @@ Group=panel
 Restart=on-failure
 RestartSec=5
 
-# /var/lib/server-panel holds the database and the setup code: for panel and root only.
+# /var/lib/server-panel holds the database, the setup code and the certificates: for panel and root only.
 StateDirectory=server-panel
 StateDirectoryMode=0700
 UMask=0077
