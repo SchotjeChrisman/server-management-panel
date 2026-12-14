@@ -47,7 +47,7 @@ func newFileRoot(t *testing.T) string {
 
 func newJob(t *testing.T, system System) *job {
 	t.Helper()
-	return &job{system: system, fileRoot: newFileRoot(t)}
+	return &job{system: system, fileRoot: newFileRoot(t), panelMail: &panelMailCount{}}
 }
 
 // ask runs one operation as a request of the web part and fails the test when it is refused.

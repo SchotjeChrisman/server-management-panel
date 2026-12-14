@@ -34,6 +34,8 @@ type AccountTask struct {
 	Path      string            `json:"path,omitempty"`
 	Code      int               `json:"code,omitempty"`
 	Text      string            `json:"text,omitempty"`
+	// Paths are the folders of the mail operations, counted from the home.
+	Paths []string `json:"paths,omitempty"`
 }
 
 // accountAnswer is the one line of JSON the copy answers with.
@@ -128,6 +130,10 @@ func doAccountTask(task AccountTask, endProcesses func() error) (result any, err
 		return listFolders(home, task.Domain, task.Path)
 	case rootapi.SetFTPAccount:
 		return nil, makeFTPFolder(home, task.Path)
+	case rootapi.RemoveMailFolders:
+		return nil, removeMailFolders(home, task.Paths)
+	case rootapi.ReadMailUsage:
+		return readMailUsage(home, task.Paths), nil
 	}
 	return nil, errors.New("unknown account work")
 }

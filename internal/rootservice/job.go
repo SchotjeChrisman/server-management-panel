@@ -30,6 +30,8 @@ type job struct {
 	fileRoot string
 	// userdelPause is the wait before userdel is run again for a user that still has a process.
 	userdelPause time.Duration
+	// panelMail counts the messages send_mail handed to Exim; it is the server's, shared by its jobs.
+	panelMail *panelMailCount
 	// output goes into the answer: one line per thing done, and the last lines of a failed program.
 	output []string
 }

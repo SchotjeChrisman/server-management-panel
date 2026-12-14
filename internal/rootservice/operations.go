@@ -76,6 +76,15 @@ var operations = map[rootapi.Operation]operation{
 	rootapi.ReadDatabases:         coded(reading((*job).readDatabases)),
 	// It changes nothing, and answers without a result as the operations that change do.
 	rootapi.CheckDatabaseLeftovers: coded(changing((*job).checkDatabaseLeftovers)),
+	rootapi.WriteMailServer:        coded(changing((*job).writeMailServer)),
+	rootapi.WriteMailDomain:        coded(changing((*job).writeMailDomain)),
+	rootapi.SetMailText:            coded(changing((*job).setMailText)),
+	rootapi.SetMailPassword:        coded(changing((*job).setMailPassword)),
+	rootapi.LockMainMailbox:        coded(changing((*job).lockMainMailbox)),
+	rootapi.RemoveMailFolders:      coded(changing((*job).removeMailFolders)),
+	rootapi.RemoveMailDomain:       coded(changing((*job).removeMailDomain)),
+	rootapi.ReadMailUsage:          coded(reading((*job).readMailUsage)),
+	rootapi.SendMail:               coded(changing((*job).sendMail)),
 }
 
 // operate runs one request.
@@ -215,13 +224,16 @@ func (job *job) deleteUser(fields rootapi.UserFields) error {
 	if err := job.checkDatabaseServerHoldsNothingOf(name); err != nil {
 		return err
 	}
+	if err := job.checkMailServerHasNoDomainOf(name); err != nil {
+		return err
+	}
 	userExists, err := job.system.UserExists(name)
 	if err != nil {
 		return err
 	}
 	// Nothing left to do counts as done, so a delete that stopped half-way can be asked for again.
 	if !userExists {
-		return nil
+		return job.removeMainMailboxOf(name)
 	}
 	// Only create_user puts users into this group, so a user outside it was not made by the panel.
 	isPanelAccount, err := job.system.UserInGroup(name, rootapi.AccountsGroup)
@@ -230,6 +242,9 @@ func (job *job) deleteUser(fields rootapi.UserFields) error {
 	}
 	if !isPanelAccount {
 		return errNotMadeByPanel
+	}
+	if err := job.removeMainMailboxOf(name); err != nil {
+		return err
 	}
 	if err := job.endProcessesOf(name); err != nil {
 		return err

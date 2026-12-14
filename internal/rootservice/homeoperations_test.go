@@ -3,6 +3,7 @@ package rootservice
 import (
 	"encoding/json/jsontext"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -41,7 +42,7 @@ func TestMakeSiteFoldersOpensTheHomeForTheWebServerAndHandsOverTheWork(t *testin
 		t.Errorf("the home folder has mode %v (%v), want 0750", info.Mode().Perm(), err)
 	}
 	wantTask := AccountTask{Uid: uint32(os.Getuid()), Home: home, Operation: rootapi.MakeSiteFolders, Domain: aliceDomain}
-	if tasks := system.tasksGiven(); len(tasks) != 1 || tasks[0] != wantTask {
+	if tasks := system.tasksGiven(); len(tasks) != 1 || !reflect.DeepEqual(tasks[0], wantTask) {
 		t.Errorf("gave the account work %+v, want only %+v", tasks, wantTask)
 	}
 }
@@ -127,7 +128,7 @@ func TestHomeOperationsHandTheCheckedTaskToTheAccountWork(t *testing.T) {
 
 			test.wantTask.Uid = uidOfFakeAccounts
 			test.wantTask.Home = job.path("/home/" + alice)
-			if tasks := system.tasksGiven(); len(tasks) != 1 || tasks[0] != test.wantTask {
+			if tasks := system.tasksGiven(); len(tasks) != 1 || !reflect.DeepEqual(tasks[0], test.wantTask) {
 				t.Errorf("gave the account work %+v, want only %+v", tasks, test.wantTask)
 			}
 			isReading := strings.HasPrefix(string(test.operation), "read_") || test.operation == rootapi.ListFolders

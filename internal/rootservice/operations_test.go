@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -46,6 +47,7 @@ type fakeSystem struct {
 	commands  [][]string
 	inputs    []string // what each command got on its standard input
 	groupsSet []string // "<path> <group>" per call of SetGroup
+	ownersSet []string // "<path> <user>" per call of SetOwner
 	tasks     []AccountTask
 }
 
@@ -95,6 +97,13 @@ func (system *fakeSystem) SetGroup(path, groupName string) error {
 	system.lock.Lock()
 	defer system.lock.Unlock()
 	system.groupsSet = append(system.groupsSet, path+" "+groupName)
+	return nil
+}
+
+func (system *fakeSystem) SetOwner(path, username string) error {
+	system.lock.Lock()
+	defer system.lock.Unlock()
+	system.ownersSet = append(system.ownersSet, path+" "+username)
 	return nil
 }
 
@@ -341,7 +350,7 @@ func TestDeleteUserEndsTheProcessesOfTheAccountFirst(t *testing.T) {
 	ask(t, job, rootapi.DeleteUser, rootapi.UserFields{Username: alice})
 
 	wantTask := AccountTask{Uid: uidOfFakeAccounts, Home: job.path("/home/" + alice), Operation: rootapi.DeleteUser}
-	if tasks := system.tasksGiven(); len(tasks) != 1 || tasks[0] != wantTask {
+	if tasks := system.tasksGiven(); len(tasks) != 1 || !reflect.DeepEqual(tasks[0], wantTask) {
 		t.Errorf("gave the account work %+v, want only %+v", tasks, wantTask)
 	}
 	if commands := system.commandsRun(); len(commands) != 1 || !slices.Equal(commands[0], userdelAlice) {

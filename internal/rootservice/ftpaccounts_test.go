@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -115,7 +116,7 @@ func TestSetFTPAccountWritesTheLineOfEachAccess(t *testing.T) {
 				t.Errorf("gave the account work %+v, want none", tasks)
 			}
 			wantTask := AccountTask{Uid: uidOfFakeAccounts, Home: job.path("/home/" + alice), Operation: rootapi.SetFTPAccount, Path: test.wantFolder}
-			if test.wantFolder != "" && (len(tasks) != 1 || tasks[0] != wantTask) {
+			if test.wantFolder != "" && (len(tasks) != 1 || !reflect.DeepEqual(tasks[0], wantTask)) {
 				t.Errorf("gave the account work %+v, want only %+v", tasks, wantTask)
 			}
 		})
@@ -518,7 +519,7 @@ func TestEndAccountProcessesHasTheCopyEndThem(t *testing.T) {
 	ask(t, job, rootapi.EndAccountProcesses, rootapi.UserFields{Username: alice})
 
 	wantTask := AccountTask{Uid: uidOfFakeAccounts, Home: job.path("/home/" + alice), Operation: rootapi.EndAccountProcesses}
-	if tasks := system.tasksGiven(); len(tasks) != 1 || tasks[0] != wantTask {
+	if tasks := system.tasksGiven(); len(tasks) != 1 || !reflect.DeepEqual(tasks[0], wantTask) {
 		t.Errorf("gave the account work %+v, want only %+v", tasks, wantTask)
 	}
 	if !slices.Contains(job.output, "ended the processes of alice1") {

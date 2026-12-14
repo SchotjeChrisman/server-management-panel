@@ -30,6 +30,32 @@ const (
 	ftpFolder      = "/etc/proftpd/server-panel"
 	ftpServerFile  = ftpFolder + "/proftpd.conf"
 	ftpAccountFile = ftpFolder + "/ftpd.passwd"
+	// The mail servers' part, which the install step makes: a folder of files for Exim, which it
+	// reads through its group, and one for Dovecot, which root reads; and Exim's whole
+	// configuration, which Exim looks for first.
+	mailFolder               = "/etc/exim4/server-panel"
+	mailHostnameFile         = mailFolder + "/hostname"
+	mailCertificateFile      = mailFolder + "/tls/cert.pem"
+	mailKeyFile              = mailFolder + "/tls/key.pem"
+	mailNamesFile            = mailFolder + "/names"
+	mailLocalFile            = mailFolder + "/local"
+	mailKeptOutFile          = mailFolder + "/kept_out"
+	mailDomainsFolder        = mailFolder + "/domains"
+	eximConfigurationFile    = "/etc/exim4/exim4.conf"
+	dovecotFolder            = "/etc/dovecot/server-panel"
+	dovecotConfigurationFile = dovecotFolder + "/dovecot.conf"
+	dovecotPasswdFile        = dovecotFolder + "/passwd"
+	dovecotLockedFile        = dovecotFolder + "/locked"
+	// mailNotesFolder holds a folder per domain in which Exim notes whom an automatic reply
+	// answered; Exim writes there as its own user.
+	mailNotesFolder = "/var/spool/exim4/server-panel"
+	eximUser        = "Debian-exim"
+	eximGroup       = "Debian-exim"
+	dovecotGroup    = "dovecot"
+	rootGroup       = "root"
+	// mailTextSuffix ends the file of an autoresponder's or vacation message's text, in a folder
+	// named after its kind; a note of Exim's ends in a period and the kind.
+	mailTextSuffix = ".txt"
 
 	panelFilePrefix      = "panel-"
 	configurationSuffix  = ".conf"
@@ -91,4 +117,21 @@ func domainOfPanelFile(fileName string) (domain string, isOfDomain bool) {
 		return "", false
 	}
 	return strings.TrimSuffix(strings.TrimPrefix(fileName, panelFilePrefix), configurationSuffix), true
+}
+
+func mailDomainFolder(domain string) string {
+	return mailDomainsFolder + "/" + domain
+}
+
+// mailTextFolder is where the texts of one kind of automatic reply of a domain are.
+func mailTextFolder(domain, kind string) string {
+	return mailDomainFolder(domain) + "/" + kind
+}
+
+func mailTextFile(domain, kind, name string) string {
+	return mailTextFolder(domain, kind) + "/" + name + mailTextSuffix
+}
+
+func mailNotesFolderOf(domain string) string {
+	return mailNotesFolder + "/" + domain
 }

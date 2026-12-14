@@ -38,6 +38,8 @@ type Server struct {
 	operationLock sync.Mutex
 	// room counts the copies of home operations that run.
 	room *room
+	// panelMail counts the messages of the panel that send_mail handed to Exim.
+	panelMail *panelMailCount
 	// homeWorkLimit and killGrace are a home operation's: see there. Only tests give them other values.
 	homeWorkLimit time.Duration
 	killGrace     time.Duration
@@ -52,6 +54,7 @@ func NewServer(allowedUid uint32, system System, logger *log.Logger) *Server {
 		requestTimeout: requestTimeout,
 		userdelPause:   userdelPause,
 		room:           newRoom(),
+		panelMail:      &panelMailCount{},
 		homeWorkLimit:  homeWorkLimit,
 		killGrace:      killGrace,
 	}
@@ -125,11 +128,12 @@ func refusal(err error) rootapi.Answer {
 func (server *Server) operateOneAtATime(request rootapi.Request) rootapi.Answer {
 	server.operationLock.Lock()
 	defer server.operationLock.Unlock()
-	job := &job{system: server.system, fileRoot: server.fileRoot, userdelPause: server.userdelPause}
+	job := &job{system: server.system, fileRoot: server.fileRoot, userdelPause: server.userdelPause, panelMail: server.panelMail}
 	result, err := operate(job, request)
-	// The log line names the operation, the account, the domain and the database's names, and
-	// nothing else of the fields: a password and an error page's text are among them. %q keeps
-	// what the caller sent, and a command's output of several lines, on one log line.
+	// The log line names the operation, the account, the domain, the database's names and the
+	// mail names, and nothing else of the fields: a password and an error page's text are among
+	// them. %q keeps what the caller sent, and a command's output of several lines, on one log
+	// line.
 	names := namesIn(request.Fields)
 	if err != nil {
 		server.logger.Printf("%q %s: failed: %q", request.Operation, names, err)
@@ -159,6 +163,8 @@ type loggedNames struct {
 	Database string   `json:"database"`
 	User     string   `json:"user"`
 	Users    []string `json:"users"`
+	Mailbox  string   `json:"mailbox"`
+	Names    []string `json:"names"`
 }
 
 // namesIn reads the names for the log line out of the fields of any operation. Fields that
@@ -171,7 +177,7 @@ func namesIn(fields jsontext.Value) loggedNames {
 	return names
 }
 
-// String gives the account and the domain always, and the database's names where there are any.
+// String gives the account and the domain always, and the other names where there are any.
 func (names loggedNames) String() string {
 	text := fmt.Sprintf("%q %q", names.Username, names.Domain)
 	if names.Database != "" {
@@ -182,6 +188,12 @@ func (names loggedNames) String() string {
 	}
 	if len(names.Users) > 0 {
 		text += fmt.Sprintf(" users %q", names.Users)
+	}
+	if names.Mailbox != "" {
+		text += fmt.Sprintf(" mailbox %q", names.Mailbox)
+	}
+	if len(names.Names) > 0 {
+		text += fmt.Sprintf(" names %q", names.Names)
 	}
 	return text
 }

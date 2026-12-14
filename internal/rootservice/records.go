@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"serverpanel/internal/siterules"
 )
 
 // The records are the root service's own knowledge of whose domain is whose, whatever the web
@@ -65,4 +67,16 @@ func (job *job) hasRecords(username string) (bool, error) {
 		return false, nil
 	}
 	return len(records) > 0, err
+}
+
+// accountOwningDomain returns the panel account whose record the domain is.
+func (job *job) accountOwningDomain(username, domain string) (Account, error) {
+	if err := siterules.CheckDomain(domain); err != nil {
+		return Account{}, err
+	}
+	account, err := job.panelAccount(username)
+	if err != nil {
+		return Account{}, err
+	}
+	return account, job.checkDomainIsTheAccounts(username, domain)
 }

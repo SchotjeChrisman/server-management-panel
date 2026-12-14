@@ -97,14 +97,18 @@ func TestEveryOperationIsDoneWithItsAcceptedFields(t *testing.T) {
 
 // isOperationWithoutDomainFields names the operations tested elsewhere: the two on users
 // (operations_test.go), the three reloads, which have no fields, the FTP operations
-// (ftpaccounts_test.go and ftpserver_test.go) and the database operations (databases_test.go).
+// (ftpaccounts_test.go and ftpserver_test.go), the database operations (databases_test.go) and the
+// mail operations (mailserver_test.go, maildomain_test.go, mailpassword_test.go,
+// mailremoval_test.go and sendmail_test.go).
 func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 	switch operation {
 	case rootapi.CreateUser, rootapi.DeleteUser, rootapi.ReloadPHP, rootapi.ReloadWebServer, rootapi.ReloadNameServer,
 		rootapi.SetFTPAccount, rootapi.RemoveFTPAccounts, rootapi.RemoveAllFTP, rootapi.LockFTP, rootapi.EndAccountProcesses,
 		rootapi.WriteFTPServer, rootapi.CreateDatabase, rootapi.CreateDatabaseUser, rootapi.SetDatabasePassword,
 		rootapi.RemoveDatabaseUsers, rootapi.RemoveDatabase, rootapi.LockDatabaseUsers, rootapi.ReadDatabases,
-		rootapi.CheckDatabaseLeftovers:
+		rootapi.CheckDatabaseLeftovers, rootapi.WriteMailServer, rootapi.WriteMailDomain, rootapi.SetMailText,
+		rootapi.SetMailPassword, rootapi.LockMainMailbox, rootapi.RemoveMailFolders, rootapi.RemoveMailDomain,
+		rootapi.ReadMailUsage, rootapi.SendMail:
 		return true
 	}
 	return false

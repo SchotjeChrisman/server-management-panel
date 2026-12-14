@@ -21,8 +21,8 @@ const (
 
 var errDatabaseServerNotInstalled = errors.New("the database server is not installed")
 
-// codedError is the refusal of a database operation. Its answer carries the code alone as its
-// error and the reason in its output.
+// codedError is the refusal of a database or mail operation. Its answer carries the code alone as
+// its error and the reason in its output.
 type codedError struct {
 	code   string
 	reason error
@@ -40,8 +40,8 @@ func withCode(code string, reason error) error {
 	return &codedError{code: code, reason: reason}
 }
 
-// coded runs a database operation and gives every refusal a code. One that the operation did not
-// give came from reading or checking the fields, before anything was sent to MariaDB.
+// coded runs a database or mail operation and gives every refusal a code. One that the operation
+// did not give came from reading or checking the fields, before anything was changed.
 func coded(run operation) operation {
 	return func(job *job, rawFields jsontext.Value) (jsontext.Value, error) {
 		result, err := run(job, rawFields)

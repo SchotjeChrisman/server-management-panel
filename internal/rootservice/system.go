@@ -29,6 +29,9 @@ type System interface {
 	Account(name string) (Account, error)
 	// SetGroup gives a file or folder to a group; a link at the path is not followed.
 	SetGroup(path, groupName string) error
+	// SetOwner gives a file or folder to a system user and the user's own group; a link at the
+	// path is not followed.
+	SetOwner(path, username string) error
 	// Run starts the program and waits for it. A program that could not be started, was stopped
 	// for taking too long or ended with another exit status than 0 is an error; the status is
 	// then read with exitStatus.
@@ -175,6 +178,14 @@ func (Host) SetGroup(path, groupName string) error {
 	}
 	const keepOwner = -1
 	return os.Lchown(path, keepOwner, groupId)
+}
+
+func (host Host) SetOwner(path, username string) error {
+	account, err := host.Account(username)
+	if err != nil {
+		return err
+	}
+	return os.Lchown(path, int(account.Uid), int(account.Gid))
 }
 
 // Run starts the program directly, never through a shell, and waits for it.
