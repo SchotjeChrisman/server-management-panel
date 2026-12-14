@@ -14338,3 +14338,37 @@ then a verifier, then commits and a push.
   would carry it with replacement characters. It also takes a redirect from the API for an error, never for success.
 - A change that is stored but that the server does not follow answers 500 `change_not_followed` even when the root
   service named a reason; before, a reason made it a 502, which tells a client the change was not done.
+
+### Milestone 13, packages, creating accounts, messages, IPs and name servers (2026-12-14)
+
+- Packages: `/api/v1/admin/reseller-packages` and `/api/v1/reseller/user-packages`, each with the list, `POST`
+  {name, limits}, `GET /{name}`, `PUT /{name}/limits` (every limit, as for accounts) and `DELETE /{name}`. The ticked
+  delete of the page is one DELETE per name in name order; a refused one (a package in use) stops the rest, so the
+  names before it are gone. A ticked name not in the list refuses the whole request before anything is sent.
+- Creating accounts: `POST` on each account base but `/api/v1/admin/users` {username, email, password, send_email,
+  and for a reseller package, domain, domain_ip, for a user package, domain, ip} answers 201 with the account, the
+  steps, the warnings and whether the welcome message was stored and mailed. The checks, the first domain and the
+  welcome message moved from the pages into the API. The welcome text of each role is
+  `/api/v1/{level}/welcome-messages/{role}s`: `GET`, `PUT` {subject, message}, `DELETE` puts the default back.
+- Messages and tickets: `/api/v1/messages` (the own, `GET /{number}` marks it read only for the own session or an
+  everything token (Chris: "Not read tokens"; a read token, HEAD and an acting caller leave it unread), `DELETE /{number}`), `/api/v1/account/message-copies`, `/api/v1/tickets` (the own, `?closed=true`, `POST`,
+  `GET /{number}`, `POST /{number}/replies`), `GET /api/v1/support` (whether the level above takes tickets), and per
+  level `/api/v1/{admin|reseller}/support/tickets` (list, one, `POST /{number}/replies` {message, status},
+  `PATCH /{number}` {status}) and `/options`. Sending is `POST {base}/messages` {to, priority, subject, message} on an
+  account base; every name in `to` must be of that base's role (before, the admins' page could write to an admin from
+  the resellers' list). Over 100 messages a day answers 429 `too_many_messages`. Deleting ticked messages is one
+  DELETE per message of the list; a number that is no message of the account is skipped, as before.
+- IPs: `/api/v1/admin/ips` (list, `POST` {address, netmask}, `PUT /{address}/reseller` {reseller},
+  `DELETE /{address}/reseller`, `DELETE /{address}`) and `/api/v1/reseller/ips` (list, `PATCH /{address}` {status:
+  shared | free}). Taking an address back is a route of its own, so an empty reseller is refused and never takes one
+  back. The buttons of both pages are one request per ticked address in address order, and a refusal stops the rest
+  (before, one refused address changed nothing): over the IPs limit, the addresses ticked before the one that passes
+  it are assigned; Delete runs one job per address, each with its own entry and its own rewrite of the default sites.
+- Name servers: `GET /api/v1/reseller/name-servers` (the pairs on the caller's addresses and the domains a pair can be
+  made for), `POST` {domain, addresses} and `DELETE /{domain}`. The page's Delete turns the ticked addresses into the
+  domains of their pairs and sends one DELETE per domain; a ticked address without a name server refuses first.
+- A user package and a user account have no ips, name_servers, share_server_ip or ssh_for_users of their own: the API
+  writes them as 0, "", false and false, and a body that sets limits for a user must give exactly those (422 on the
+  field otherwise), so what a client sends reads back the same.
+- The create forms read the address choices from the API: the IP manager's list for "Domain IP", and the caller's
+  addresses that no user owns for "IP".

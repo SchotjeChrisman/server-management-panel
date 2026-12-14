@@ -681,3 +681,25 @@ obvious defaults under Chris's rule-check note, awaiting his review; R3 and R4 a
   Entry point: POST /api/v1/admin/passwords, /api/v1/reseller/passwords
 - R8: A page form whose text is not valid UTF-8 is refused under its field with "This is not text the panel can store.", and nothing is stored.
   Entry point: the comments forms of /admin/resellers/{username} and /reseller/users/{username}, /admin/passwords, /reseller/passwords
+
+## Milestone 13: packages, creating accounts, messages, IPs and name servers in the API (2026-12-14)
+
+Request: "Build out the full api, I basically want the web UI be headless and use the API for everything. I also
+want to be able to do everything from a hypothetical 3rd party client", then "continue with the rest of the
+milestone". R1 to R4, R6 and R7 approved by Claude as obvious defaults under Chris's rule-check note, awaiting his
+review; R5 as Chris settled it (2026-12-14: "Not read tokens").
+
+- R1: On every route listed below, a package, IP, name server, welcome text, message, message copy, ticket or support ticket the caller may not touch gets the same 403 body as one that does not exist, changes nothing, and never shows up in the caller's lists.
+  Entry point: /api/v1/admin/reseller-packages, /api/v1/reseller/user-packages, /api/v1/{admin|reseller}/welcome-messages/{role}s, /api/v1/messages, /api/v1/tickets, /api/v1/{admin|reseller}/support/tickets, /api/v1/reseller/ips, /api/v1/reseller/name-servers
+- R2: A refused create (any 4xx) leaves no account row, no system user, no domain, no stored welcome message and no mail. The API refuses everything the create pages refused. Neither the 201 answer, the stored welcome message nor the mail ever contains the typed password.
+  Entry point: POST /api/v1/admin/admins, /api/v1/admin/resellers, /api/v1/reseller/users (POST /api/v1/admin/users creates nothing)
+- R3: The IP routes keep a reseller at or under its IPs limit, even with parallel PUTs. A PUT /{address}/reseller with an empty, null or missing reseller is refused and leaves the address assigned. Only DELETE /{address}/reseller takes an address back. A reseller's PATCH accepts only status shared or free, and only on its own addresses.
+  Entry point: /api/v1/admin/ips/{address}/reseller, PATCH /api/v1/reseller/ips/{address}
+- R4: A message reaches only recipients of the base's role whom the sender may write to. One bad name stores nothing for anyone. A sender never has more than 100 messages in a rolling 24 hours, however many recipients each has, even under parallel sends, and the 429 stores nothing. A ticket is stored only while the level above takes tickets, and within 20 open tickets and 200 entries.
+  Entry point: POST {base}/messages, POST /api/v1/tickets, POST /api/v1/tickets/{n}/replies
+- R5: GET /api/v1/messages/{number} (and opening a ticket) marks it read only for the account's own session or an "everything" token. A read token, a HEAD request and an acting session leave it unread.
+  Entry point: GET and HEAD /api/v1/messages/{number}, /api/v1/tickets/{number}, /api/v1/{admin|reseller}/support/tickets/{number}
+- R6: For ticked actions on the pages, a ticked item that is not in the API's list (or a ticked address without a name server) refuses the whole request before anything changes. Otherwise rows run in name or address order: every row before the first refused one is done, and that row and every row after it stay as they were; the page shows the list as it now stands with the refusal. Message delete is the exception: it skips numbers that are not the account's messages and deletes the rest.
+  Entry point: package delete on /admin/reseller-packages and /reseller/user-packages, /admin/ips, /reseller/ips, /reseller/name-servers, the delete action on each messages page
+- R7: Through the API, every text, name and limit is held to its page field's rule, a refusal stores nothing, and a stored subject never adds a mail header or recipient. Package limits follow account R4 (every limit present), and a package {name} in the path never reaches a different package.
+  Entry point: package POST/PUT, welcome-messages PUT, POST {base}/messages, ticket POST/replies, support PATCH {status}, then the mail log or spool for a panel mailbox
