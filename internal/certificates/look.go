@@ -40,7 +40,7 @@ func (service *Service) Look(ctx context.Context, watcherFor WatcherFor) {
 		return
 	}
 	for _, renewal := range renewals {
-		what := "Renew certificate for " + renewal.domain
+		what := renewalWhat(renewal.domain)
 		if err := service.renew(ctx, renewal.owner, renewal.domain, watcherFor(what, renewal.owner.Username)); err != nil {
 			log.Printf("%s failed: %v", what, err)
 		}

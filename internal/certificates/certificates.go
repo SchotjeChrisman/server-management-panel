@@ -18,6 +18,8 @@
 //	hostname.go      the server's two pairs from Let's Encrypt, and what Administrator settings says of them
 //	look.go          the hourly look: the hostname's pairs and the domains' renewals
 //	tries.go         the tries of Let's Encrypt the panel counts, and the brakes on people
+//	listing.go       the one list of Certificates (057)
+//	renewals.go      "Renew selected" of Certificates
 //
 // Every job of a domain runs under the one lock of sites, which also writes its site; a job of
 // Let's Encrypt takes that lock only for the site, under a lock of its own.
@@ -27,6 +29,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"sync"
 	"time"
 
 	"serverpanel/internal/accounts"
@@ -139,6 +142,8 @@ type Service struct {
 	letsEncryptRunning chan struct{}
 	// lockWait is sites.LockWait, shorter in tests.
 	lockWait time.Duration
+	// renewing counts the runs of "Renew selected" that have not ended.
+	renewing sync.WaitGroup
 }
 
 // New works on a database that holds the tables of Schema.

@@ -147,8 +147,10 @@ type domainsStandIn struct {
 	// pointingHere are the names that point at the account's address, accountAddress, or, for the
 	// hostname, at an address of the server.
 	pointingHere []string
-	// withoutSSL are the accounts whose sites are not served on port 443 or are suspended.
+	// withoutSSL are the accounts without the SSL limit, whose sites are not served on port 443,
+	// and keptOut those whose sites are served as suspended.
 	withoutSSL []string
+	keptOut    []string
 }
 
 const accountAddress = "203.0.113.11"
@@ -157,6 +159,9 @@ func (fake *domainsStandIn) Finished(ctx context.Context, owner accounts.Account
 	domain, isThere := fake.domains[name]
 	if !isThere || domain.Username != owner.Username {
 		return sites.Domain{}, accounts.ErrNotAllowed
+	}
+	if domain.NotFinished {
+		return sites.Domain{}, &accounts.FieldError{Message: name + " is not finished: it can only be deleted."}
 	}
 	return domain, nil
 }
@@ -204,7 +209,10 @@ func (fake *domainsStandIn) PointsAtServer(ctx context.Context, name string) (bo
 }
 
 func (fake *domainsStandIn) HTTPSOwner(ctx context.Context, username string) (accounts.Account, bool, error) {
-	return accounts.Account{Username: username}, !slices.Contains(fake.withoutSSL, username), nil
+	if slices.Contains(fake.withoutSSL, username) {
+		return accounts.Account{}, false, nil
+	}
+	return accounts.Account{Username: username, Limits: accounts.Limits{SSL: true}}, !slices.Contains(fake.keptOut, username), nil
 }
 
 func (fake *domainsStandIn) ServeOwnPairAfter(ctx context.Context, watcher steps.Watcher, owner accounts.Account, name string, before []steps.Step) error {

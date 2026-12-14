@@ -108,6 +108,16 @@ func (try ServerTry) What() string {
 // of 5 in 7 days. It is refused while no hostname is set, while the hostname does not point at
 // this server, while neither pair is due, and at the brake.
 func (service *Service) ServerTryNow(ctx context.Context) (ServerTry, error) {
+	try, err := service.serverTryAsked(ctx)
+	if err != nil {
+		return ServerTry{}, err
+	}
+	return try, service.checkWeekBrake(ctx, serverTries, try.hostname)
+}
+
+// serverTryAsked is ServerTryNow without the brake, which RequestServerCertificate checks again
+// for a try a person starts.
+func (service *Service) serverTryAsked(ctx context.Context) (ServerTry, error) {
 	hostname := service.settings.Current().Text(settings.Hostname)
 	if hostname == "" {
 		return ServerTry{}, errNoHostname
@@ -126,7 +136,7 @@ func (service *Service) ServerTryNow(ctx context.Context) (ServerTry, error) {
 	if len(try.pairs) == 0 {
 		return ServerTry{}, errNotDue
 	}
-	return try, service.checkWeekBrake(ctx, serverTries, hostname)
+	return try, nil
 }
 
 // DueServerTry returns the try the panel makes by itself, after the save of a new hostname and in
