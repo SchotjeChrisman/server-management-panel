@@ -12,7 +12,9 @@ import (
 //
 // Its errors are of two kinds. When the root service was reached and answered that it will not do
 // this, the error has a method RootServiceRefused() bool that answers true, as rootapi.RefusedError
-// has. Any other error means the root service gave no answer.
+// has; when the refusal of DeleteUser came from the database server, which may still hold
+// something under the username, it also has a method DatabaseServerMayHold() bool that answers
+// true. Any other error means the root service gave no answer.
 type SystemUsers interface {
 	CreateUser(ctx context.Context, username string) error
 	DeleteUser(ctx context.Context, username string) error
@@ -22,6 +24,14 @@ type SystemUsers interface {
 func isRefusal(err error) bool {
 	var refused interface{ RootServiceRefused() bool }
 	return errors.As(err, &refused) && refused.RootServiceRefused()
+}
+
+// isHeldByDatabaseServer says whether the root service refused to delete a system user because
+// the database server still holds something under its name or could not be asked whether it
+// does. Such a refusal says nothing about who made the system user.
+func isHeldByDatabaseServer(err error) bool {
+	var refused interface{ DatabaseServerMayHold() bool }
+	return errors.As(err, &refused) && refused.DatabaseServerMayHold()
 }
 
 // rootServiceWait is how long a create or a delete waits for the root service's answer. useradd
@@ -45,6 +55,8 @@ type Service struct {
 	systemUsers   SystemUsers
 	checkUsername func(name string) error
 	now           func() time.Time
+	// checkDelete is what CallToCheckDelete was given; nil: nothing.
+	checkDelete func(ctx context.Context, username string) error
 	// beforeDelete is what CallBeforeDelete was given; nil: nothing.
 	beforeDelete func(ctx context.Context, username string) error
 	// afterChange is what CallAfterChange was given; nil: nothing.
@@ -58,6 +70,15 @@ type Service struct {
 // its error text is shown next to the username field. now is the clock.
 func NewService(store *Store, systemUsers SystemUsers, checkUsername func(name string) error, now func() time.Time) *Service {
 	return &Service{store: store, systemUsers: systemUsers, checkUsername: checkUsername, now: now}
+}
+
+// CallToCheckDelete has the service call a function for every account a delete removes, before
+// the first of them is touched. The program hands it what finds out whether the rest of the panel
+// can let go of the account, such as whether the database server can be asked. When it fails for
+// one account the whole delete is refused with nothing changed. It is set once, before the service
+// is used.
+func (service *Service) CallToCheckDelete(check func(ctx context.Context, username string) error) {
+	service.checkDelete = check
 }
 
 // CallBeforeDelete has the service call a function before it removes an account's system user and

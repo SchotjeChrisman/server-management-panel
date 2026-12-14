@@ -33,7 +33,7 @@ const Schema = commentsSchema + preferencesSchema
 
 // SchemaVersion is the number of the milestone that last changed the tables. The file keeps it in
 // SQLite's user_version. Milestone 1 never set it, so its file reads 0 and there is no 1.
-const SchemaVersion = 5
+const SchemaVersion = 6
 
 // milestoneTwoVersion is the first number a file was given. Its step also takes a file of
 // milestone 1, which has none.

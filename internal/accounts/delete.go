@@ -17,8 +17,24 @@ func (service *Service) Delete(ctx context.Context, actor Account, level Level, 
 	if err != nil {
 		return err
 	}
+	if err := service.checkEachCanGo(ctx, plan); err != nil {
+		return err
+	}
 	for _, account := range plan {
 		if err := service.deleteOne(ctx, account); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkEachCanGo asks the check CallToCheckDelete was given about every account of the plan.
+func (service *Service) checkEachCanGo(ctx context.Context, plan []Account) error {
+	if service.checkDelete == nil {
+		return nil
+	}
+	for _, account := range plan {
+		if err := service.checkDelete(ctx, account.Username); err != nil {
 			return err
 		}
 	}
@@ -103,9 +119,15 @@ func checkActiveAdmin(admins []Account) error {
 	return nil
 }
 
+// ErrStaysNotFinished means ClearNotFinished left accounts marked not finished, because the
+// database server still holds something under their names or could not be asked: the next start
+// clears them.
+var ErrStaysNotFinished = errors.New("accounts stay not finished until the next start")
+
 // ClearNotFinished is called once when the program starts. An account still marked not finished was
 // being created or deleted when the program stopped; it is removed the way a deleted account is, which frees its
-// name and, when it was the first admin, opens first run again. It returns the names it removed.
+// name and, when it was the first admin, opens first run again. It returns the names it removed,
+// and ErrStaysNotFinished beside them when it had to leave some for the next start.
 func (service *Service) ClearNotFinished(ctx context.Context) (cleared []string, err error) {
 	service.changes.Lock()
 	defer service.changes.Unlock()
@@ -114,8 +136,13 @@ func (service *Service) ClearNotFinished(ctx context.Context) (cleared []string,
 	if err != nil {
 		return nil, err
 	}
+	var staying []error
 	for _, account := range notFinished {
 		err := service.deleteOne(ctx, account)
+		if isHeldByDatabaseServer(err) {
+			staying = append(staying, err)
+			continue
+		}
 		// A refusal means the system has a user of that name that the panel did not make:
 		// it was there before the row was written, so only the row goes.
 		// ponytail: a refusal because the user still runs a process drops the row all the same and
@@ -127,6 +154,9 @@ func (service *Service) ClearNotFinished(ctx context.Context) (cleared []string,
 			return cleared, err
 		}
 		cleared = append(cleared, account.Username)
+	}
+	if len(staying) > 0 {
+		return cleared, fmt.Errorf("%w: %w", ErrStaysNotFinished, errors.Join(staying...))
 	}
 	return cleared, nil
 }

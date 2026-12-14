@@ -21,6 +21,9 @@ type fakeSystemUsers struct {
 	refuseCreate   bool
 	failDeleteOf   string
 	refuseDeleteOf string
+	// heldDeleteOf is refused as the root service refuses while the database server may hold
+	// something under the username.
+	heldDeleteOf string
 	// duringCreate runs while the system user is being made, to look at the database at that moment.
 	duringCreate func(username string)
 	// duringDelete does the same while the system user is being removed.
@@ -34,6 +37,12 @@ type refusal string
 
 func (reason refusal) Error() string            { return string(reason) }
 func (reason refusal) RootServiceRefused() bool { return true }
+
+// heldRefusal is the refusal of delete_user while the database server may hold something under
+// the username.
+type heldRefusal struct{ refusal }
+
+func (heldRefusal) DatabaseServerMayHold() bool { return true }
 
 func (fake *fakeSystemUsers) CreateUser(ctx context.Context, username string) error {
 	fake.mutex.Lock()
@@ -69,6 +78,9 @@ func (fake *fakeSystemUsers) DeleteUser(ctx context.Context, username string) er
 	}
 	if fake.refuseDeleteOf == username {
 		return refusal("that system user was not made by the panel")
+	}
+	if fake.heldDeleteOf == username {
+		return heldRefusal{"exists"}
 	}
 	return nil
 }
@@ -396,6 +408,34 @@ func TestClearNotFinishedWhenTheRootServiceFails(t *testing.T) {
 	}
 }
 
+// Rule: a refusal because the database server may still hold something of the name says nothing
+// of who made the system user, so that row stays not finished for the next start; the others
+// are cleared all the same.
+func TestClearNotFinishedLeavesWhatTheDatabaseServerHolds(t *testing.T) {
+	ctx := context.Background()
+	service, store, systemUsers := newPopulatedService(t)
+	put(t, store,
+		Account{Username: "erin", Role: RoleUser, Creator: "hostco", NotFinished: true},
+		Account{Username: "frank", Role: RoleUser, Creator: "hostco", NotFinished: true})
+	systemUsers.heldDeleteOf = "erin"
+
+	cleared, err := service.ClearNotFinished(ctx)
+	if !errors.Is(err, ErrStaysNotFinished) {
+		t.Errorf("error %v, want ErrStaysNotFinished", err)
+	}
+	if !slices.Equal(cleared, []string{"frank"}) {
+		t.Errorf("cleared %v, want frank only", cleared)
+	}
+	if !exists(t, store, "erin") || !get(t, store, "erin").NotFinished {
+		t.Error("the account the database server holds something of is not left not finished")
+	}
+
+	systemUsers.heldDeleteOf = ""
+	if cleared, err := service.ClearNotFinished(ctx); err != nil || !slices.Equal(cleared, []string{"erin"}) {
+		t.Errorf("the next start cleared %v with error %v, want erin and none", cleared, err)
+	}
+}
+
 // A panel that stops while the root service removes a system user must find the account marked,
 // so that its next start clears it away. A refused delete leaves the account as it was.
 func TestDeleteMarksTheAccountUntilTheRowIsGone(t *testing.T) {
@@ -537,6 +577,41 @@ func TestDeleteLetsTheRestOfThePanelGoFirst(t *testing.T) {
 	}
 	if want := []string{"let go of bob", "delete bob", "let go of hostco", "delete hostco"}; !slices.Equal(steps, want) {
 		t.Errorf("the steps of the repeated delete were %v, want %v", steps, want)
+	}
+}
+
+// Rule: every account a delete removes is checked before the first of them is touched, so a check
+// that fails for the reseller's last user leaves its first user as it was too.
+func TestDeleteChecksEveryAccountBeforeItsFirstStep(t *testing.T) {
+	ctx := context.Background()
+	service, store, systemUsers := newPopulatedService(t)
+	var steps []string
+	service.CallToCheckDelete(func(ctx context.Context, username string) error {
+		steps = append(steps, "check "+username)
+		if username == "bob" {
+			return &FieldError{Message: "bob cannot be deleted while the database server cannot be reached."}
+		}
+		return nil
+	})
+	service.CallBeforeDelete(func(ctx context.Context, username string) error {
+		steps = append(steps, "let go of "+username)
+		return nil
+	})
+
+	err := service.Delete(ctx, boss, LevelAdmin, []string{"hostco"})
+
+	var fieldError *FieldError
+	if !errors.As(err, &fieldError) {
+		t.Fatalf("Delete answered %v, want the check's refusal", err)
+	}
+	if want := []string{"check alice", "check bob"}; !slices.Equal(steps, want) {
+		t.Errorf("the steps were %v, want %v", steps, want)
+	}
+	wantAsked(t, systemUsers)
+	for _, username := range []string{"alice", "bob", "hostco"} {
+		if account := get(t, store, username); account.NotFinished {
+			t.Errorf("the refused delete marked %s not finished", username)
+		}
 	}
 }
 
