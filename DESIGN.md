@@ -78,6 +78,24 @@ Raw notes of the design session. Building started on 2026-12-10, on Chris's word
 - 2026-12-10: For this run Claude approves the rule-writer's rules itself. They are saved marked "not approved
   by Chris", the breakers run on them, and Chris reviews them afterwards.
 
+- 2026-12-11: Three kinds of release ("1 version release that are tested and recieve no patches without a minor
+  version bump. 1 for alpha's and beta's, they do get patches but are for testing. 1 rolling release for
+  development, this builds on every push to main"). Claude reads it as:
+  - Stable: a tag vX.Y.0, released only when the tests pass on it. A stable version never changes; a fix comes
+    as the next minor version, so a stable patch number is always 0.
+  - Testing: tags vX.Y.0-alpha.N and vX.Y.0-beta.N, published as pre-releases; their fixes raise N.
+  - Rolling: every push to main builds and replaces one pre-release named "rolling".
+- 2026-12-11: Releases go to GitHub Releases on the public repository, built by GitHub Actions. One release is a
+  .tar.gz for amd64 holding panel-web, panel-root and the deploy folder, with a SHA-256 sums file signed with
+  an ed25519 key kept in GitHub's secret store. Chris turned down an apt repository, his own Forgejo, arm64 and
+  .deb packages.
+- 2026-12-11: A running panel follows a channel an admin picks in Administrator settings (Stable, Testing or
+  Rolling). Panel updates (024) asks GitHub only when an admin presses Check, or daily when "Update the panel
+  automatically" is on, and installs a release only when its signature checks out against the public key built
+  into the panel. This replaces milestone 10's "no update server". Chris turned down manual installs only.
+- 2026-12-11: The release pipeline is built now, beside the milestone run; it takes effect once Chris has it
+  committed and pushed. The panel's own updating is built in milestone 10.
+
 ## Figcraft design, round 1 (2026-12-10, awaiting Chris's review)
 
 - File: `/home/claude/figcraft/server-panel/server-panel.figcraft`; PNG exports in `export/` beside it.
@@ -3019,8 +3037,9 @@ options {
   - The check of a zone name against other domains' folders looks into every folder, 51 times for a domain with 50
     pointers, and reads the record of every other domain.
   - An MX record whose target lies in the zone and has no address is allowed; BIND only warns about it.
-  - While the name server is stopped a change is stored in the files but shown as failed, because the reload
-    fails; milestone 3's limit about a change the system holds although the row was undone applies.
+  - While the name server is stopped a change is shown as failed, because the reload fails, and the root service
+    puts every file back as after a failed test (changed after the breakers; before, the change stayed in the
+    files and the name server loaded it when it started).
   - Port 53 is as open as the machine's firewall leaves it until 10. The rate limit counts answers that are the
     same, per network of the asker; many different questions with one forged address still get their answers.
   - A second run of the install step leaves an options file of its own alone, also when a later version of the
@@ -3155,6 +3174,153 @@ Seen while checking and not settled here, because no finding asked for it:
   it but the sentence being wrong. Putting the two zone steps first in the delete would make it true.
 - A domain delete that stopped between those two steps leaves a zone folder without a record; finding 8's check
   then refuses a zone under or above that name, also for the same account, until the delete is repeated.
+
+### As built (2026-12-11, awaiting Chris's review)
+
+Built by agents in the seven stages of the build order. New packages: `dnsrules` and `dns` (schema 4, with
+`dns_zones`, `dns_records`, `name_server_pairs` and `name_servers`); the root service gained `write_zones`,
+`remove_zones` and `reload_name_server`. Stage 7 rebuilt `server-panel-try` with BIND 1:9.20.24-1ubuntu0.5 and
+walked the milestone over HTTPS with curl as an admin, three resellers and four users, asking the real name server
+with `dig @127.0.0.1` after each change; it found one fault, the tick boxes of 085, 020 and 129 read "Select 21"
+to a screen reader, and `Row` got a `Label` ("Select shop A 203.0.113.4", "Select 10 mail2.example.net.").
+
+Choices the agents made where the plan was silent:
+
+- Install: `zones.conf` is made only when it is missing, so a second run does not empty the panel's list; the two
+  folders are made root:root explicitly, because `/etc/bind` is root:bind 2755 and they would take the group bind;
+  `named` is restarted only when systemd runs, as `install-web-server.sh` does. `check-install.sh` fails
+  `start.sh` unless named runs, `named-checkconf -z` passes, the options as `named-checkconf -p` reads them hold
+  the plan's five, the include line is there and the folders are root:root 755. The image adds `bind9-dnsutils`.
+- `dnsrules`: an A value is checked by its own rule (IPv4 as `netip.Addr.String` writes it), not by
+  `siterules.CheckAddress`, which refuses 127.0.0.1 and 0.0.0.0 that a record may hold. A CNAME target is judged
+  by `siterules.IsHostname` with each service label stood in for by a plain label of its length.
+- Root service: `writeZones` checks in the order domain, pointers (50, the domain rule, "The zone X is given
+  twice."), serial, each record, the zones, the panel account, the record, then the two folder checks. A zone in
+  two folders fails as "the name server did not accept its configuration; every file was put back". The reload
+  plumbing of milestone 3 now takes a `keptFiles` function and an `afterDropping` hook, which removes empty zone
+  folders; PHP and Apache behave as before.
+- `dns`: the A records of name servers under the domain follow the eight default records. NS1 and NS2 are used
+  only when both are set and differ. A finished domain without a zone gets its default zone the first time any
+  event or page reads it, not only at start. The pair is stored in the transaction of the zone's default records,
+  so a domain that never gets its zone leaves no pair. `name_server_pairs` hands out pair numbers, so none is given
+  twice; `name_servers.address` is the primary key. Each page change runs under `sites.RunAlone` and checks again
+  that the domain is still a finished domain of the same owner.
+- Pages: a refusal that concerns the zone as a whole (a duplicate, a CNAME conflict, the 21st of a set, a full zone,
+  a pointer's zone) stands under Value on 085 and 020 and under the mail server on 129, where the plan says only
+  "under the field"; a refused delete is the page message. A ticked number that is not a record of the domain, or on
+  `/mx/delete` not an MX record at the domain itself, answers 403 as the other row pages do. An admin's change on
+  020 is entered in Activity for the owner, started by the admin. 019's Name servers column sorts like every column
+  of milestone 2's lists. `CreateSubdomain` and `DeleteSubdomains` return a notice, because it names the label and
+  a `?notice=` key cannot carry it; the five row pages show it with a 200.
+- Wording the plan does not give is Claude's: the refusals of name, value, priority, duplicate, 21st and 301st;
+  "The name server has the zone X for another domain already."; "X lies under or above the zone Y, which is not this
+  account's."; the dialogs and notices of 085 and 129; "The pointer X answers with the same records."; on 071
+  "Tick exactly two addresses: ns1 goes on the lower one and ns2 on the higher.", "%s is the server's address and
+  not one of yours."; on 023 "This name lies in a domain of an account on this server, whose zone would answer for
+  it." and the warning split into a title and the sentence "Add an A record under DNS administration.".
+
+Deviations from the plan or the drawings, each with its reason:
+
+- `siterules.isHostname` and `isLabel` are exported as `IsHostname` and `IsLabel` (and `export_test.go` is gone),
+  because `dnsrules` needs milestone 2's hostname rule and the label rule and should not write them a second time.
+- What `reload_name_server` leaves out of the list is named in the operation's output, which reaches the Activity
+  entry and `panel-web`'s log, not in `panel-root`'s own log: the job has no logger, and that log line stays
+  operation, account, domain and outcome.
+- When the web half of a pointer or subdomain change fails, the zone re-send runs without a watcher and its error
+  joins the logged one, because a second Activity entry under the change's name read as "done".
+- The refusal of a hostname, NS1 or NS2 inside a non-admin's domain lives in `web` (`refuseServerNames`, through
+  `sites.LiesInAccountsDomain`), beside the "A site on this server answers on this name." check, not in functions
+  handed to `settings`: simpler. `ips` is handed a function that returns the name of each address, not a yes or no,
+  because the columns need the name.
+- 071's Delete posts without a confirm dialog, as drawn. An address on 071 that is not on the account's page
+  answers 403, not 422.
+- The failed test's fixed sentence ("The name server did not accept the change. Nothing was changed.") is shown in
+  the page alert with status 500, not under the form field, as milestone 3's sentences are.
+- Zone files and folders are root:panel 0644 and 0755, because `panel-root` runs with `Group=panel`; the plan says
+  only "owned by root". Milestone 3's Apache files are the same.
+- Stage 1 tried `named-checkconf -z` and `systemctl reload named.service` under `panel-root.service`'s sandbox
+  lines through a runtime drop-in that swapped only `ExecStart` for a script, because `panel-root` had no zone
+  operation before stage 3; stage 7 ran them through `panel-root` itself.
+- Values on 085, 020 and 129 are not set in a monospace font, because `Cell` has no style for it; 129's empty box
+  says "Mail server", where the drawing shows it filled in.
+
+Checked: stages 2 to 5 broke the new code on purpose one change at a time, and a test failed for 78 of 80 (stage
+6 reports no count). Of the two that passed, one was a `CheckRecord` call that did nothing and was removed; the
+other, the `Chmod` after the zone folder's `Mkdir`, stays uncaught because the umask is 022 where the tests run.
+No breaker rule check and no fresh verifier ran on this milestone yet.
+
+Known limits, not built:
+
+- The account's delete question does not name its domains' name servers; the domain's delete question does.
+- The zone re-send after a failed web half has no Activity entry of its own.
+- No `dns` test for busy after the wait (`sites` tests `RunAlone`'s busy answer; a `dns` test would wait 10
+  seconds); no `web` test for a domain refused or busy during Create reseller, or for 0 new addresses.
+- Not tried in the container: rule 6 under a pointer and an unfinished domain (the `dns` and `web` tests cover
+  both), and the AppArmor profile in force, which the container does not enforce.
+- named logs "Unable to fetch DNSKEY set '.'" for its managed keys in the try-out, which has no outside network;
+  the options file stays as the plan gives it.
+
+Changed after the breakers (2026-12-11; 24 breaker runs on the 12 rules, two angles each, about 1,500 attempts;
+results in the session). Twelve runs came back broken, on rules 1, 3, 6, 7, 8, 9, 10 and 12, and Claude judged
+them. Each change below was first shown by a test that failed, then made:
+
+- m4r3-shape and m4r3-boundaries: `/mx/add` stored any priority from 0 to 65535 (5 and 110 were tried), though
+  129 offers 0 to 100 in steps of 10. `dns.AddMXRecord` now takes only a priority of that choice, written as the
+  choice writes it, and refuses anything else under the priority field ("Choose one from the list.", 422) before
+  anything is stored; the page builds its choice from the same `dns.MXPriorities`. An MX record typed as
+  "priority target" on 085 and 020 keeps the MX value rule of `dnsrules` (`TestMXRecords`, `TestZonePagesRefuse`).
+- m4r6-shape: `write_zones` took as a pointer a domain recorded under another username once that domain's zone
+  files had been removed with `remove_zones`, because only the folders were looked at. Each pointer now passes
+  `checkDomainIsNotAnothers` as the domain does, whether or not a zone file exists
+  (`TestWriteZonesRefusesAPointerWhoseRecordIsAnotherAccounts`).
+- m4r7-state and m4r7-hostile: with named stopped, `named-checkconf -z` passed, the reload failed ("named.service
+  is not active, cannot reload.") and the new zone files stayed, so named served the change when it started,
+  while the page said "Nothing was changed". A failed reload of the name server now puts every kept file back,
+  `zones.conf` included, as a failed test does; what was kept is dropped only after the reload succeeded, and the
+  empty zone folders are removed then. PHP and the web server keep milestone 3's rule that a passed test counts
+  as loaded (`isPutBackAfterFailedReload`; `TestAFailedReloadOfTheNameServerPutsEveryFileBack`). The known limit
+  above is changed to match.
+- m4r8-state and m4r12-state: a zone change stopped in Activity after `write_zones` and before
+  `reload_name_server` left the files out of step with the rows: a pointer add left `<pointer>.db` and its
+  `.absent` file without a pointer row, a pointer delete left the row with only `<pointer>.db.previous`, and a
+  record add left the record and the new serial in the file, served once named restarted. A stopped change now
+  ends like a failed one: the rows and the serial go back, and the domain's zones are sent again from the rows as
+  they then are and the name server reloaded, unwatched as the re-send after a failed web half already was. This
+  lives in `sites` where every zone change passes (`ZoneChange.notingSteps` and `sendAgainIfKept`, used by
+  `FollowZones` for the zone pages and the name-server pairs and by the change of a site for pointers and
+  subdomains). The zones are sent again when the name server loaded the change, or when the zones were written
+  and the job stopped before the reload; a failed reload or test needs nothing, because the root service put the
+  files back (`TestRecordChangeStoppedBeforeTheReload`,
+  `TestAChangeStoppedBeforeTheNameServersReloadSendsTheZonesAgain`).
+- m4r10-boundaries and m4r10-shape: `panel-web set-hostname` refused only a name a site answers on, and stored
+  `x.alice.test`, `ns1.hostco.test` and `x.alias-alice.test`, which Administrator settings refuses. The command now
+  makes the same check through `sites.LiesInAccountsDomain` and stores nothing for such a name (`TestSetHostname`).
+
+Reported, judged by Claude not to be faults, and left as built:
+
+- m4r1-boundaries: a route with a trailing slash (`/admin/dns/`, `/user/domains/<domain>/dns/`) answers the
+  router's 404 to everyone, admins included, before any check; nothing is shown or changed.
+- m4r6-hostile: `$INCLUDE` inside a quoted TXT value is data, and the name server answers it byte for byte, as
+  the plan asks.
+- m4r9-boundaries: a record at `x.ns1` is not a record named `ns1`, so it does not stop a name-server pair.
+
+Round 2 re-ran the breakers of rules 3, 6, 7, 8, 10 and 12 on the fixed image; five held. m4r10-boundaries came
+back broken: after `panel-web set-hostname` and a restart, a user could add the old hostname as a domain, because
+the command keeps no previous hostname. Judged not a fault: milestone 2 made the command set the name outright,
+so the panel no longer answers on the old name and there is nothing left to guard.
+
+Open after the verifiers (2026-12-11, all low, for Chris's review):
+
+- `CreatePair` holds the lock of `sites` while `ips.Unassign` holds the lock of `ips`, so in theory an admin's
+  "Remove from reseller" landing between the pick of the addresses and the insert leaves a pair on an address the
+  reseller no longer has. Reasoned from the code, not reproduced.
+- The start-up run stops at the first finished domain whose zone cannot be built, and the domains after it are
+  not sent until the next start.
+- No test proves that `main` hands `panel-web set-hostname` the real `sites.LiesInAccountsDomain`.
+- From the browser look: the NS help line on 023 stands under NS1 only; a CNAME refusal is shown under Value,
+  not Name; 019 also sorts by Name servers, which the plan does not list; values are not in monospace; at 400
+  pixels the add form's fields have uneven widths. The rows-per-page menu spanning the window in Chromium 124 and
+  the user menu covering the level tabs at 400 pixels come from milestone 2's frame.
 
 ## Milestone 5: files and FTP (build plan, 2026-12-10, Claude's proposal within Chris's decisions)
 
@@ -8584,6 +8750,11 @@ Match Group panel-accounts
 
 ### Panel updates
 
+- Changed on 2026-12-11 by Chris's choice of releases (see Decided): the panel follows a channel an admin picks
+  (Stable, Testing or Rolling) and installs signed releases from GitHub Releases. The package `version` exists
+  already: `version.Number` is "dev" in a build by hand and the release's version in a release build
+  (`deploy/release/build.sh`). This section is planned again, with its rules, before milestone 10 is built; what
+  follows is the plan as it stood before.
 - What the page can truthfully do, and does: show the version of `panel-web` (one constant in the package
   `version`, built into both programs, "0.10.0" with this milestone), the version the root service reports
   (`read_root_version`; a second line "Root service" so that a half-done update shows), the Go version it was
