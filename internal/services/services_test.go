@@ -19,13 +19,15 @@ import (
 var ctx = context.Background()
 
 // standIn stands in for the root service: it answers read_services from states it holds, and
-// control_service by setting the unit's state, or with failControl.
+// control_service by setting the unit's state, or with failControl. beforeControl, when set, runs
+// first, as long as a start takes.
 type standIn struct {
-	lock        sync.Mutex
-	states      map[string]rootapi.UnitState
-	reads       int
-	controls    []rootapi.ServiceFields
-	failControl error
+	lock          sync.Mutex
+	states        map[string]rootapi.UnitState
+	reads         int
+	controls      []rootapi.ServiceFields
+	failControl   error
+	beforeControl func()
 }
 
 func (fake *standIn) ReadServices(context.Context) (rootapi.Services, error) {
@@ -44,6 +46,9 @@ func (fake *standIn) ReadServices(context.Context) (rootapi.Services, error) {
 }
 
 func (fake *standIn) ControlService(_ context.Context, fields rootapi.ServiceFields) ([]string, error) {
+	if fake.beforeControl != nil {
+		fake.beforeControl()
+	}
 	fake.lock.Lock()
 	defer fake.lock.Unlock()
 	fake.controls = append(fake.controls, fields)
@@ -111,7 +116,7 @@ func newFixture(t *testing.T, machine Machine) fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, Schema, UptimeSchema); err != nil {
 		t.Fatal(err)
 	}
 	root := &standIn{states: map[string]rootapi.UnitState{}}
@@ -122,7 +127,10 @@ func newFixture(t *testing.T, machine Machine) fixture {
 		defer told.lock.Unlock()
 		return told.isOn
 	}
-	return fixture{service: New(database, root, machine, isOn, told.tell, clock.now), root: root, clock: clock, told: told}
+	service := New(database, root, machine, isOn, told.tell, clock.now)
+	// The looks of a test come after the quiet start unless the test is about it.
+	clock.passes(quietAfterStart)
+	return fixture{service: service, root: root, clock: clock, told: told}
 }
 
 func TestUnitsListsTheLoadedUnitsAsThePagesShowThem(t *testing.T) {
@@ -344,7 +352,6 @@ func TestADownUnitBetweenTwoRunningLooksTellsNobody(t *testing.T) {
 
 func TestTheLookLeavesOutWhatIsNotExpectedToRun(t *testing.T) {
 	fixture := newFixture(t, Machine{})
-	fixture.root.set("ssh.service", "inactive", "enabled")
 	fixture.root.set("named.service", "inactive", "disabled")
 	fixture.root.set("proftpd.service", "inactive", "enabled")
 	if err := fixture.service.noteStopped(ctx, "proftpd.service"); err != nil {

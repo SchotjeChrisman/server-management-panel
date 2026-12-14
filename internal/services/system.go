@@ -50,6 +50,11 @@ func (service *Service) SystemInfo() (SystemInfo, error) {
 	return info, nil
 }
 
+// Uptime is how long the machine has run.
+func (service *Service) Uptime() (time.Duration, error) {
+	return readUptime(service.machine.Files)
+}
+
 // readUptime reads the first figure of /proc/uptime: "350735.47 234388.90".
 func readUptime(files fs.FS) (time.Duration, error) {
 	fields, err := fieldsOf(files, uptimeFile, 1)

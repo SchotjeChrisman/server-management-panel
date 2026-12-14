@@ -1,12 +1,16 @@
 // Package services holds what System / services info shows and does (021, 072, 087): the state
 // of the units of carerules.Services, Start, Stop and Restart of one of them, the message to the
-// admins when one goes down, and the figures of the machine the panel reads itself.
+// admins when one goes down, and the figures of the machine the panel reads itself. It also holds
+// Service uptime (052): the outages of the watched units and their starts by the panel.
 //
 // Where what is:
 //
 //	services.go  the service, the read of the units and how long it is kept
 //	control.go   Start, Stop and Restart, and the units stopped from the page
-//	down.go      the look that tells the admins of a unit that went down
+//	down.go      the look that counts the units that are down, tells the admins and asks for starts
+//	starts.go    the starts by the panel, run one after the other apart from the look
+//	outages.go   the tables of outages and starts, and how long their rows are kept
+//	uptime.go    what 052 shows of each unit
 //	system.go    uptime, load, memory, processors and the system's name
 //
 // It reaches the root service through RootService, and the admins through the function the
@@ -96,14 +100,18 @@ type Service struct {
 
 	downLock sync.Mutex
 	down     downWatch
+	// startedAt is when the panel built the service, which is when panel-web started.
+	startedAt time.Time
+	starts    starter
 }
 
 // New builds the service. isTellingAdmins says whether Administrator settings has the admins
-// told of a unit that went down, and tellAdmins tells them. now is the clock.
+// told of a unit that went down, and tellAdmins tells them. now is the clock; the look's first
+// two minutes count from the moment New is called.
 func New(database *sql.DB, rootService RootService, machine Machine, isTellingAdmins func() bool, tellAdmins TellAdmins, now func() time.Time) *Service {
 	return &Service{
 		database: database, rootService: rootService, machine: machine, isTellingAdmins: isTellingAdmins, tellAdmins: tellAdmins, now: now,
-		down: newDownWatch(),
+		down: newDownWatch(), startedAt: now(), starts: newStarter(),
 	}
 }
 
