@@ -8065,6 +8065,11 @@ back to Chris first.
 - `private_html` is not made, though milestones 3 and 5 kept its name for this milestone.
 - The four status labels, the lines on 130 to 134 and the line with its button on Administrator settings are not
   drawn; they need a drawing or Chris's nod.
+- Stage 1 did not run ProFTPD under Ubuntu's AppArmor profile in force under its own unit. That needs a real
+  Ubuntu 26.04 machine or virtual machine, and there was none for the build. In the try-out container ProFTPD runs
+  from a copy of its program without the profile (`try-out/try-out-proftpd.conf`), and there it read its files at
+  the planned paths and modes under its unit (see Checked, stage 1). The trial outside systemd with the profile in
+  force (Checked, 2026-12-11) stands; the run under the unit with the profile is open.
 
 ### Checked for this plan (2026-12-10 and 2026-12-11)
 
@@ -8125,6 +8130,46 @@ throw-away Go programs under `tools/go` (Go 1.27.5). Nothing was installed on th
     profile to issue 45-day certificates with a 7 hour authorization reuse period", and the sentence about two
     thirds quoted under Known limits.
 
+- Stage 1, run on 2026-12-12 in the try-out container built with `install-certificates.sh`, the units as they
+  ship and `pebble` 2.6.0 standing in for Let's Encrypt:
+  - The real `panel-root.service`, with only its `ExecStart` swapped for a trial script, wrote `request.pem`
+    (root, group `panel-acme`, 0640), started `server-panel-acme.service` with its fixed paths and read the
+    result: exit 0 after 3 seconds, `out/fullchain.pem` with the certificate for the two names asked for and its
+    CA certificate; a name that does not resolve, exit 1 after 1 second with certbot's explanation in `output` and
+    nothing in `out`; a second request into the emptied `out`, exit 0 again. systemd writes `output` itself, root's
+    with mode 0600; certbot's three files are `panel-acme`'s with mode 0600. `/etc/letsencrypt` held only the
+    package's `cli.ini` afterwards, and certbot's log rotated by itself.
+  - From the same unit `systemctl try-reload-or-restart exim4.service dovecot.service proftpd.service`: exit 0, Exim
+    and Dovecot reloaded; with ProFTPD stopped, exit 0 and ProFTPD stayed stopped.
+  - Apache under Ubuntu's `apache2.service` served a pair from the store (`server/pair.pem`, key first, root's with
+    mode 0600 in folders of mode 0700) named by `SSLCertificateFile` alone: certificate and CA certificate over
+    TLS 1.3 after `systemctl reload`.
+  - A program under `panel-web.service` (only `ExecStart` swapped, and `ExecPaths` widened to that program) loaded
+    `/etc/server-panel/panel-tls/pair.pem` (root, group `panel`, 0750 and 0640) and was refused the store.
+  - ProFTPD under its unit, with the lines of The panel, mail and FTP and the files at their planned paths and
+    modes: certificate and CA certificate over TLS 1.3 after `AUTH TLS`, TLS 1.1 refused, `USER` before TLS
+    answered "550 SSL/TLS required on the control channel", a reload from the unit fine. Not under AppArmor (see
+    Needs Chris).
+  - `panel-acme` cannot list the store, `panel-tls` or ProFTPD's folder. `systemd-analyze security` gives the
+    certbot unit 1.4.
+  - As expected before stage 4: the default site's `Redirect 404 /` takes the challenge path for a name without a
+    site (404); under a site without a redirect the alias answered 200 as `text/plain`.
+- Stage 8, run on 2026-12-12 with `deploy/try-out/walk-certificates.sh` on a freshly built try-out container,
+  `pebble` standing in for Let's Encrypt: 89 checks held, none broke. Certificates through 130 (past a redirect of
+  `/`, a protected folder and a `.htaccess`) and through 081, Renew now, a failed request that left the site as it
+  was with "Renewal failed" and certbot's lines, the brake at the 6th request for a domain and at the 11th of an
+  account, the look renewing a row put within 30 days, a pasted pair, a request with its certificate pasted alone,
+  CA certificates checked by `openssl -verify_return_error`, a self-signed certificate with its subject; the
+  redirect to HTTPS with the query kept, the `www.` name kept, the typed port dropped, the challenge file still 200,
+  a later subdomain left on http with its 401 until Renew now, the server's certificate refused meanwhile; the
+  hostname's two pairs from the button, the panel's on 2222 with its own key, the server's on 443, 587, 993, 995
+  and FTP; FTP over TLS signed in and listed, plain and anonymous `USER` answered 550; 503 on both ports while
+  suspended with the challenge file still 200; nothing left in the store after a delete; `panel-acme` cannot list
+  the store; no key in any file outside the store, its four copies and the try-out's own, nor in the database.
+  Two things of the container, not of the panel, the walk works around: panel-web is restarted after the walk
+  points the resolver at the panel's name server, and the hostname button is pressed again after the minute for
+  which the panel keeps what DNS said.
+
 ### Changed after the critic (2026-12-10)
 
 Written on 2026-12-11, with the trials under Checked. Nine findings and one remark; all held in substance, one fix
@@ -8168,6 +8213,204 @@ was not taken.
   It is a known limit and a line of Needs Chris.
 - The remark, a taken-over `panel-acme`: settled. Known limits and "Private keys" now say that it can answer
   Let's Encrypt for any name that points at this server and get certificates with a key of its own.
+
+### As built (2026-12-12, awaiting Chris's review)
+
+Built by agents in the eight stages of Build order. New packages: `certrules` and `certificates`; the root service
+gained the nine operations, the store, the sweep (also at `panel-root`'s start), the hand-over and the certbot run
+with its two counts; schema 8 is in. `deploy/` gained `install-certificates.sh` and `server-panel-acme.service`, and
+the try-out `pebble.service`, `pebble-config.json`, about 25 checks in `check-install.sh` and
+`walk-certificates.sh`, the container run, whose last run on a freshly built container ended "89 held, 0 broken"
+(Checked, stage 8). Nothing is committed.
+
+Choices the agents made where the plan was silent:
+
+- Install: the folder modes the plan leaves open are the script's, `sites`, `server` and `panel` of the store 0700
+  and `/etc/server-panel/acme` 0755. The script finds `server-panel.conf` and the unit beside itself, as the
+  README's "inside that folder" assumes.
+- `certrules`: the refusal sentences the plan does not give are the agents' ("Paste at most N bytes.", "CA
+  certificate N does not belong to this certificate.", named by its place so nothing pasted is quoted, "The
+  certificate is valid from <day> on.", "Use at most 64 bytes; a letter outside A to Z takes two or more."). 133,
+  134 and certbot's answer share one PEM reader, so a block with headers gets the passphrase sentence on 134 too.
+  The common name must be one of the domain's names exactly; a capital is not made small, since the field comes
+  filled in. `NewKey` takes a source of randomness that Go ignores (since Go 1.26 `ecdsa.GenerateKey` always uses
+  its own); the serial of a self-signed certificate comes from it.
+- Locks: every job of a domain runs under the lock of `sites` (`RunAlone`), and only the jobs of Let's Encrypt have
+  the lock of `certificates` the plan names, with the lock of `sites` taken for the site and the reload
+  (`ServeOwnPairAfter`). `certificates` reaches `sites` through a small `Domains` interface.
+- Store and read-back: the sweep's "the site file names its pair" is a byte search for `sites/<domain>/pair.pem`
+  in the site file, the path the template writes. A store that got no answer is read back once and judged by
+  fingerprint, a request by its text; `store_ca_certificates` has no read-back, since the fingerprint stays, and
+  fails. "Authorities dropped" is worked out from the old and new CA counts, not kept as a flag.
+- At start, a row without a pair whose store holds one is left as it is; the domain keeps serving the server's
+  pair.
+- Templates: each site's twin on 443 follows it directly, the default sites likewise. `write_default_sites` answers
+  `missing` only when `mod_ssl` is there; without it the file names no pair. A `write_site` refused for a missing
+  own pair carries `missing`; its other refusals stay sentences. The names left on http are an output line of
+  `write_site`, not a structured answer; 130 works them out from the facts.
+- certbot run: systemctl's own output stays out of the answer, which carries only the tail of certbot's `output`.
+- Web: `/ssl/create` carries the kind as a form field and only its GET reads `?kind`, because a POST with a query
+  string is refused. 133 has both sentences in the line under the title; 130's line about a waiting request links
+  "Show the request" and "Paste its certificate", and shows "Not known yet" while `server_certificate` has no row.
+  Both 081 toasts are drawn on the domains list directly, not through notice keys, since they carry the domain and
+  a link. 138's https row is listed last, as drawn.
+- Wording the plan does not give: the step "Keep the certificates of the server and the panel"; the notice
+  `settings-saved-certificate-not` ("Saved. The certificates for the new hostname were not made; see Activity.");
+  `too_many` from the root service, "Let's Encrypt was asked too often from this server in the last hour. Try again
+  later."; 130's success notice "Certificate issued / The site uses the certificate from Let's Encrypt from now
+  on."; the steps "Request certificate from Let's Encrypt for mail, FTP and the default site" and "... for the
+  panel"; 023's sentence while no hostname is set, its success notice and the one for a failed reload. A hostname
+  entry says "Renew" when any due pair is from Let's Encrypt.
+- Tries: a domain that does not point here gets a failed try with that sentence on its row, so 130 shows why; it
+  counts for no brake. For the hostname `unreachable` is noted on the row (one try a day) but not counted, and
+  `too_many` and `exists` are not noted; domain tries keep `unreachable` unnoted. The hostname's 5 in 7 days counts
+  one per try, not per pair. A pair that `keep_server_certificate` makes anew forgets its last try, or the 24 hours
+  would hold back the try after a hostname save.
+- The redirect row's checks run in this order: kind, path taken, cap, SSL, own pair. "Not served on 443" is judged
+  in `panel-web` by the SSL limit alone. 115 shows `mail.<domain>` while no hostname is set.
+
+Deviations from the plan, each with its reason:
+
+- The try-out image does not run `install-certificates.sh`: the script restarts units, which needs systemd. The
+  image installs its packages and copies it with its two files to `/root/server-panel/`; `start.sh` runs it in the
+  started container and then appends `server` and `no-verify-ssl` to `cli.ini`.
+- `request.pem` is replaced by a rename, not removed through the `os.Root` first: the `request` folder is root's,
+  so `panel-acme` cannot put a link there. `out` is still emptied through the `os.Root`.
+- A suspended domain gets no redirect to https: port 80 keeps answering 503, as the plan says for both ports.
+- The `LocationMatch` pattern is the shared look-ahead, `^(?!/\.well-known/acme-challenge/)`, not
+  `^/(?!\.well-known/acme-challenge/)`: both match the same paths, since every path begins with `/`, and the walk
+  saw the same behaviour.
+- The own-pair check of `write_site` runs also when `ssl` is off, as the plan states it without condition.
+
+Known limits, not built:
+
+- ProFTPD under Ubuntu's enforced AppArmor profile from its own unit is not tried (Needs Chris).
+- The hostname's try after a save runs inside the save's request, so the browser waits for certbot.
+- On a server whose certbot is gone, a Let's Encrypt domain within 30 days of its end gets a failed "Renew" entry at
+  every hourly look, since `unreachable` is not noted for domains.
+- Without `mod_ssl` the https row can still be added (`panel-web` cannot see the module); the root service then
+  writes no redirect.
+- Found in the walk, of the try-out and not the panel: `start.sh` restarts `panel-web` often enough to reach
+  systemd's start limit, so the walk runs `reset-failed`; after the walk points the resolver at the panel's name
+  server, the running `panel-web` kept wrong answers until restarted, cause not settled; and the minute DNS answers
+  are kept makes a second press of the hostname button retry for 90 seconds. The walk leaves `server-panel-try` as
+  it ends; `start.sh` again gives a clean panel.
+
+### Changed after the breakers (2026-12-12)
+
+Round 1: 24 breakers on the 12 rules, 14 BROKEN. Claude judged five faults; each now has a test that fails
+without its fix.
+
+- Rule 2, a private key shown again in a form (m8r2-shape, m8r2-hostile): 134 showed a refused text with a
+  `PRIVATE KEY` block in its box, Site redirection's path and 131's fields showed whatever was typed, a whole key
+  or one line of one. Settled once, in `web.Field.ShownValue`, which the template "field" now shows in place of
+  `Value` for a text box, a text area and a box of a sentence: a value that holds a private key is shown empty.
+  The test is `certrules.HoldsPrivateKey`, the narrowest that still catches a key typed into any field: the text
+  holds `PRIVATE KEY-----` (the BEGIN or END line of every key type, encrypted, PKCS #1, SEC 1 and OpenSSH
+  included, also with the line ends a text box drops), or one of its lines, spaces trimmed, is 64 or more base64
+  characters (a whole line of a PEM body, or several joined) with at most two of padding. Let through, so that
+  nothing that is no key goes blank: the `CERTIFICATE` blocks that hold a certificate (134 shows CA certificates
+  on purpose; a key labelled a certificate is still caught), a line of hex digits alone (a fingerprint), a line
+  with anything beside the base64 (an SSH public key, a DKIM record's `p=`), and pieces shorter than a line. 133's
+  box already showed nothing. The one field let through whatever it holds is the file editor's text
+  (`Field.IsFileText`): an empty box there would empty the file at its next save. Tests:
+  `TestHoldsPrivateKey`, `TestAPrivateKeyIsNotShownAgainInAnyForm`.
+- Rule 3, `/var/lib/server-panel/tls/self-signed.key` readable by `panel` (m8r3-state, m8r3-hostile): the key of
+  milestone 2's self-signed pair, which `panel-web` made and kept in its folder. The plan's order of `tlscert`
+  still needs that pair, after the owner's and the panel's copy: it answers for `localhost`, the loopback
+  addresses, a client that asks for no name and the previous hostname. It does not need its file, since the
+  panel's pair for the hostname is kept by the root service and lasts over restarts. So `panel-web` keeps the
+  self-signed pair in memory only: it makes it at every start and again by milestone 2's rule, writes no file,
+  and at start removes the two files an earlier version left, so an existing server loses them at its first
+  start. Price: the certificate for `localhost` is a new one after every restart of `panel-web`. The README and
+  the walk's list of places a key may lie say so. Tried in the try-out: the folder empty after start, a planted
+  old pair gone after a restart, no file outside the store and the four copies holds a key, `panel` reads only
+  `panel-tls/pair.pem`, 2222 still answers for `localhost` and the hostname. Test: `TestTheSelfSignedPairIsInNoFile`.
+- Rule 4, `keep_server_certificate` for a hostname a site answers on (m8r4-shape): it now runs
+  `request_server_certificate`'s check, `checkHostnameHasNoSite`, after the hostname rule and answers `invalid`
+  ("a site answers on the hostname") before anything is touched. An empty hostname (`default.invalid`) is not
+  looked up. Test: `TestKeepServerCertificateRefusesAHostnameASiteAnswersOn`.
+- Rule 6, a row's fingerprint behind the store after a renew cut by a restart of `panel-web` (m8r6-state): the
+  start-up run read the rows while the root service was still waiting for certbot, which then stored. Now
+  `keep_server_certificate`, the first thing the start-up run sends, takes the certbot lock before the
+  one-operation lock (`Server.operateAfterCertbot`), so it is answered only after a run under way has stored or
+  failed; the reading of the rows that follows sees the stored pair, and milestone 3's start-up run after it
+  reloads Apache, which then serves it. The lock order stays the same for every holder (certbot lock first), and
+  `keep_server_certificate` can no longer write the two pairs of the hostname under a run for one of them. Its
+  client waits as long as for certbot (230 seconds), so a save of the hostname can wait for a run of up to 180
+  seconds. Tried in the try-out with pebble: a Renew now with `panel-web` restarted one second in; two seconds
+  later store, row and the certificate on 443 were the new one, without a second restart. Test:
+  `TestKeepServerCertificateWaitsForCertbotsRun`.
+- Rule 9, `request.pem` rewritten under a run that the root service started before it was restarted (m8r9-state):
+  the certbot lock is in memory and does not outlive `panel-root`, while systemd lets certbot's unit run on. Every
+  run of certbot now asks `systemctl is-active server-panel-acme.service` once its checks have passed and before
+  the folder is touched, and while the unit is `activating` or `deactivating` waits, a second between looks,
+  holding the certbot lock but not the one-operation lock, so other operations are still served; after 200
+  seconds it answers `failed` and touches nothing. A run's commands are now that look and the start. Tried in the
+  try-out: request A, `panel-root` restarted 0.6 seconds later, request B at once: B waited until A's unit had
+  ended (11:43:19.06), wrote its request at 11:43:19.49 and got its certificate. Test:
+  `TestARequestWaitsForARunOfCertbotItDidNotStart`.
+- Rule 4, `write_site` for a domain recorded under no account (m8r4-boundaries): not changed. Milestone 3's plan
+  has `write_site` check "no record of this domain under another username" and then write the record itself:
+  it is the step of a domain add that makes the record, so a domain without one is the normal case there. The
+  rule's "a domain recorded under it" does not hold for `write_site`.
+
+Judged not to be faults (Claude, after round 1):
+
+- Rule 1: a request the panel cannot read (wrong method, a query string on a POST, a repeated field, a bad
+  escape) gets 405 or 400 on every route before the route's own checks, as since milestone 1; it changes nothing
+  and tells only that the route exists, which the pages show.
+- Rule 5: a body over the 64 KiB read limit gets 413 on every form since milestone 1.
+- Rule 8: the challenge folder itself, with no token, belongs to the alias; its 403 changes no other path.
+- Rule 11: choosing the server's certificate leaves a waiting request with its key; the plan keeps a request
+  until a certificate is pasted for it, another replaces it or the domain goes.
+- `remove_certificate` for a domain with no record answers ok: the plan's "the record is under this username or
+  there is none", the last step of a domain delete.
+
+Open for Chris:
+
+- The guard of rule 2 covers what forms show through `Field`. The file manager's own boxes (folder and file
+  name, destination, mode), the editor's "Save as" and the search box of a list show what was typed through
+  templates of their own and are not covered; none of them takes a key, and a refused value there could still
+  hold one.
+- The file editor shows a file that holds a key, and the next save writes it back; that is the account's own file.
+  A stored text of another form (a comment, a welcome message) that holds such a line is now shown empty, and
+  saving that form drops it.
+- Milestone 2's pair of the server's owner, `cert.pem` and `key.pem` in `/var/lib/server-panel/tls`, is a key
+  file `panel` reads beside the panel's copy. It is there only when the owner puts it there, as the README says;
+  rule 3 has no word for it.
+- The certificate `panel-web` answers `localhost` with changes at every restart; a browser that was told to
+  trust it warns again.
+
+Round 2, the re-runs of m8r2-shape, m8r3-state, m8r4-shape, m8r6-state and m8r9-state after these fixes: all held
+but m8r2-shape. It sent the root socket a request whose member name was a line of a key's base64; the answer's
+"unknown object member name" sentence and panel-root's journal repeat it. Claude judged that not a fault: the text is
+the caller's own, sent by the one user that may write to the socket, and the panel holds no key in it. Pasted keys
+reach the socket as values, which no answer repeats. Two observations of round 2 are by the plan: a waiting
+request and its key stay after a pasted pair with its own key ("A waiting request stays"), and the socket's
+`write_site` does not know an account's SSL limit, which panel-web checks. That ends the breaker rounds of this
+milestone.
+
+After the verifier (2026-12-12), three fixes, each with a test that fails without it: the hostname's brake of 5 in 7
+days is checked again inside the lock of Let's Encrypt for a try a person starts, so presses that all passed
+`ServerTryNow` run once; a renewal under the lock skips a domain whose pair is no longer from Let's Encrypt or whose
+site no longer serves its own pair; and pages 130, 131, 133, 134 are laid out as drawn (CSS and templates only).
+
+Open after the verifier, for Chris:
+
+- `BringInStep` reconciles only domains that already have a `certificates` row, so a pair stored by the root service
+  just before `panel-web` stopped, before its row was written, stays unused in the store until the domain is deleted.
+- After a restart with a domain's own pair missing from the store, `ForgetOwnPair` puts the domain on the server's
+  certificate but leaves its https redirect row; this happens only with a damaged store.
+- The shared three-column grid of other pages (packages, PHP settings) does not collapse at 400 px.
+- 115's label column wraps "Incoming mail server".
+- 138's header has no divider and its paths are not monospace.
+- The row menu in a browser without CSS anchor positioning spans the window.
+- The hourly renewal's second look at a domain, under the Let's Encrypt lock, narrows the window but does not close
+  it: a paste or a switch to the server's certificate does not take that lock, so one made between the second look
+  and `request_certificate` is still replaced.
+- 131 at 1440 px: the label "2-letter country code" wraps in its narrow column, so the Country box sits about 20 px
+  lower than State and City. 133 and 134 at 400 px: a 64-character PEM line wraps in the full-width box.
 
 ## Milestone 9: backups, cron jobs and deployments (build plan, 2026-12-10, Claude's proposal within Chris's decisions)
 
