@@ -17,6 +17,30 @@ func (service *Service) Suspend(ctx context.Context, actor Account, level Level,
 	if err != nil {
 		return err
 	}
+	return service.turnSuspension(ctx, targets)
+}
+
+// SetSuspended sets the suspended mark of one account to what is asked, outright: an account
+// that has the mark that way already is left as it is. It is for the API, whose two routes say
+// what the mark is to be and do not turn it around.
+func (service *Service) SetSuspended(ctx context.Context, actor Account, level Level, username string, suspended bool) error {
+	service.changes.Lock()
+	defer service.changes.Unlock()
+
+	target, err := service.target(ctx, actor, level, ActionSuspend, username)
+	if err != nil {
+		return err
+	}
+	if target.Suspended == suspended {
+		return nil
+	}
+	return service.turnSuspension(ctx, []Account{target})
+}
+
+// turnSuspension turns the suspended mark of every target around, unless that would leave the
+// panel without an admin that can sign in. The caller holds the lock and has checked that the
+// actor may do this to each of them.
+func (service *Service) turnSuspension(ctx context.Context, targets []Account) error {
 	if err := service.checkAdminRemainsAfterTurning(ctx, targets); err != nil {
 		return err
 	}

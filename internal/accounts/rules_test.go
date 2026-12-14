@@ -24,7 +24,7 @@ var (
 	dave   = Account{Username: "dave", Role: RoleUser, Creator: "boss"}
 )
 
-var everyAction = []Action{ActionSee, ActionSuspend, ActionDelete, ActionModify, ActionSetPassword}
+var everyAction = []Action{ActionSee, ActionSuspend, ActionDelete, ActionModify, ActionSetPassword, ActionSignInAs, ActionSendMessage}
 
 func TestLevels(t *testing.T) {
 	tests := []struct {
@@ -88,11 +88,11 @@ func TestMay(t *testing.T) {
 		allowed []Action
 	}{
 		{"an admin and itself", boss, LevelAdmin, boss, []Action{ActionSee}},
-		{"an admin and another admin", boss, LevelAdmin, second, []Action{ActionSee, ActionSuspend, ActionDelete, ActionSetPassword}},
-		{"an admin and the admin that made it", second, LevelAdmin, boss, []Action{ActionSee, ActionSuspend, ActionDelete, ActionSetPassword}},
+		{"an admin and another admin", boss, LevelAdmin, second, []Action{ActionSee, ActionSuspend, ActionDelete, ActionSetPassword, ActionSendMessage}},
+		{"an admin and the admin that made it", second, LevelAdmin, boss, []Action{ActionSee, ActionSuspend, ActionDelete, ActionSetPassword, ActionSendMessage}},
 		{"an admin and a reseller it made", boss, LevelAdmin, hostco, all},
 		{"an admin and a reseller another admin made", boss, LevelAdmin, webco, all},
-		{"an admin and a reseller's user", boss, LevelAdmin, alice, []Action{ActionSee, ActionSuspend, ActionDelete, ActionSetPassword}},
+		{"an admin and a reseller's user", boss, LevelAdmin, alice, []Action{ActionSee, ActionSuspend, ActionDelete, ActionSetPassword, ActionSignInAs, ActionSendMessage}},
 		{"an admin at Reseller level and a user it made", boss, LevelReseller, dave, all},
 		{"an admin at Reseller level and a reseller's user", boss, LevelReseller, alice, none},
 		{"an admin at Reseller level and a reseller it made", boss, LevelReseller, hostco, none},

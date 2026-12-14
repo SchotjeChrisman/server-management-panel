@@ -293,6 +293,33 @@ func (store *Store) insertPackage(ctx context.Context, pkg Package) error {
 	return nil
 }
 
+// setPackageLimits gives a package new limits and hands them to every account that names it.
+// Both happen or neither: an account never has other limits than the package it names.
+func (store *Store) setPackageLimits(ctx context.Context, pkg Package, limits Limits) error {
+	text, err := json.Marshal(limits)
+	if err != nil {
+		return fmt.Errorf("write the limits of package %s: %w", pkg.Name, err)
+	}
+	transaction, err := store.database.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("change the package %s: %w", pkg.Name, err)
+	}
+	defer transaction.Rollback()
+
+	const changePackage = "UPDATE packages SET limits = ? WHERE owner = ? AND kind = ? AND name = ?"
+	if _, err := transaction.ExecContext(ctx, changePackage, string(text), pkg.Owner, string(pkg.Kind), pkg.Name); err != nil {
+		return fmt.Errorf("change the package %s: %w", pkg.Name, err)
+	}
+	const changeAccounts = "UPDATE accounts SET limits = ? WHERE package_owner = ? AND package_name = ? AND role = ?"
+	if _, err := transaction.ExecContext(ctx, changeAccounts, string(text), pkg.Owner, pkg.Name, string(pkg.Kind)); err != nil {
+		return fmt.Errorf("give the accounts on package %s its limits: %w", pkg.Name, err)
+	}
+	if err := transaction.Commit(); err != nil {
+		return fmt.Errorf("change the package %s: %w", pkg.Name, err)
+	}
+	return nil
+}
+
 func (store *Store) deletePackage(ctx context.Context, pkg Package) error {
 	const statement = "DELETE FROM packages WHERE owner = ? AND kind = ? AND name = ?"
 	if _, err := store.database.ExecContext(ctx, statement, pkg.Owner, string(pkg.Kind), pkg.Name); err != nil {

@@ -52,6 +52,8 @@ const (
 	ActionDelete      Action = "delete"
 	ActionModify      Action = "modify" // give a package or set the limits by hand
 	ActionSetPassword Action = "set password"
+	ActionSignInAs    Action = "sign in as" // work in the panel as the target
+	ActionSendMessage Action = "send a message"
 )
 
 // May says whether the actor, working at this level, may do this to the target.
@@ -75,6 +77,10 @@ func adminMay(actor Account, action Action, target Account) bool {
 		return true
 	case ActionModify:
 		return target.Role == RoleReseller
+	case ActionSignInAs:
+		// Signing in as an admin would end no session of it and ask no second step, so the
+		// other admin would not notice.
+		return target.Role != RoleAdmin
 	}
 	return target.Username != actor.Username
 }

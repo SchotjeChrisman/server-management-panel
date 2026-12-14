@@ -698,6 +698,52 @@ func TestSuspendRefusesTheWholeRequest(t *testing.T) {
 	}
 }
 
+func TestSetSuspendedSetsTheMarkOutright(t *testing.T) {
+	ctx := context.Background()
+	service, store, _ := newPopulatedService(t)
+
+	// Asked twice, the mark stays as asked: it is not turned around.
+	for range 2 {
+		if err := service.SetSuspended(ctx, boss, LevelAdmin, "hostco", true); err != nil {
+			t.Fatal(err)
+		}
+		if !get(t, store, "hostco").Suspended {
+			t.Fatal("hostco is not suspended after it was set suspended")
+		}
+	}
+	for range 2 {
+		if err := service.SetSuspended(ctx, boss, LevelAdmin, "hostco", false); err != nil {
+			t.Fatal(err)
+		}
+		if get(t, store, "hostco").Suspended {
+			t.Fatal("hostco is suspended after it was set not suspended")
+		}
+	}
+
+	// The rules are those of the suspend button.
+	for name, username := range map[string]string{"itself": "boss", "a name that does not exist": "nobody"} {
+		if err := service.SetSuspended(ctx, boss, LevelAdmin, username, true); err != ErrNotAllowed {
+			t.Errorf("an admin suspends %s: error %v, want ErrNotAllowed", name, err)
+		}
+	}
+	if err := service.SetSuspended(ctx, hostco, LevelReseller, "carol", true); err != ErrNotAllowed {
+		t.Errorf("a reseller suspends another reseller's user: error %v, want ErrNotAllowed", err)
+	}
+	if get(t, store, "carol").Suspended || get(t, store, "boss").Suspended {
+		t.Error("a refused request suspended an account")
+	}
+}
+
+func TestSetSuspendedLeavesAnAdminThatIsNotSuspended(t *testing.T) {
+	ctx := context.Background()
+	service, store, third := newServiceWithOneActiveAdmin(t)
+
+	wantFieldError(t, service.SetSuspended(ctx, third, LevelAdmin, "second", true), "")
+	if get(t, store, "second").Suspended {
+		t.Error("the last admin that is not suspended was suspended")
+	}
+}
+
 func TestSetPassword(t *testing.T) {
 	ctx := context.Background()
 	service, store, _ := newPopulatedService(t)
@@ -918,6 +964,122 @@ func TestPackages(t *testing.T) {
 	}
 	if listed, _ := service.Packages(ctx, boss, KindReseller); len(listed) != 1 || listed[0].Name != "Gold" {
 		t.Errorf("after deleting Basic the packages are %+v", listed)
+	}
+}
+
+func TestEditPackage(t *testing.T) {
+	ctx := context.Background()
+	service, store, _ := newPopulatedService(t)
+	limits := LimitsForm{Domains: "10", NameServers: "none"}
+	for _, owner := range []Account{boss, second} {
+		if _, err := service.AddPackage(ctx, owner, KindReseller, PackageForm{Name: "Gold", Limits: limits}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A user package of the same owner and name, and a user on it: another kind is another package.
+	if _, err := service.AddPackage(ctx, boss, KindUser, PackageForm{Name: "Gold", Limits: LimitsForm{Domains: "1"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.GivePackage(ctx, boss, LevelReseller, "dave", "Gold"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.GivePackage(ctx, boss, LevelAdmin, "hostco", "Gold"); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.GivePackage(ctx, second, LevelAdmin, "webco", "Gold"); err != nil {
+		t.Fatal(err)
+	}
+	domainsOf := func(username string) Limit { return get(t, store, username).Limits.Domains }
+	domainsOfPackage := func(owner Account, kind PackageKind) Limit {
+		pkg, err := service.Package(ctx, owner, kind, "Gold")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pkg.Limits.Domains
+	}
+
+	refused := []struct {
+		name  string
+		actor Account
+		kind  PackageKind
+		pkg   string
+	}{
+		{"a name the owner has no package of", boss, KindReseller, "Silver"},
+		{"a name outside the rule", boss, KindReseller, "two words"},
+		{"an empty name", boss, KindReseller, ""},
+		{"a reseller and a reseller package", hostco, KindReseller, "Gold"},
+		{"a reseller and a user package of its admin", hostco, KindUser, "Gold"},
+		{"a user", alice, KindUser, "Gold"},
+	}
+	for _, test := range refused {
+		if _, err := service.Package(ctx, test.actor, test.kind, test.pkg); err != ErrNotAllowed {
+			t.Errorf("reading, %s: %v, want ErrNotAllowed", test.name, err)
+		}
+		if err := service.EditPackage(ctx, test.actor, test.kind, test.pkg, LimitsForm{Domains: "99", NameServers: "none"}); err != ErrNotAllowed {
+			t.Errorf("editing, %s: %v, want ErrNotAllowed", test.name, err)
+		}
+	}
+	wantFieldError(t, service.EditPackage(ctx, boss, KindReseller, "Gold", LimitsForm{Domains: "many", NameServers: "none"}), FieldDomains)
+	wantFieldError(t, service.EditPackage(ctx, boss, KindReseller, "Gold", LimitsForm{Domains: "99"}), FieldNameServers)
+	if domainsOfPackage(boss, KindReseller) != (Limit{Value: 10}) || domainsOf("hostco") != (Limit{Value: 10}) {
+		t.Fatal("a refused edit changed the package or an account on it")
+	}
+
+	// alice names no package: its limits were set by hand to what the package has.
+	if err := service.SetLimits(ctx, hostco, LevelReseller, "alice", LimitsForm{Domains: "10"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.EditPackage(ctx, boss, KindReseller, "Gold", LimitsForm{Domains: "99", SSH: true, NameServers: "3-ips"}); err != nil {
+		t.Fatal(err)
+	}
+	if domainsOfPackage(boss, KindReseller) != (Limit{Value: 99}) {
+		t.Error("the edited package does not have its new limits")
+	}
+	hostcoNow := get(t, store, "hostco")
+	if hostcoNow.Limits.Domains != (Limit{Value: 99}) || !hostcoNow.Limits.SSH || hostcoNow.Limits.NameServers != NameServersThreeIPs {
+		t.Errorf("the account on the edited package has the limits %+v", hostcoNow.Limits)
+	}
+	if hostcoNow.PackageOwner != "boss" || hostcoNow.PackageName != "Gold" {
+		t.Errorf("the account names package %q of %q after the edit", hostcoNow.PackageName, hostcoNow.PackageOwner)
+	}
+	untouched := map[string]Limit{"webco": {Value: 10}, "dave": {Value: 1}, "alice": {Value: 10}}
+	for username, want := range untouched {
+		if got := domainsOf(username); got != want {
+			t.Errorf("%s is not on the edited package and has %+v domains, want %+v", username, got, want)
+		}
+	}
+	if domainsOfPackage(second, KindReseller) != (Limit{Value: 10}) || domainsOfPackage(boss, KindUser) != (Limit{Value: 1}) {
+		t.Error("the edit changed a package of another owner or kind")
+	}
+}
+
+// The package and the accounts on it change together or not at all.
+func TestEditPackageIsOneTransaction(t *testing.T) {
+	ctx := context.Background()
+	service, store, _ := newPopulatedService(t)
+	if _, err := service.AddPackage(ctx, boss, KindReseller, PackageForm{Name: "Gold", Limits: LimitsForm{Domains: "10", NameServers: "none"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.GivePackage(ctx, boss, LevelAdmin, "hostco", "Gold"); err != nil {
+		t.Fatal(err)
+	}
+	// The second statement of the edit fails on this, after the first has changed the package.
+	const refuseChange = `CREATE TRIGGER refuse_limits BEFORE UPDATE OF limits ON accounts
+		BEGIN SELECT RAISE(ABORT, 'no new limits today'); END`
+	if _, err := store.database.Exec(refuseChange); err != nil {
+		t.Fatal(err)
+	}
+
+	err := service.EditPackage(ctx, boss, KindReseller, "Gold", LimitsForm{Domains: "99", NameServers: "none"})
+	if err == nil {
+		t.Fatal("the edit went through although the accounts could not be changed")
+	}
+	pkg, err := service.Package(ctx, boss, KindReseller, "Gold")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pkg.Limits.Domains != (Limit{Value: 10}) {
+		t.Errorf("the package has %+v domains although its accounts kept theirs", pkg.Limits.Domains)
 	}
 }
 

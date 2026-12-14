@@ -43,6 +43,40 @@ func (service *Service) AddPackage(ctx context.Context, actor Account, kind Pack
 	return pkg, nil
 }
 
+// Package returns one of the actor's own packages, for its edit form. A name the actor has no
+// package of is answered like one it may not touch.
+func (service *Service) Package(ctx context.Context, actor Account, kind PackageKind, name string) (Package, error) {
+	if !MayOwnPackages(actor.Role, kind) {
+		return Package{}, ErrNotAllowed
+	}
+	pkg, found, err := service.store.findPackage(ctx, actor.Username, kind, name)
+	if err != nil {
+		return Package{}, err
+	}
+	if !found {
+		return Package{}, ErrNotAllowed
+	}
+	return pkg, nil
+}
+
+// EditPackage handles the edit form of a package: the package gets new limits, and so does every
+// account that names it. The name stays, because accounts name their package by it. Accounts
+// whose limits were set by hand name no package and are not touched.
+func (service *Service) EditPackage(ctx context.Context, actor Account, kind PackageKind, name string, form LimitsForm) error {
+	service.changes.Lock()
+	defer service.changes.Unlock()
+
+	pkg, err := service.Package(ctx, actor, kind, name)
+	if err != nil {
+		return err
+	}
+	limits, err := ParseLimits(form, kind)
+	if err != nil {
+		return err
+	}
+	return service.store.setPackageLimits(ctx, pkg, limits)
+}
+
 // DeletePackages handles the delete button of a packages page: names are the ticked rows.
 // Nothing is deleted when one of them is not the actor's or is still named by an account.
 func (service *Service) DeletePackages(ctx context.Context, actor Account, kind PackageKind, names []string) error {

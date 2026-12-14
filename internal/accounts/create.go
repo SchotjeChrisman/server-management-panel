@@ -87,7 +87,7 @@ func (service *Service) checkNewAccount(ctx context.Context, form NewAccount) er
 	if err := service.checkUsername(form.Username); err != nil {
 		return &FieldError{Field: FieldUsername, Message: err.Error()}
 	}
-	if !isEmailAddress(form.Email) {
+	if !IsEmailAddress(form.Email) {
 		return &FieldError{Field: FieldEmail, Message: "Give an e-mail address, such as name@example.com."}
 	}
 	if err := passwords.Check(form.Password); err != nil {
@@ -120,8 +120,8 @@ func (service *Service) newAccount(form NewAccount, role Role, creator string) A
 // maxEmailLength is the longest address mail servers take (RFC 5321).
 const maxEmailLength = 254
 
-// isEmailAddress accepts a bare address only: "Name <name@example.com>" parses as well but is not one.
-func isEmailAddress(text string) bool {
+// IsEmailAddress accepts a bare address only: "Name <name@example.com>" parses as well but is not one.
+func IsEmailAddress(text string) bool {
 	if len(text) > maxEmailLength {
 		return false
 	}

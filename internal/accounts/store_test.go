@@ -23,6 +23,9 @@ func newTestStore(t *testing.T) *Store {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := UpgradeSchema(context.Background(), database, Schema); err != nil {
+		t.Fatal(err)
+	}
 	return store
 }
 
