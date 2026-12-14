@@ -60,6 +60,18 @@ func run(ctx context.Context, watcher steps.Watcher, subject string, finish func
 	return err
 }
 
+// RunSteps runs the steps of a job of another package, inside a job RunAlone runs, as this
+// package runs its own: the watcher is told of each step under subject, the job stops at the
+// first step that fails or before the one it is told not to start, and that ends it with a
+// *FailedError whose Reason the page shows.
+func RunSteps(ctx context.Context, watcher steps.Watcher, subject string, list ...steps.Step) error {
+	jobSteps := make([]step, len(list))
+	for position, operation := range list {
+		jobSteps[position] = step{Step: operation}
+	}
+	return run(ctx, watcher, subject, nil, jobSteps...)
+}
+
 // runOnNotFinished runs the job of an add or a delete, on a domain that is marked not finished
 // until finish clears the mark or removes the row. When the job fails or is stopped, the domain
 // stays not finished, and such a domain is never served: its site and pool are taken off the

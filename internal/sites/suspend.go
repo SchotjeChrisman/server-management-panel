@@ -62,6 +62,7 @@ const nothingChanged = " Nothing was changed."
 
 // turnSuspension is the way every change of a finished domain goes: the row is written, the
 // site is written again and loaded, and when the server does not take it the row is undone.
+// Once the site is loaded the FTP server follows.
 func (service *Service) turnSuspension(ctx context.Context, domain Domain, watcher steps.Watcher) error {
 	wasSuspended := domain.Suspended
 	domain.Suspended = !wasSuspended
@@ -70,7 +71,7 @@ func (service *Service) turnSuspension(ctx context.Context, domain Domain, watch
 	}
 	err := service.load(ctx, domain, watcher)
 	if err == nil {
-		return nil
+		return service.followOnFTP(ctx, domain, watcher)
 	}
 	var failed *FailedError
 	if errors.As(err, &failed) {

@@ -46,6 +46,9 @@ const (
 	writeZones       = "zones"
 	removeZones      = "remove-zones"
 	reloadNameServer = "reload-names"
+	// The steps the stand-in FTP accounts give.
+	removeAllFTP   = "remove-all-ftp"
+	writeFTPServer = "ftp-server"
 )
 
 // fakeRootService stands in for the root service: it writes down what it was asked and fails
@@ -336,6 +339,41 @@ const (
 	panelHostname = "panel.example.net"
 )
 
+// fakeFTP stands in for package ftp: a domain a test gave FTP accounts loses them first in its
+// delete, and a domain with anonymous FTP has the FTP server written at its delete and when its
+// suspended mark turns. Every step asks the stand-in root service.
+type fakeFTP struct {
+	rootService *fakeRootService
+	// hasAnonymous holds the domains with FTP accounts, with whether they have anonymous FTP; a
+	// domain that is not in it has neither.
+	hasAnonymous map[string]bool
+}
+
+func (ftp *fakeFTP) ask(phrase, operation string, details ...string) steps.Step {
+	return steps.Step{Phrase: phrase, Run: func(ctx context.Context) ([]string, error) {
+		return ftp.rootService.answer(operation, details...)
+	}}
+}
+
+func (ftp *fakeFTP) DomainRemoving(ctx context.Context, domain Domain) ([]steps.Step, error) {
+	hasAnonymous, hasFTP := ftp.hasAnonymous[domain.Name]
+	if !hasFTP {
+		return nil, nil
+	}
+	list := []steps.Step{ftp.ask("Remove FTP accounts of "+domain.Name, removeAllFTP, domain.Name)}
+	if hasAnonymous {
+		list = append(list, ftp.ask("Write the FTP server configuration", writeFTPServer, "without", domain.Name))
+	}
+	return list, nil
+}
+
+func (ftp *fakeFTP) SuspensionTurned(ctx context.Context, domain Domain) ([]steps.Step, error) {
+	if !ftp.hasAnonymous[domain.Name] {
+		return nil, nil
+	}
+	return []steps.Step{ftp.ask("Write the FTP server configuration", writeFTPServer, domain.Name, fmt.Sprintf("suspended=%t", domain.Suspended))}, nil
+}
+
 // fakeDNS stands in for DNS: it knows the addresses of some names, has none for every other,
 // and counts what it was asked. Its clock stands still until a test moves it.
 type fakeDNS struct {
@@ -395,6 +433,7 @@ type fixture struct {
 	settings    *settings.Store
 	rootService *fakeRootService
 	zones       *fakeZones
+	ftp         *fakeFTP
 	dns         *fakeDNS
 	service     *Service
 }
@@ -433,6 +472,8 @@ func newFixture(t *testing.T) *fixture {
 	fixture.service = New(database, store, addresses, settingsStore, fixture.rootService, fixture.dns.lookUp, fixture.dns.clock)
 	fixture.zones = &fakeZones{rootService: fixture.rootService}
 	fixture.service.UseZones(fixture.zones)
+	fixture.ftp = &fakeFTP{rootService: fixture.rootService, hasAnonymous: map[string]bool{}}
+	fixture.service.UseFTP(fixture.ftp)
 
 	unlimited := accounts.Limit{Unlimited: true}
 	fixture.addAccount("boss", accounts.RoleAdmin, "boss", accounts.UnlimitedLimits())
