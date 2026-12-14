@@ -9450,6 +9450,10 @@ schedule and what is kept; (11) the container run.
 
 ### Needs Chris
 
+- A restart of MariaDB during an import leaves the database user's unix_socket way in open, the file of kept
+  hashes in place and a hash the imported file set, until the account's next job or a restart of panel-root (rule 7,
+  third breaker round; see "Changed after the breakers", Round 3). Left unfixed after the three rounds the rules
+  allow.
 - S3-compatible storage, drawn on 038. Two ways, neither planned with: `rclone` 1.60.1 from universe has the
   options (`rclone help flags`: `--s3-provider`, `--s3-endpoint`, `--s3-access-key-id`, `--s3-secret-access-key`),
   but the archive has no S3 server to try it against, it would bring stored secrets, and its SFTP side refused a
@@ -9469,6 +9473,14 @@ schedule and what is kept; (11) the container run.
 - The free-space floor of 10 % and the answer to a key file that is gone (no backup until the owner puts it back
   or removes the mark) are this plan's choices; a setting for the first and a button for the second are not
   drawn.
+- Found in stage 1 (2026-12-12), breaks a line of The install step ("It does exactly this"): systemd makes a path
+  of `ReadWritePaths` writable for a unit only when it starts it, and the `-` lets a missing one pass. A
+  `panel-root` that runs from before the step (every server, since the README starts the units before this step)
+  sees `/var/lib/server-panel-deploy` and `/var/lib/server-panel-backups` read-only ("Read-only file system", seen
+  in its mount namespace), and on a real server `/var/spool/cron/crontabs` too, which the step's `cron` brings. The
+  smallest change, built: the step ends with `systemctl restart panel-root.service panel-web.service`, as
+  `install-certificates.sh` does; after it the three paths are `rw` in `panel-root`'s namespace. The later stages
+  need no change for it.
 
 ### Checked for this plan (2026-12-11)
 
@@ -9510,6 +9522,62 @@ In throw-away containers of Ubuntu 26.04.1 (one running systemd 259 from the try
 - Not tried, and therefore stage 1 or the container run: the real `panel-root` in every role above; `ssh-keygen`
   as root under the root unit's sandbox; the Go writer and reader on real homes; a door together with a locked
   database user; Dovecot's size file after a restore; a transfer to a real storage provider.
+- Stage 1, run on 2026-12-12 in the try-out container rebuilt with `install-backups-cron-git.sh` and the two units
+  as they ship. Every root step ran from a copy of `panel-root.service` as it ships, with only what makes it a
+  one-shot changed (`ExecStart` a throw-away Go program, `Type=oneshot`, no `Restart` and no runtime folder); the
+  copy was that program started again as `alice` the way `StartHomeWork` starts it (uid and gid, no other group,
+  no environment, `/`). The deploy unit ran as it ships with only its `ExecStart` swapped for a stand-in of
+  `deploy-work` that does what the plan says (uid 0 refused, `PR_SET_DUMPABLE` 0, `task.json`, the git steps with
+  the plan's environments, output on pipes). An `sshd` installed by hand in the container stood in for the git
+  server and the storage. All held:
+  - `crontab -u alice -` exit 0; the file `alice:panel` 0600 as foreseen; cron ran `date +\%F > file` within the
+    minute as `alice` with `HOME=/home/alice` and `SHELL=/bin/sh`; minute 61 was refused ("bad minute", exit 1) and
+    the installed file stayed; `-r` exit 0 and the job ran no more; the file of a user deleted after its crontab was
+    installed was removed by `os.Remove` from the unit.
+  - In the copy: `ssh-keygen` as planned, `deploy` 0700, `key` 0600, `key.pub` as `ssh-ed25519 <key> alice.test
+    deploy key`; `mariadb-dump` with the door open, exit 0, through Go's gzip into the temporary name and renamed
+    to `alice_site-Dec-12-2026-1.sql.gz` (0600), the view, trigger, procedure and event in it; the import of that
+    file exit 0, the event back `ENABLED`; `CREATE USER` from the file exit 1 (1227); `bob_site`, whose door was
+    not open, refused (1698). After the close `alice` was refused (1045), `SHOW CREATE USER` read `IDENTIFIED BY
+    PASSWORD '<the same hash>'` and the password signed in. Each `ALTER USER` sets `password_last_changed` anew,
+    which changes nothing while `default_password_lifetime` is 0, MariaDB's default; `mysql.global_priv` keeps
+    `"auth_or":[{}]` after a close, the plugin and hash read as before.
+  - `ssh-keygen` as root into `keys/2`: exit 0; made with the group `panel` of the root unit, then `chown` and
+    `chmod` gave `panel-backup` 0600; `2.pub` stays root's (group `panel`, 0644).
+  - `systemctl start server-panel-deploy@alice.service` from the root unit: the fetch over SSH with `known_hosts`
+    and `ssh_config` at their paths, the checkout (a file of the old commit removed, an upload kept, a link checked
+    out as a link), the message `<script>alert(1)</script>` unchanged, then "again" with the first commit and no
+    fetch. The script ran as `alice` in `public_html`, saw `/home/alice` alone, `/etc` read-only, four processes,
+    and could not reach `/proc/<deploy-work>/fd/1` (the folder is not there for it), so no handle on `output`. A
+    `sleep 300` the script left in the background was gone when the unit ended. `output` is written by systemd
+    root's with mode 0644 (the unit's `UMask`) in the folder `root:alice` 0750; `task.json` `root:alice` 0640 was
+    read by the account. An instance for `root` failed at its namespace (226, there is no `/home/root`), one for a
+    name without a user at the user (217); systemd had made `output` in a folder that was there before failing.
+  - `systemctl start server-panel-transfer.service` from the root unit with the request files `root:panel-backup`
+    0640 and the run's file 0640 in a run folder `root:panel-backup` 0750: a file of 3000000 bytes sent as `.part`,
+    renamed and listed; `-rm` of it and of a file that was not there passed, exit 0; a batch with a failing line
+    exit 1 with sftp's line in `output` (root's, 0600). `systemd-analyze security` gives both units 1.3.
+  - Seen on the way, for the stages that build on it: cron and the deploy unit give the account its other groups
+    (`panel-accounts`, by `initgroups`), the copy does not; nothing on the machine belongs to that group. The
+    stand-in read the script's output to its end, so the `sleep` held the pipe and the unit for 300 seconds:
+    `deploy-work` must stop reading when the program has ended (`exec.Cmd.WaitDelay`), not when every holder of
+    the pipe has. The try-out image has no `sshd`; the container run installs one in the container.
+  - Not needing a real machine: Ubuntu 26.04's `apparmor` package (its file list) holds no profile for cron,
+    `crontab`, git, `ssh`, `sftp`, `ssh-keygen`, `mariadb` or `mariadb-dump`, so the container's run is the
+    server's.
+- Stage 11, run on 2026-12-12 with `deploy/try-out/walk-backups.sh` on a freshly built try-out container, the
+  container's own `sshd` (an image layer for the walk only) standing in for the git server and the SFTP storage:
+  155 checks held, none broke. Two faults of the panel showed on the way and are fixed, each with a test: a
+  backup, an export and an import were started on the page's request, so the root service's connection closed
+  with the answer of the form and every such job failed ("The panel did not hear back from the root service.");
+  and the manifest wrote a mailbox without a size limit as an empty size, which Create mail account refuses, so a
+  restore left that mailbox out. `start.sh` now resets `panel-web`'s start limit before the install step, whose
+  restart was the sixth start within seconds. Seen otherwise: `kill -9` of `panel-root` takes `panel-web` down
+  with it (its `Requires=`), so the door of the running import was closed within 3 seconds by the start-up entry
+  "Bring the database server in step", not by the 60-second retry of a `panel-web` that runs on; and `\!`,
+  `system` and `source` stopped the import like the hostile statements. Not walked: a deploy script that outlives
+  the 900 seconds (a `sleep` left behind was, and ended with the unit), the 120 seconds of silence, the free-space
+  floor and a key file that is gone; the tests cover those.
 
 ### Changed after the critic (2026-12-10)
 
@@ -9546,6 +9614,284 @@ fourteen held and are settled, one was turned down.
   The bare repository keeps `.git` out of the served folder; "again" stands for the drawn switching back; without
   "Remove deployment" a git server that a site once used could never be deleted; "Make a new key" is the only
   answer to a deploy key that leaked from the home. Each is one route over an operation the plan has anyway.
+
+### As built (2026-12-12, awaiting Chris's review)
+
+Built by agents in the eleven stages of Build order. New packages: `cronrules`, `cronjobs`, `deployrules`,
+`gitservers`, `deployments`, `backupfile`, `backuprules`, `backups` and `serverbackups`; the root service gained the
+crontab, git host, deploy key, deploy, backup, restore, export, import, storage key and transfer operations and
+`panel-root deploy-work`; schema 9 is in (`milestoneNineStatements`). `deploy/` gained `install-backups-cron-git.sh`,
+`server-panel-deploy@.service` and `server-panel-transfer.service`, and the try-out an `openssh-server` layer, about
+20 checks in `check-install.sh` and `walk-backups.sh`, whose last run on a freshly built container ended "155 held, 0
+broken" (Checked, stage 11, with the two faults it found). Stage 6 (making a backup, 111) left no report; it was
+checked afterwards (below). Nothing is committed.
+
+Choices the agents made where the plan was silent:
+
+- Cron jobs: `Add` and `Delete` answer 403 for a kept-out account, so no crontab is written for it. At start-up and
+  on a suspension the removals are sent before the writes, so a failed write cannot leave a kept-out account its
+  jobs; the suspension's two cron steps run before `EndProcessesOf`, and a delete removes the crontab before the
+  FTP, site and database steps. The command box shows `/home/<username>/cgi-bin/updater.cgi` as a placeholder, not
+  a value; the time boxes start as `0 0 * * *`. The page's sentence names the account ("Jobs run as alice."),
+  through a new optional `describe` of `rowsPage`.
+- Deployments: "Deploy this commit again" logs "Deploy a site again from deployment N", since the log puts the
+  number from the address after the phrase. Source control logs "Add a git server", "Change the host keys of git
+  server N" and "Delete git servers", always, as about the server. Copy is a small `data-copy` handler in
+  `panel.js`. "Remove deployment" stands beside "Deploy now" and asks in a confirm dialog. The script card and the
+  history appear once a repository is saved; key, script and remove answer 403 before that. A failed step has no
+  column: `deploy-work` writes "The step X failed: ..." into the output. A program that ended well but left a
+  process holding its pipes counts as ended well (`exec.ErrWaitDelay` is ignored); what it left ends with the unit.
+  known_hosts is written at every change of the git servers, not at the panel's start.
+- The caps of one deployment per account and two on the server are counted in `panel-web` from rows that read
+  running; when the root service still answers `busy` (a unit from before a restart) the row ends Failed with
+  "Another deployment of this account was still running." "Used by" and the refusal to delete a git server that
+  sites use come from the stored repository addresses (`deployments.Uses`), which web hands to `gitservers.Delete`,
+  so neither package imports the other.
+- API: the GET answers `deployment, commit, message, started, took, result`, with `started` in RFC 3339 UTC,
+  `took` in milliseconds (0 while running) and `result` the row's own value (`running`, `ended well`, `failed`),
+  not the page's Live or Replaced. A read token gets 403 on the GET too. A deploy token is sent to a router of its
+  own that holds only the two routes, so every other address under `/api/` answers it 403. 036 always shows the
+  Domain select (a field for one kind only would need script); the other kinds ignore it. The rebuild of
+  `api_tokens` copies its `sqlite_sequence` value, so a revoked id stays unused.
+- The backup file: the writer fails with `ErrTooManyEntries` at 2,000,000 entries. The folders on the way to a
+  chosen part (`domains`, `domains/<d>`, `domains/<d>/mail`) are written and accepted as folders; a file whose
+  folder is missing is refused, never made implicitly. A file that would pass the byte cap is not begun, so a
+  sparse entry claiming more than 100 GiB ends the restore at once. A link text over its cap and a sealed part over
+  its cap count as refused; a second `secrets.sealed` replaces the first.
+- Restore: an existing FTP account whose access differs is changed through Modify with a random password, since
+  that form requires one; the sealed part then puts the hash back. 112's description is one line, the drawn
+  sentence plus "Files that were added since the backup stay."
+- Export and import: the root service answers `missing` for a database without a usable user (109 shows "Create a
+  database user first.") and `unreachable` on a server without MariaDB. 111's running line reads "A backup, restore,
+  export or import of this account is running." "Last backup" is noted per dumped database by an export that ended
+  well, an account backup and an account's part of a server run.
+- Storages: the one transfer lock is tried, not waited for, so a Check never blocks behind a send of hours; a busy
+  Check answers 503 with Retry-After 10, and a run asks a busy send again every 10 seconds, up to 60 times.
+  `remove_stored` answers ok on a server without transfers, since it only takes things away. Storage numbers are
+  the highest plus one and Add always asks for a new key, so a reused number never gets an old key. "This server"
+  counts toward the 20, has no page (its `/1` routes answer 403), reads "This server's disk" and Reachable. Delete in
+  the row menu posts without a confirm step, as Revoke on API tokens does; the storage's own page asks in a dialog.
+  sftp's output of a failed Check is shown once on that answer, each line through `ShownLine`, and not stored.
+- Runs: `backup_runs` has an `entry` column, so the row menu's "Show in Activity" knows its entry. A busy account's
+  step ends not failed with "...asked again at the end of the run." and fails with the plan's sentence after the
+  third retry. A failed send leaves the file here, named in the output. A run's temporary file is
+  `runs/<run>/.<user>.tmp`; `remove_run` answers `invalid` for a malformed name and ok for a run that is not there.
+  In run mode the copy still makes the home's `backups` folder for its dumps. 032 writes "Today 03:00", "Yesterday
+  03:00" or "8 December 03:00", and "Runs" reads "Off" while the schedule is off. A running run cannot be deleted
+  ("Stop it in Activity first."); a storage delete is refused by naming the schedule or the count of runs.
+  `panel-web` looks once a minute whether a scheduled run is due.
+
+Deviations from the plan, each with its reason:
+
+- The install step ends with `systemctl restart panel-root.service panel-web.service`, which "It does exactly this"
+  leaves out: systemd makes a `ReadWritePaths` entry writable only when it starts the unit (Needs Chris).
+- `remove_crontab` also refuses a user the system has who is not in `panel-accounts`; the plan asks only the
+  username rule, which would let a taken-over `panel-web` remove the crontab of any system user of that shape.
+- `backupfile` imports `filerules.IsFileName`, though the plan says it imports nothing of the panel: a copy of the
+  rule could drift from it, and `mailrules` imports it the same way.
+- The reader refuses every entry whose way passes a link, also one that stays inside the home: `os.Root` alone
+  lets `public_html/up -> ../../..` followed by `up/.bashrc` write into the home folder itself, which the plan
+  forbids.
+- One `backups.Settings` interface, implemented in web per request, stands for the plan's small interface per part
+  filled by `cmd/panel-web`, because the Activity phrases and "started by" of each row belong to web.
+- "Last backup" is read by web from `backups`, where the `database_backups` table lives, not handed out by the
+  `databases` package.
+- After a `kill -9` of `panel-root`, `panel-web` goes down with it (`Requires=`), so an open door is closed by the
+  start-up entry "Bring the database server in step" within seconds; the plan's "while panel-web runs on" cannot
+  happen with these units, and the 60-second retry is not what closes it.
+- The try-out's `start.sh` runs `systemctl reset-failed panel-web.service` before the install step, whose restart
+  was otherwise the sixth start within seconds and hit systemd's start limit.
+
+Known limits, not built:
+
+- A repository save and a git server delete at the same moment are not locked against each other; if they race,
+  the next deployment fails with the root service's `missing`.
+- Restore progress lines carry the bytes read and the database being imported, but entries stay 0: `backupfile`
+  counts them only for the result.
+- The random password an FTP account gets in a restore stays when the sealed part does not open.
+- Stopping a run is noticed at its next step, not during the 600-second pause between retries of a busy account. A
+  run whose delete by the keep rule fails is logged and tried again after the next scheduled run.
+- When a storage check fails, "What sftp said" also lists the root service's own "wrote
+  /var/lib/server-panel-backups/request/..." lines.
+- A panel database already at schema 9 from before stage 4 lacks the later tables of the milestone; the try-out
+  database has to be built anew.
+- Not walked in the container, covered by unit tests only: a deploy script that outlives 900 seconds, the 120
+  seconds of silence, the free-space floor and a key file that is gone. A door together with a locked database user
+  was tried neither in stage 1 nor in the walk; no real storage provider was tried, only the container's `sshd`.
+- No fresh verifier ran on stages 7, 8, 10 and 11, and stage 8 had no rule check.
+
+Stage 6, checked afterwards (2026-12-12): the stage ended on an API timeout without a report, its last full run with
+`internal/web` failing; stages 7 to 11 were built on it and left every package passing. Its part of the plan (The
+backup file's sealed part, Making a backup, Long jobs, Who may back up and restore, 111 and its routes, and its tests)
+was checked item by item against the code. Every item is built and none works other than the plan says. Of the tests
+the plan names, two were missing and are added: secrets that would seal to more than the cap are refused
+(`TestSecretsOverTheCapAreNotSealed`, seen failing without the check), and a backup's name with markup comes out
+escaped on 111 in the list, the restore choice, the row menu and "Last result" (`TestABackupNameComesOutEscaped`,
+held from the start by `html/template`). No unit test holds the 6-hour bound of a long job, the server's cap of 4
+long jobs, or what is sealed of mail, database users and certificates; the plan names none, and the walk's restore
+holds the last (the old passwords sign in again, the pasted certificate is served). Stage 6's choices where the plan
+was silent:
+
+- The copy gives a whole backup its name with a hard link from the temporary file to the first free name, then
+  removes the temporary file, so a file the account put under that name meanwhile stays. A day whose 99 names are
+  taken answers `exists`: "There are 99 backups of today already. Delete one or rename it."
+- Four new codes: `over_threshold`, `unmeasured`, `low_space` and `key_gone`. 111's other sentences: "The backup
+  was stopped.", "The backup was ended: it sent no progress for 120 seconds, or ran longer than 6 hours.", "The
+  panel did not hear back from the root service.", "The root service did not accept the backup." for any other
+  refusal, "/backups is not a folder. Rename it in the file manager.", "The home holds more than 2000000 entries,
+  more than one backup holds." and, for a manifest over its cap, "The account has more settings than one backup
+  holds."
+- A key file that is there without its mark gets the mark at the next backup; a key file that is not 32 bytes ends
+  the backup and is not made again. Secrets over the sealed cap end the backup as `failed`. The sealed JSON holds
+  the username again inside, and a request is sealed only when both its key and the request are there.
+- The root service takes nothing of the copy's long job on trust: progress for a database it was not given,
+  negative counts, a result that is no backup name, or a tally with more names than its count or than 20 is
+  `failed`; every name and reason is passed through `ShownLine`.
+- `panel-web` holds one lock for every account while it checks the row and the root service takes the job. Once the
+  Activity entry is begun, every end but `busy` is stored as the account's last result, so a backup refused after
+  that point is sent on with `backup-started` like one that runs, and the card says why. `busy` answers 503 and
+  leaves the row as it was. A disk space limit of 0 under a threshold between 1 and 99 is refused at once with the
+  threshold's sentence, since 0 bytes would mean not to measure. A database without a user is named on the card
+  with "Create a database user first."
+
+### Changed after the breakers (2026-12-12)
+
+Round 1: 24 breakers on the 12 rules, 12 BROKEN. Claude judged four faults; each now has a test that fails without
+its fix, and each was tried again in the try-out after it.
+
+- Rule 7, an import's SQL changing the database user's own password (m9r7-state, m9r7-hostile): MariaDB lets every
+  user set its own password, and `SET PASSWORD = PASSWORD('hacked')` (or `FOR 'alice_site'@'localhost'`) in an
+  imported file did; the close read the hash anew and kept the file's. Now the close of every job with doors
+  (export, import, restore and backup all pass `closeDoorsAfter`) sets each user of the job's doors back to the hash
+  read before the job, under the lock, whether the job ended well, failed or was cut off, and whatever the user's
+  hash or plugin reads at the close (a `SET PASSWORD = ''` used to leave the door open, since the close skipped a
+  user whose hash was not of the panel's form). Other users of the account keep the hash they have then, so a
+  password changed through "Change password of <user>" for one of them during a long backup stays. Tried in the
+  try-out: during the job the hash was `hacked`'s with the door open; afterwards alice_site had its old hash, signed
+  in with its old password and was refused `hacked` and `pwned`. Also tried as alice_site through an import, each
+  refused and changing nothing: `ALTER USER` on itself (password, lock, connection cap, expiry; 1227), `RENAME
+  USER`, `CREATE ROLE`, `DROP USER` (1227), `GRANT` to another user or another host (1044), `SET PASSWORD` and `SET
+  DEFAULT ROLE` for another user (1044), `FLUSH PRIVILEGES`, `SET GLOBAL`, `SHUTDOWN` (1227), `INSTALL SONAME`
+  (1142); `KILL USER` of dave_shop is taken and killed nothing (dave's running query ended normally). Tests:
+  `TestTheDoorPutsBackTheHashFromBeforeTheJob`.
+- Rule 8, a folder, a FIFO or a link to import answered 303 (m9r8-shape, m9r8-hostile): the root service told
+  panel-web the import was taken before the copy had opened the file. Now an import's copy sends a progress line as
+  soon as the file is open, and the root service answers `{"ok":true}` only on that line; a refusal of the file
+  (`missing`, `not_file`, `not_folder`, `outside`, `denied`) comes instead as `invalid`, which panel-web shows on
+  the form as the path's 422, "Name a file in your home folder whose name ends in .sql or .sql.gz.", writing no row,
+  as for `busy`. An export is still taken at once. A file that is not there is now refused this way too, not
+  failed after the start. The door is open by the time of that first answer, so when it never comes `panel-web`
+  asks for the doors to be closed until the root service answers, as after a job. Tried in the try-out: `dir.sql`,
+  a FIFO, a link to `/etc/hostname`, a path through a link to `/etc`, a missing file and `dir.sql/` all 422, a real
+  file 303 and imported, no door left open. Tests: `TestAnImportOfNoFileIsRefusedInTheFirstAnswer`,
+  `TestAnImportOfNoFileIsRefusedOnTheForm`, and in `TestAnImportOfAFile` the first line of a file that opened.
+- Rule 5, an empty sealed part restored without the sentence (m9r5-hostile): `putBackSecrets` took a sealed part
+  of no bytes as a backup without one. Every backup the panel makes has one, so now an empty or missing sealed part
+  under a ticked part that needs secrets (`ftp_accounts`, `pop_accounts`, `databases`, `domains_directory`) is
+  told as one that does not open: the sentence, and nothing set. With none of those parts ticked it is still none.
+  Tried in the try-out: the card now ends "The passwords and certificates in this backup cannot be read on this
+  server." and the FTP line is unchanged. Test: `TestAMissingSealedPartCannotBeRead`.
+- Rule 11, a suspended account's deploy token reading its own deployment (m9r11-state, m9r11-hostile): the GET
+  checked the domain and the token but not the account. `deployableDomain`, which both deployment routes pass, now
+  refuses a deploy token whose domain's account is kept out with the POST's 403 and its sentence ("Not allowed, or
+  there is no such domain or deployment."), through the deployments' own check, now exported as
+  `CheckNotKeptOut`. A token that does everything still reads the deployments of a kept-out account, as an admin's
+  pages do. Tried in the try-out: 200, then 403 for GET and POST while alice was suspended, 200 again after.
+  Test: `TestADeployTokenOfAKeptOutAccountReadsNoDeployment`.
+
+Round 2: 4 breakers on rules 5, 7, 8 and 11, 2 BROKEN; Claude judged one fault and two observations to fix. Each
+fix has a test that fails without it.
+
+- Rule 7, a root service killed in the middle of an import (m9r7-hostile): an import of `SET PASSWORD =
+  PASSWORD('Pwned-3'); SELECT SLEEP(20);` with `systemctl kill -s KILL panel-root` about 6 s in left alice_site
+  with the file's hash after the restart, its door closed; later jobs then kept that hash as theirs from before.
+  Round 1 kept the hash from before the job in memory only. Now `openDoors`, which every job with doors passes,
+  writes the hashes of the job's door users to `/etc/server-panel/doors/<username>.json` (root, folder 0700, file
+  0600, under `ReadWritePaths=/etc`) before the doors open, and `closeDoorsOf`, which every close passes (the job's
+  own, panel-web's `close_database_doors` at its start and after a lost answer), closes with those hashes and then
+  removes the file. Hashes already kept from a job that was never closed win over what a later job reads, so a
+  next job that comes before the close keeps the original too. The file holds MariaDB password hashes: no output
+  line, log line or answer carries them. Tried in the try-out with the same kill: during the job the hash was
+  `Pwned-3`'s with the door open and `doors/alice.json` root's with mode 0600; within a second of the restart
+  alice_site had its old hash again, no door, the folder empty, its old password signed in and `Pwned-3` was
+  refused; the job ended "The panel was restarted.", and no journal line of the two units holds the hash. A clean
+  import of `SET PASSWORD = PASSWORD('Pwned-4')` afterwards left the old hash. Test:
+  `TestARestartedRootServiceClosesTheDoorWithTheHashFromBeforeTheJob`.
+- Rule 11, a token that does everything reading a deployment of a kept-out account (m9r11-state, observation):
+  GET `/api/v1/domains/dave.test/deployments/1` answered 200 while dave was suspended. The reason a deploy token is
+  refused, that a token deploys as the domain's account, holds for every token, so `deployableDomain` now runs
+  `CheckNotKeptOut` for every token: 403 with "Not allowed, or there is no such domain or deployment." on the GET
+  as on the POST. A token's own account is an admin, kept out only by its own suspension, which `Authenticate`
+  already answers on every route with 401, as for a token that does not count. Test:
+  `TestATokenThatDoesEverythingReadsNoDeploymentOfAKeptOutAccount`.
+- Rule 8, `import_database` on the root socket with an absolute path or `..` (m9r8-shape, observation): it answered
+  the path rule's sentence as the error, not a code. Now a path that breaks the rule, or the ending, is answered
+  `invalid` with the sentence ("This is no folder or file the file manager can open.") in `output`, as every
+  coded refusal is. The web's 422 is unchanged; it checks the path before it asks. Test:
+  `TestAnImportPathThatBreaksTheRuleIsInvalid`.
+
+Judged not to be faults (Claude, after round 2):
+
+- Rule 5 (m9r5-hostile): a restore whose ticked parts set no password or certificate (only `email_settings`) says
+  nothing about an empty or missing sealed part. The sentence is owed when a ticked part would set one, and
+  round 1 gives it then.
+
+Judged not to be faults (Claude, after round 1):
+
+- Rule 1: an admin acting as a user may create a backup with the threshold at 0. The plan binds the threshold to
+  "an account of the role user; ... nor is an admin who acts as the user".
+- Rule 4: "package limits" are the limits a feature's form checks (counts, sizes of mailboxes and so on). No form
+  of the panel holds an account to its disk space yet, so a restore of files past it breaks no rule of this
+  milestone (below).
+- Rule 6: the account's own deploy key, a file in its own home that it reads anyway, shown by the file editor or
+  printed by its own deploy script into its own output, is the account's own text, as milestone 8 judged the file
+  editor.
+
+Open for Chris:
+
+- No form holds an account to its disk space before milestone 10 (an upload over it is taken too), and a restore
+  of files can go past it.
+- A password set through "Change password of <user>" for the user of a job's door while that job runs is undone at
+  the job's end (the change ends the job's connection with `KILL USER` anyway). The root service cannot tell it from
+  the file's own `SET PASSWORD`; refusing the change while the account's long job runs would settle it.
+- `SET DEFAULT ROLE NONE` from an imported file adds `"default_role":""` to the user's own row in
+  `mysql.global_priv`, which no close takes away. It changes nothing a user can do: the panel grants no roles, and
+  a role not granted cannot be made the default. Every job also moves the user's `password_last_changed`.
+- An import refused at the root service's first answer still begins and ends its Activity entry, as `busy` does.
+- The card's "FTP accounts: 1 set" is the restore of the FTP rows, not of passwords, and reads like a success
+  beside the sentence that the passwords cannot be read.
+- Every other address under `/api/` answers a deploy token 403 with "This token can only deploy its own domain.",
+  also while its account is kept out.
+- (Round 2) A token whose own account is suspended gets 401 on every route, not the 403 sentence: `Authenticate`
+  takes it as a token that does not count, and the address's brake counts it. Changing that is a change to
+  milestone 8's tokens, not made here.
+- (Round 2) The kept hashes of an account go with a close, not with the account: an account deleted while its
+  file is still there (a kill, then every close failing until the delete) leaves the file, and a new account of
+  the same name would have its users of the same names closed with the old hashes at its first job. `delete_user`
+  removing the file would settle it.
+
+Round 3, the re-runs after round 2's fixes (m9r7-hostile, m9r11-state): m9r11-state held. m9r7-hostile broke rule 7
+once more, by a way of ending the job the earlier rounds did not try: `systemctl restart mariadb` while an import
+runs. The job then fails ("ERROR 2026 ... TLS/SSL error: unexpected eof"), and after more than three minutes the
+database user still has its unix_socket way in, `/etc/server-panel/doors/<username>.json` is still there, and a hash
+the file set (`SET PASSWORD = PASSWORD('hacked8')`) is still in place. A kill of panel-root or a restart of panel-web
+in the same place is closed within seconds. What it reaches is the account's own database user only, which the
+account may give a new password through the panel anyway; no other account's data was reached. The next job of that
+account, or a restart of panel-root, closes the door with the kept hashes. This was the third round the rules allow,
+so Claude stopped there: it is open, under Needs Chris, not fixed. The likely place is the close that follows a job
+whose connection to MariaDB broke: it is tried once while MariaDB is still starting, and nothing tries it again.
+
+After the verifier, fixed: a deployment's output and a commit's message keep a carriage return that ends a line as a line break, not as '?' (a lone one, as git writes progress, is a line break too); a run of 032 whose sends all failed reads "This server" under "Stored at" (some failed: "<storage> and this server"); 135's add form is one row of eight parts (five time boxes, the command over three, the button) and one column below 40rem; 111's "Create backup" is as wide as its words and the "Backup file" choice is 22.5rem wide with room for its chevron.
+
+Open after the verifier, for Chris:
+- The verifier agrees with the open rule 7 fault and widens it: any close that fails at the end of a job (MariaDB crashed, stopped or restarting) is tried once and never again on the root service's side; panel-web's own retry does not cover it. A restart of panel-root closed it within 70 s in the try-out. The fix would be a retry of the close, as panel-web's closeDoorsUntilAnswered does.
+- delete_user does not remove an account's kept-hash file.
+- The copy that writes a restore does not read the manifest again, so an account that swaps its own backup file between the manifest read and the copy gets past those checks; the harm stays in its own home.
+- "A git server a deployment names cannot be deleted" counts uses before the delete takes its lock, so a parallel save and delete can leave a deployment naming a deleted server (the root service then refuses its deploy as missing).
+- Rule 2's wording ("a restore writes nothing outside the home") is narrower than the plan, whose put-back writes the FTP and Dovecot password files, mysql.global_priv and the certificate store (rule 5).
+- While 023's reseller setting is off, a reseller acting as a user gets 422 on an import with a bad path before the 403.
+- The acting-session phrases "Create a backup", "Restore a backup" and "Import a database" never show in Activity: the job's own entry takes their place.
+- Page details: row menus in a browser without CSS anchor positioning span the window; 142's red "Remove deployment" button is not drawn; a run that failed before a commit was fetched shows empty Commit and Message cells; 142's Deploy script card is under the others, not beside Repository, in the body font; values the drawings set in monospace are in the body font on several pages (the panel's convention since milestone 6); text without spacing under what is above it on 112, 032 and 142 without a repository; 109 shows no Last result card after an import cut off by a restart; at 400 px status labels stretch; a run's output quotes only the file name inside a path.
 
 ## Milestone 10: server care and usage (build plan, 2026-12-10, Claude's proposal within Chris's decisions)
 
