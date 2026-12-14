@@ -14,7 +14,9 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"time"
 
@@ -22,11 +24,15 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/ips"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
+	"serverpanel/internal/perlmodules"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
+	"serverpanel/internal/sitelogs"
+	"serverpanel/internal/sites"
 	"serverpanel/internal/tlscert"
 	"serverpanel/internal/web"
 	"serverpanel/internal/welcome"
@@ -47,18 +53,34 @@ const (
 	timeBetweenLooks = 24 * time.Hour
 )
 
-// tableStatements is what every package that keeps tables hands the step that brings a database
-// file up to date.
-var tableStatements = []string{
-	accounts.Schema, signin.Schema, settings.Schema, messages.Schema, welcome.Schema,
-	activity.Schema, apitokens.Schema, notify.Schema,
+// What every package that keeps tables hands the steps that bring a database file up to date:
+// the tables that came with milestone 2, and those of milestone 3.
+var (
+	tableStatements = []string{
+		accounts.Schema, signin.Schema, settings.Schema, messages.Schema, welcome.Schema,
+		activity.Schema, apitokens.Schema, notify.Schema,
+	}
+	milestoneThreeStatements = []string{ips.Schema, sites.Schema, activity.StepsSchema}
+)
+
+const milestoneThree = 3
+
+// upgradeSchema brings a database file up to date, one milestone's step after the other.
+func upgradeSchema(ctx context.Context, database *sql.DB) error {
+	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
+		return err
+	}
+	return accounts.UpgradeSchemaTo(ctx, database, milestoneThree, milestoneThreeStatements...)
 }
 
-// places is where the panel listens and where it keeps its files.
+// places is where the panel listens, where it reaches panel-root, where it keeps its files and
+// where it reads the logs of the sites.
 type places struct {
-	listenAddress string
-	setupCodePath string
-	tlsFolder     string
+	listenAddress  string
+	socketPath     string
+	setupCodePath  string
+	tlsFolder      string
+	siteLogsFolder string
 }
 
 func main() {
@@ -67,7 +89,8 @@ func main() {
 	flag.StringVar(&where.setupCodePath, "setup-code", signin.SetupCodePath, "path of the file the setup code of first run is written to")
 	flag.StringVar(&where.tlsFolder, "tls", tlscert.Folder, "folder of the certificate files")
 	databasePath := flag.String("database", defaultDatabasePath, "path of the database file")
-	socketPath := flag.String("socket", rootapi.SocketPath, "path of the Unix socket of panel-root")
+	flag.StringVar(&where.socketPath, "socket", rootapi.SocketPath, "path of the Unix socket of panel-root")
+	flag.StringVar(&where.siteLogsFolder, "site-logs", rootapi.SiteLogsFolder, "folder the web server writes the logs of the sites to")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -79,14 +102,14 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
+	if err := upgradeSchema(ctx, database); err != nil {
 		log.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
 	if err != nil {
 		log.Fatal(err)
 	}
-	rootService := rootapi.Client{SocketPath: *socketPath}
+	rootService := rootapi.Client{SocketPath: where.socketPath}
 	service := accounts.NewService(store, rootService, rootapi.ValidUsername, time.Now)
 
 	arguments := flag.Args()
@@ -96,7 +119,9 @@ func main() {
 	case len(arguments) == 2 && arguments[0] == setPasswordCommand:
 		err = setPassword(ctx, service, arguments[1], os.Stdin)
 	case len(arguments) == 2 && arguments[0] == setHostnameCommand:
-		err = setHostname(ctx, settingsStore, arguments[1])
+		// Only the rows of the sites are read: no address list, root service or DNS is needed.
+		siteRows := sites.New(database, store, nil, settingsStore, nil, nil, time.Now)
+		err = setHostname(ctx, settingsStore, siteRows.Answers, arguments[1])
 	case len(arguments) == 2 && arguments[0] == twoStepOffCommand:
 		err = twoStepOff(ctx, store, signin.NewSessions(database, store, settingsStore, time.Now), arguments[1])
 	default:
@@ -107,8 +132,9 @@ func main() {
 	}
 }
 
-// serve answers requests over HTTPS until it fails. Beside that it sends the notifications that
-// wait, and once a day it looks at what it also looks at when it starts.
+// serve answers requests over HTTPS until it fails. Beside that it brings the web server in
+// step once, sends the notifications that wait, and once a day it looks at what it also looks
+// at when it starts.
 func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service *accounts.Service, settingsStore *settings.Store, where places) error {
 	panel, err := newServer(ctx, database, store, service, settingsStore, where)
 	if err != nil {
@@ -119,6 +145,7 @@ func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service
 	}
 	logOwnerCertificateRanOut(panel.certificates)
 	go panel.notifications.Run(ctx)
+	go panel.bringWebServerInStep(ctx)
 	go func() {
 		for range time.Tick(timeBetweenLooks) {
 			panel.lookAgain(ctx, settingsStore.Current().Hostnames())
@@ -139,6 +166,32 @@ type panel struct {
 	activity      *activity.Log
 	notifications *notify.Service
 	sessions      *signin.Sessions
+	sites         *sites.Service
+}
+
+// whatBringsInStep is what the Activity log calls the start-up run.
+const whatBringsInStep = "Bring the web server in step"
+
+// bringWebServerInStep is what the panel does once when it starts: the root service gets the
+// default sites, every finished domain and the log rotation again, as one Activity entry with
+// its steps. A failure is logged and the panel serves all the same: the sites answer as they
+// did before.
+func (panel *panel) bringWebServerInStep(ctx context.Context) {
+	entry := activity.Entry{What: whatBringsInStep, For: activity.ForServer, StartedBy: activity.StartedByPanel, Started: time.Now(), Result: activity.Failed}
+	watcher := panel.activity.Watch(func(string) activity.Entry { return entry })
+	err := panel.sites.BringInStep(ctx, watcher)
+	if err == nil {
+		return
+	}
+	log.Printf("the web server was not brought in step: %v", err)
+	if watcher.HasBegun() {
+		return
+	}
+	// The run failed before its first step, so the watcher wrote no entry that says so.
+	entry.Took = time.Since(entry.Started)
+	if err := panel.activity.Record(ctx, entry); err != nil {
+		log.Print(err)
+	}
 }
 
 // lookAgain is what the running panel does once a day: the certificate it made itself is made
@@ -164,6 +217,19 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	if err := tidyActivity(ctx, activityLog); err != nil {
 		return nil, err
 	}
+	rootService := rootapi.Client{SocketPath: where.socketPath}
+	hasDomains := func(ctx context.Context) (bool, error) { return sites.AnyExists(ctx, database) }
+	addresses := ips.New(database, store, rootService, net.InterfaceAddrs, hasDomains)
+	domains := sites.New(database, store, addresses, settingsStore, rootService, lookUpIPv4, time.Now)
+	// Before the accounts that were not finished are cleared away: one of them may have sites
+	// and addresses. The sites go first, while the account still has the address they answer on.
+	service.CallBeforeDelete(func(ctx context.Context, username string) error {
+		if err := domains.RemoveSitesOf(ctx, username); err != nil {
+			return err
+		}
+		return addresses.Release(ctx, username)
+	})
+	service.CallAfterChange(domains.WriteSitesOf)
 	// Before first run is looked at: an admin that was not finished must not keep first run closed.
 	started := time.Now()
 	cleared, err := service.ClearNotFinished(ctx)
@@ -207,6 +273,10 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			Activity:        activityLog,
 			Tokens:          tokens,
 			Notifications:   notifications,
+			IPs:             addresses,
+			Sites:           domains,
+			SiteLogs:        sitelogs.Folder{Path: where.siteLogsFolder, Zone: time.Local},
+			PerlModules:     perlmodules.New(perlmodules.LibraryFolders, time.Now),
 			API:             api.NewHandler(service, tokens, sessions, activityLog, time.Now),
 			KeepCertificate: certificates.KeepSelfSigned,
 			Now:             time.Now,
@@ -216,7 +286,13 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		// Certificates stays empty, so the choice is made anew for every connection.
 		TLSConfig: &tls.Config{GetCertificate: certificates.Choose},
 	}
-	return &panel{server: server, certificates: certificates, activity: activityLog, notifications: notifications, sessions: sessions}, nil
+	return &panel{server: server, certificates: certificates, activity: activityLog, notifications: notifications, sessions: sessions, sites: domains}, nil
+}
+
+// lookUpIPv4 asks the server's resolver for the IPv4 addresses of a name, for "Points at this
+// server" of Domain pointers.
+func lookUpIPv4(ctx context.Context, name string) ([]netip.Addr, error) {
+	return net.DefaultResolver.LookupNetIP(ctx, "ip4", name)
 }
 
 // tidyActivity is what the start of the panel does to the Activity log: whatever was still

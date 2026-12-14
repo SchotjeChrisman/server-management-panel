@@ -39,7 +39,7 @@ func openTestData(t *testing.T, folder string) testData {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
+	if err := upgradeSchema(ctx, database); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -94,9 +94,11 @@ func TestMilestoneOneFileIsBroughtUpToDate(t *testing.T) {
 func TestSetHostname(t *testing.T) {
 	ctx := context.Background()
 	data := openTestData(t, t.TempDir())
+	// No site and the panel answer on one name: the panel would hand its session cookie to that site.
+	answeredBySite := func(ctx context.Context, name string) (bool, error) { return name == "shop.example.org", nil }
 
-	for _, name := range []string{"", "localhost", "Panel.example.com", "panel.example.com.", "203.0.113.5"} {
-		if err := setHostname(ctx, data.settings, name); err == nil {
+	for _, name := range []string{"", "localhost", "Panel.example.com", "panel.example.com.", "203.0.113.5", "shop.example.org"} {
+		if err := setHostname(ctx, data.settings, answeredBySite, name); err == nil {
 			t.Errorf("the hostname %q was taken", name)
 		}
 	}
@@ -120,7 +122,7 @@ func TestSetHostname(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := setHostname(ctx, data.settings, "panel.example.com"); err != nil {
+	if err := setHostname(ctx, data.settings, answeredBySite, "panel.example.com"); err != nil {
 		t.Fatal(err)
 	}
 	afterRestart := openTestData(t, data.folder).settings.Current()

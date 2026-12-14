@@ -88,3 +88,52 @@ func TestStartOfThePanelTidiesActivity(t *testing.T) {
 		t.Errorf("after the daily look Activity holds %+v", entries)
 	}
 }
+
+// Rule: the start-up run is written to Activity as "Bring the web server in step", started by
+// the panel. A run that fails is logged as failed and the panel serves all the same: here no
+// root service listens.
+func TestStartUpRunIsWrittenToActivity(t *testing.T) {
+	data := openTestData(t, t.TempDir())
+	anyUsername := func(string) error { return nil }
+	panel := startedPanel(t, data, accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now))
+
+	panel.bringWebServerInStep(context.Background())
+
+	entry, found := entriesOf(t, panel.activity)[whatBringsInStep]
+	if !found || entry.What != "Bring the web server in step" || entry.For != activity.ForServer || entry.StartedBy != activity.StartedByPanel {
+		t.Fatalf("the entry of the start-up run is %+v, want it for the server and started by the panel", entry)
+	}
+	if entry.Result != activity.Failed {
+		t.Errorf("a run without a root service ended as %s, want failed", entry.Result)
+	}
+	// Rule: the run is written with its steps: the one that failed, and those not done after it.
+	steps, err := panel.activity.Steps(context.Background(), entry.Number)
+	if err != nil || len(steps) != 4 || steps[0].Phrase != "Write default sites" || steps[0].State != activity.StepFailed || steps[3].State != activity.StepNotDone {
+		t.Errorf("the steps of the run are %+v, %v, want the default sites failed and the three steps after it not done", steps, err)
+	}
+	output, err := panel.activity.Output(context.Background(), entry.Number)
+	if err != nil || len(output) != 1 {
+		t.Errorf("the output of the run is %+v, %v, want the one line that says why the step failed", output, err)
+	}
+}
+
+// Rule: a start-up run that fails before its first step is written to Activity as failed all
+// the same.
+func TestStartUpRunThatDoesNotBeginIsWrittenToActivity(t *testing.T) {
+	data := openTestData(t, t.TempDir())
+	anyUsername := func(string) error { return nil }
+	panel := startedPanel(t, data, accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now))
+	if _, err := data.database.Exec("DROP TABLE domains"); err != nil {
+		t.Fatal(err)
+	}
+
+	panel.bringWebServerInStep(context.Background())
+
+	entries, err := panel.activity.Entries(context.Background())
+	if err != nil || len(entries) != 1 || entries[0].What != whatBringsInStep || entries[0].Result != activity.Failed {
+		t.Fatalf("Activity holds %+v, %v, want the one failed entry of the run", entries, err)
+	}
+	if steps, err := panel.activity.Steps(context.Background(), entries[0].Number); err != nil || len(steps) != 0 {
+		t.Errorf("a run that did not begin has the steps %+v, %v", steps, err)
+	}
+}
