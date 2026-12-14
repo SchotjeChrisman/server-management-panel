@@ -39,6 +39,13 @@ RUN systemctl mask proftpd.service \
     && cp /usr/sbin/proftpd /usr/local/sbin/proftpd-try-out
 COPY --chmod=0644 try-out/try-out-proftpd.conf /etc/systemd/system/proftpd.service.d/
 
+# The database server's packages come in here, so that a fresh container does not fetch them again.
+# install-database-server.sh restarts the server and asks it a question, which needs systemd, so
+# the script itself is run in the started container.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --yes mariadb-server php8.5-mysql \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --chmod=0755 build/panel-root build/panel-web /usr/local/bin/
 
 # Opened to the network as README.md does it, so that the published port reaches the panel.

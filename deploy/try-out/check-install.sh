@@ -91,7 +91,27 @@ check "The FTP account file is root's alone" test "$(stat --format '%U %a' /etc/
 check "The panel wrote the FTP server's configuration" grep --quiet --line-regexp --fixed-strings -- \
     '# Written by the server panel. A change made by hand is overwritten.' /etc/proftpd/server-panel/proftpd.conf
 
+database_settings="$(printf '%s\n' '[mariadbd]' 'symbolic-links = 0')"
+
+# What the database server answers to one statement, asked as panel-root asks it.
+database_server_answers() {
+    echo "$1" | /usr/bin/mariadb --no-defaults --protocol=socket --socket=/run/mysqld/mysqld.sock \
+        --user=root --batch --skip-column-names --binary-mode --connect-timeout=10
+}
+
+check "The database server runs" systemctl is-active --quiet mariadb.service
+check "The database server starts at boot" systemctl is-enabled --quiet mariadb.service
+check "The panel's database server file turns symbolic links off" \
+    test "$(cat /etc/mysql/mariadb.conf.d/90-server-panel.cnf)" = "$database_settings"
+check "The panel's database server file is root's, readable for all" \
+    test "$(stat --format '%U:%G %a' /etc/mysql/mariadb.conf.d/90-server-panel.cnf)" = "root:root 644"
+check "Nobody but the database server lists its data folder" is_folder_of mysql:mysql 750 /var/lib/mariadb
+check "The database server keeps no table outside its data folder" \
+    test "$(database_server_answers 'SELECT @@have_symlink;')" = DISABLED
+check "PHP-FPM has mysqli" sh -c 'php-fpm8.5 -m | grep --quiet --line-regexp mysqli'
+check "PHP-FPM has pdo_mysql" sh -c 'php-fpm8.5 -m | grep --quiet --line-regexp pdo_mysql'
+
 if [ "$failures" -gt 0 ]; then
     exit 1
 fi
-echo "The web server, the name server and the FTP server are installed as the panel expects."
+echo "The web server, the name server, the FTP server and the database server are installed as the panel expects."
