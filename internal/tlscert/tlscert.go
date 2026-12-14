@@ -99,10 +99,10 @@ func (certificates *Certificates) KeepSelfSigned(hostnames []string) error {
 
 	names := selfSignedNames(hostnames)
 	now := certificates.now()
-	if current := certificates.selfSigned.Load(); current != nil && !mustBeMade(current.Leaf, names, now) {
+	if current := certificates.selfSigned.Load(); current != nil && !MustBeMade(current.Leaf, names, now) {
 		return nil
 	}
-	certificatePEM, keyPEM, err := newPair(names, loopbackAddresses, now)
+	certificatePEM, keyPEM, err := NewPair(names, loopbackAddresses, now)
 	if err != nil {
 		return err
 	}

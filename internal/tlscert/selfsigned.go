@@ -38,9 +38,10 @@ func selfSignedNames(hostnames []string) []string {
 	return slices.Compact(names)
 }
 
-// mustBeMade says whether a self-signed certificate is no longer the one wanted: it is for other
-// names, or within renewBefore of its end.
-func mustBeMade(leaf *x509.Certificate, names []string, now time.Time) bool {
+// MustBeMade says whether a self-signed certificate is no longer the one wanted: it is for other
+// names than these, which are sorted, or within 30 days of its end. The root service asks it of
+// the mail servers' pair too.
+func MustBeMade(leaf *x509.Certificate, names []string, now time.Time) bool {
 	holds := slices.Clone(leaf.DNSNames)
 	slices.Sort(holds)
 	if !slices.Equal(holds, names) {
@@ -49,9 +50,10 @@ func mustBeMade(leaf *x509.Certificate, names []string, now time.Time) bool {
 	return !now.Before(leaf.NotAfter.Add(-renewBefore))
 }
 
-// newPair makes an ECDSA P-256 key and a certificate signed with it, for server authentication
-// only, valid from an hour before now for 365 days. Both come back PEM encoded.
-func newPair(dnsNames []string, addresses []net.IP, now time.Time) (certificatePEM, keyPEM []byte, err error) {
+// NewPair makes an ECDSA P-256 key and a certificate signed with it, for server authentication
+// only, valid from an hour before now for 365 days. Both come back PEM encoded. The root service
+// makes the mail servers' pair with it too.
+func NewPair(dnsNames []string, addresses []net.IP, now time.Time) (certificatePEM, keyPEM []byte, err error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, nil, fmt.Errorf("make a key: %w", err)

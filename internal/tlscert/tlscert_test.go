@@ -200,7 +200,7 @@ func TestKeepSelfSignedWhileThePanelRuns(t *testing.T) {
 // putOwnerPair writes a pair as the server's owner would, for one name, made at the moment given.
 func putOwnerPair(t *testing.T, folder, name string, madeAt time.Time) {
 	t.Helper()
-	certificatePEM, keyPEM, err := newPair([]string{name}, nil, madeAt)
+	certificatePEM, keyPEM, err := NewPair([]string{name}, nil, madeAt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestOwnerPairThatDoesNotLoad(t *testing.T) {
 			}
 		},
 		"the key is of another certificate": func(t *testing.T, folder string) {
-			_, otherKey, err := newPair([]string{"panel.example.com"}, nil, start)
+			_, otherKey, err := NewPair([]string{"panel.example.com"}, nil, start)
 			if err != nil {
 				t.Fatal(err)
 			}
