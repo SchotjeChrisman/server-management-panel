@@ -52,5 +52,6 @@ func main() {
 	}
 	log.Printf("panel-root %s listening on %s for requests from %q (uid %d)", version.Number, *socketPath, rootapi.WebUser, webUid)
 	server := rootservice.NewServer(uint32(webUid), rootservice.Host{}, log.Default())
+	server.SweepCertificateStore()
 	log.Fatal(server.Serve(listener))
 }
