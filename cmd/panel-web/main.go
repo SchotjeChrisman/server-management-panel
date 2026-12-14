@@ -25,6 +25,7 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/certificates"
 	"serverpanel/internal/databases"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
@@ -60,6 +61,8 @@ const (
 
 	// timeBetweenLooks is how often the running panel looks at what it also looks at when it starts.
 	timeBetweenLooks = 24 * time.Hour
+	// timeBetweenCertificateLooks is how often it looks at the certificates from Let's Encrypt.
+	timeBetweenCertificateLooks = time.Hour
 )
 
 // What every package that keeps tables hands the steps that bring a database file up to date:
@@ -74,6 +77,7 @@ var (
 	milestoneFiveStatements  = []string{ftp.Schema}
 	milestoneSixStatements   = []string{databases.Schema}
 	milestoneSevenStatements = []string{mail.Schema, lostpassword.Schema}
+	milestoneEightStatements = []string{sites.CertificateSchema, certificates.Schema}
 )
 
 const (
@@ -82,6 +86,7 @@ const (
 	milestoneFive  = 5
 	milestoneSix   = 6
 	milestoneSeven = 7
+	milestoneEight = 8
 )
 
 // upgradeSchema brings a database file up to date, one milestone's step after the other.
@@ -101,17 +106,21 @@ func upgradeSchema(ctx context.Context, database *sql.DB) error {
 	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneSix, milestoneSixStatements...); err != nil {
 		return err
 	}
-	return accounts.UpgradeSchemaTo(ctx, database, milestoneSeven, milestoneSevenStatements...)
+	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneSeven, milestoneSevenStatements...); err != nil {
+		return err
+	}
+	return accounts.UpgradeSchemaTo(ctx, database, milestoneEight, milestoneEightStatements...)
 }
 
 // places is where the panel listens, where it reaches panel-root, where it keeps its files and
-// where it reads the logs of the sites.
+// where it reads the logs of the sites and the root service's copy of its own pair.
 type places struct {
 	listenAddress  string
 	socketPath     string
 	setupCodePath  string
 	tlsFolder      string
 	siteLogsFolder string
+	panelPairFile  string
 }
 
 func main() {
@@ -122,6 +131,7 @@ func main() {
 	databasePath := flag.String("database", defaultDatabasePath, "path of the database file")
 	flag.StringVar(&where.socketPath, "socket", rootapi.SocketPath, "path of the Unix socket of panel-root")
 	flag.StringVar(&where.siteLogsFolder, "site-logs", rootapi.SiteLogsFolder, "folder the web server writes the logs of the sites to")
+	flag.StringVar(&where.panelPairFile, "panel-pair", rootapi.PanelPairFile, "path of the copy of the panel's own certificate and key that panel-root writes")
 	flag.Parse()
 
 	ctx := context.Background()
@@ -163,9 +173,10 @@ func main() {
 	}
 }
 
-// serve answers requests over HTTPS until it fails. Beside that it brings the web server, the
-// name server, the FTP server, the database server and then the mail server in step once, sends the notifications that wait, and once a day it looks at what it also looks
-// at when it starts.
+// serve answers requests over HTTPS until it fails. Beside that it brings the certificates, the
+// web server, the name server, the FTP server, the database server and then the mail server in step once, sends the notifications that wait, and once a day it looks at what it also looks
+// at when it starts. After the start-up runs it looks at the certificates from Let's Encrypt once
+// an hour.
 func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service *accounts.Service, settingsStore *settings.Store, where places) error {
 	panel, err := newServer(ctx, database, store, service, settingsStore, where)
 	if err != nil {
@@ -175,14 +186,23 @@ func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service
 		log.Printf("the certificate of the server's owner is not used: %v", err)
 	}
 	logOwnerCertificateRanOut(panel.certificates)
+	if err := panel.certificates.ReadPanelPair(); err != nil {
+		log.Print(err)
+	}
 	go panel.notifications.Run(ctx)
 	go panel.lostPasswords.Run(ctx)
 	go func() {
+		// First: the mail servers and FTP serve the server's pair, which this run makes when
+		// it is missing.
+		panel.bringInStep(ctx, whatBringsCertificatesInStep, panel.serverCertificates.BringInStep)
 		panel.bringInStep(ctx, whatBringsWebServerInStep, panel.sites.BringInStep)
 		panel.bringInStep(ctx, whatBringsNameServerInStep, panel.zones.BringInStep)
 		panel.bringInStep(ctx, whatBringsFTPServerInStep, panel.ftp.BringInStep)
 		panel.bringInStep(ctx, whatBringsDatabaseServerInStep, panel.databases.BringInStep)
 		panel.bringInStep(ctx, whatBringsMailServerInStep, panel.mail.BringInStep)
+		// Then the first look, which asks Let's Encrypt for the hostname as soon as the server
+		// has the pairs this run kept.
+		panel.lookAtCertificatesEveryHour(ctx)
 	}()
 	go func() {
 		for range time.Tick(timeBetweenLooks) {
@@ -199,21 +219,24 @@ func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service
 // panel is the server that is ready to listen, with what the running program looks after
 // beside it.
 type panel struct {
-	server        *http.Server
-	certificates  *tlscert.Certificates
-	activity      *activity.Log
-	notifications *notify.Service
-	lostPasswords *lostpassword.Service
-	sessions      *signin.Sessions
-	sites         *sites.Service
-	zones         *dns.Service
-	ftp           *ftp.Service
-	databases     *databases.Service
-	mail          *mail.Service
+	server       *http.Server
+	certificates *tlscert.Certificates
+	// serverCertificates keeps the server's two pairs, one of which certificates serves.
+	serverCertificates *certificates.Service
+	activity           *activity.Log
+	notifications      *notify.Service
+	lostPasswords      *lostpassword.Service
+	sessions           *signin.Sessions
+	sites              *sites.Service
+	zones              *dns.Service
+	ftp                *ftp.Service
+	databases          *databases.Service
+	mail               *mail.Service
 }
 
-// What the Activity log calls the five start-up runs.
+// What the Activity log calls the six start-up runs.
 const (
+	whatBringsCertificatesInStep   = "Bring the certificates in step"
 	whatBringsWebServerInStep      = "Bring the web server in step"
 	whatBringsNameServerInStep     = "Bring the name server in step"
 	whatBringsFTPServerInStep      = "Bring the FTP server in step"
@@ -221,7 +244,7 @@ const (
 	whatBringsMailServerInStep     = "Bring the mail server in step"
 )
 
-// bringInStep is what the panel does once when it starts, for the web server, the name server,
+// bringInStep is what the panel does once when it starts, for the certificates, the web server, the name server,
 // the FTP server, the database server and then the mail server: the root service gets what it is
 // to hold, as one Activity entry with its steps. A failure is logged and the panel serves all the
 // same: the sites, the zones, FTP, the databases and the mail answer as they did before.
@@ -244,19 +267,49 @@ func (panel *panel) bringInStep(ctx context.Context, what string, run func(ctx c
 }
 
 // lookAgain is what the running panel does once a day: the certificate it made itself is made
-// anew when it nears its end, an owner's certificate that ran out is named, Activity loses the
-// entries that are older than it keeps them, and the sign-ins whose second step took too long go.
+// anew when it nears its end, the root service keeps the server's two pairs, an owner's
+// certificate that ran out is named, Activity loses the entries that are older than it keeps
+// them, the tries of Let's Encrypt no brake counts go, and the sign-ins whose second step took
+// too long go.
 func (panel *panel) lookAgain(ctx context.Context, hostnames []string) {
 	if err := panel.certificates.KeepSelfSigned(hostnames); err != nil {
 		log.Printf("the self-signed certificate was not made again: %v", err)
+	}
+	if err := panel.serverCertificates.KeepServerCertificate(ctx, nil); err != nil {
+		log.Printf("the server's certificates were not kept: %v", err)
 	}
 	logOwnerCertificateRanOut(panel.certificates)
 	if err := panel.activity.RemoveOld(ctx); err != nil {
 		log.Print(err)
 	}
+	if err := panel.serverCertificates.RemoveOldTries(ctx); err != nil {
+		log.Printf("the old tries of Let's Encrypt were not removed: %v", err)
+	}
 	if err := panel.sessions.RemoveOldPendingSignIns(ctx); err != nil {
 		log.Print(err)
 	}
+}
+
+// lookAtCertificatesEveryHour has the certificates from Let's Encrypt looked at now and then once
+// an hour, each look as Activity entries started by the panel. A look starts only when the one
+// before has ended.
+func (panel *panel) lookAtCertificatesEveryHour(ctx context.Context) {
+	ticks := time.Tick(timeBetweenCertificateLooks)
+	for {
+		panel.serverCertificates.Look(ctx, panel.watchedAsPanel)
+		<-ticks
+	}
+}
+
+// watchedAsPanel is the watcher of a job the panel starts by itself, for an account or, without
+// one, for the server.
+func (panel *panel) watchedAsPanel(what, username string) steps.Watcher {
+	if username == "" {
+		username = activity.ForServer
+	}
+	return panel.activity.Watch(func(string) activity.Entry {
+		return activity.Entry{What: what, For: username, StartedBy: activity.StartedByPanel}
+	})
 }
 
 // newServer brings the panel into a state it can start from and returns the server that is
@@ -338,10 +391,11 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	if isOpen {
 		log.Printf("no account exists yet: open /first-run and give the setup code that is in the file %s", where.setupCodePath)
 	}
-	certificates, err := tlscert.Open(where.tlsFolder, settingsStore.Current().Hostnames(), time.Now)
+	tlsCertificates, err := tlscert.Open(where.tlsFolder, where.panelPairFile, settingsStore.Current().Hostnames(), time.Now)
 	if err != nil {
 		return nil, err
 	}
+	serverCertificates := certificates.New(database, rootService, settingsStore, domains, time.Now, tlsCertificates.ReadPanelPair)
 	tokens := apitokens.New(database, store, time.Now)
 	notifications := notify.New(database, settingsStore, notify.NewSender(notify.PublicTransport()))
 	notifications.CallToMail(mailService.Send)
@@ -371,16 +425,17 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			SiteLogs:        sitelogs.Folder{Path: where.siteLogsFolder, Zone: time.Local},
 			PerlModules:     perlmodules.New(perlmodules.LibraryFolders, time.Now),
 			API:             api.NewHandler(service, tokens, sessions, activityLog, time.Now),
-			KeepCertificate: certificates.KeepSelfSigned,
+			KeepCertificate: tlsCertificates.KeepSelfSigned,
+			Certificates:    serverCertificates,
 			Now:             time.Now,
 			SetupCodePath:   where.setupCodePath,
 		}),
 		ReadTimeout: readTimeout,
 		// Certificates stays empty, so the choice is made anew for every connection.
-		TLSConfig: &tls.Config{GetCertificate: certificates.Choose},
+		TLSConfig: &tls.Config{GetCertificate: tlsCertificates.Choose},
 	}
 	return &panel{
-		server: server, certificates: certificates, activity: activityLog, notifications: notifications, lostPasswords: lostPasswords, sessions: sessions,
+		server: server, certificates: tlsCertificates, serverCertificates: serverCertificates, activity: activityLog, notifications: notifications, lostPasswords: lostPasswords, sessions: sessions,
 		sites: domains, zones: zones, ftp: ftpAccounts, databases: databaseService, mail: mailService,
 	}, nil
 }

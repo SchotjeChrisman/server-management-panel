@@ -8,7 +8,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -155,14 +154,13 @@ func startTestServer(t *testing.T, data testData) (address string, client *http.
 	go server.ServeTLS(listener, "", "")
 	t.Cleanup(func() { server.Close() })
 
-	selfSigned, err := os.ReadFile(filepath.Join(where.tlsFolder, "self-signed.pem"))
+	// The self-signed pair is in panel-web's memory alone: a connection that asks for no name gets it.
+	selfSigned, err := panel.certificates.Choose(&tls.ClientHelloInfo{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	trusted := x509.NewCertPool()
-	if !trusted.AppendCertsFromPEM(selfSigned) {
-		t.Fatal("self-signed.pem holds no certificate")
-	}
+	trusted.AddCert(selfSigned.Leaf)
 	dialPanel := func(ctx context.Context, network, _ string) (net.Conn, error) {
 		// Whatever name is asked for, the connection goes to the test server.
 		return (&net.Dialer{}).DialContext(ctx, network, listener.Addr().String())

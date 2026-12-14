@@ -40,10 +40,16 @@ func newTestClock() *testClock {
 	return &testClock{now: start}
 }
 
+// panelPairName is the file of the panel's pair in the folder of a test.
+const panelPairName = "panel-pair.pem"
+
 func open(t *testing.T, folder string, clock *testClock, hostnames ...string) *Certificates {
 	t.Helper()
-	certificates, err := Open(folder, hostnames, clock.Now)
+	certificates, err := Open(folder, filepath.Join(folder, panelPairName), hostnames, clock.Now)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := certificates.ReadPanelPair(); err != nil {
 		t.Fatal(err)
 	}
 	return certificates
@@ -76,11 +82,6 @@ func TestOpenMakesTheSelfSignedPair(t *testing.T) {
 	if mode := modeOf(t, folder); mode != 0o700 {
 		t.Errorf("the folder has mode %o, want 700", mode)
 	}
-	for _, file := range []string{selfSignedCertificateFile, selfSignedKeyFile} {
-		if mode := modeOf(t, filepath.Join(folder, file)); mode != 0o600 {
-			t.Errorf("%s has mode %o, want 600", file, mode)
-		}
-	}
 
 	key, isECDSA := leaf.PublicKey.(*ecdsa.PublicKey)
 	if !isECDSA || key.Curve != elliptic.P256() {
@@ -110,64 +111,70 @@ func TestOpenMakesTheSelfSignedPair(t *testing.T) {
 
 func TestSelfSignedPairIsKeptOrMadeAgain(t *testing.T) {
 	end := start.Add(-time.Hour).Add(365 * day)
-	writeGarbage := func(file string) func(t *testing.T, folder string) {
-		return func(t *testing.T, folder string) {
-			if err := os.WriteFile(filepath.Join(folder, file), []byte("not a certificate"), 0o600); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
 	tests := []struct {
 		name      string
-		before    func(t *testing.T, folder string)
 		moment    time.Time
 		hostnames []string
 		wantKept  bool
 	}{
-		{"the same names, a day later", nil, start.Add(day), []string{"panel.example.com"}, true},
-		{"31 days before its end", nil, end.Add(-31 * day), []string{"panel.example.com"}, true},
-		{"30 days before its end", nil, end.Add(-30 * day), []string{"panel.example.com"}, false},
-		{"after its end", nil, end.Add(day), []string{"panel.example.com"}, false},
-		{"another hostname", nil, start.Add(day), []string{"other.example.com"}, false},
-		{"a previous hostname beside it", nil, start.Add(day), []string{"panel.example.com", "old.example.com"}, false},
-		{"no hostname any more", nil, start.Add(day), nil, false},
-		{"the certificate file is missing", func(t *testing.T, folder string) {
-			if err := os.Remove(filepath.Join(folder, selfSignedCertificateFile)); err != nil {
-				t.Fatal(err)
-			}
-		}, start.Add(day), []string{"panel.example.com"}, false},
-		{"the certificate file cannot be read", writeGarbage(selfSignedCertificateFile), start.Add(day), []string{"panel.example.com"}, false},
-		{"the key file cannot be read", writeGarbage(selfSignedKeyFile), start.Add(day), []string{"panel.example.com"}, false},
+		{"the same names, a day later", start.Add(day), []string{"panel.example.com"}, true},
+		{"31 days before its end", end.Add(-31 * day), []string{"panel.example.com"}, true},
+		{"30 days before its end", end.Add(-30 * day), []string{"panel.example.com"}, false},
+		{"after its end", end.Add(day), []string{"panel.example.com"}, false},
+		{"another hostname", start.Add(day), []string{"other.example.com"}, false},
+		{"a previous hostname beside it", start.Add(day), []string{"panel.example.com", "old.example.com"}, false},
+		{"no hostname any more", start.Add(day), nil, false},
 	}
 	for _, test := range tests {
-		folder := t.TempDir()
 		clock := newTestClock()
-		first := selfSignedOf(t, open(t, folder, clock, "panel.example.com"))
-		if test.before != nil {
-			test.before(t, folder)
-		}
+		certificates := open(t, t.TempDir(), clock, "panel.example.com")
+		first := selfSignedOf(t, certificates)
 		clock.set(test.moment)
 
-		afterRestart := selfSignedOf(t, open(t, folder, clock, test.hostnames...))
-		if isKept := afterRestart.SerialNumber.Cmp(first.SerialNumber) == 0; isKept != test.wantKept {
-			t.Errorf("%s: at the start the pair was kept: %v, want %v", test.name, isKept, test.wantKept)
+		if err := certificates.KeepSelfSigned(test.hostnames); err != nil {
+			t.Fatal(err)
 		}
-		if want := selfSignedNames(test.hostnames); !slices.Equal(afterRestart.DNSNames, want) {
-			t.Errorf("%s: for the names %v, want %v", test.name, afterRestart.DNSNames, want)
+		looked := selfSignedOf(t, certificates)
+		if isKept := looked.SerialNumber.Cmp(first.SerialNumber) == 0; isKept != test.wantKept {
+			t.Errorf("%s: the pair was kept: %v, want %v", test.name, isKept, test.wantKept)
 		}
-		if afterRestart.NotAfter.Sub(test.moment) <= 30*day {
-			t.Errorf("%s: the pair in use ends at %s, within 30 days of %s", test.name, afterRestart.NotAfter, test.moment)
+		if want := selfSignedNames(test.hostnames); !slices.Equal(looked.DNSNames, want) {
+			t.Errorf("%s: for the names %v, want %v", test.name, looked.DNSNames, want)
 		}
-		for _, file := range []string{selfSignedCertificateFile, selfSignedKeyFile} {
-			if mode := modeOf(t, filepath.Join(folder, file)); mode != 0o600 {
-				t.Errorf("%s: %s has mode %o, want 600", test.name, file, mode)
-			}
+		if looked.NotAfter.Sub(test.moment) <= 30*day {
+			t.Errorf("%s: the pair in use ends at %s, within 30 days of %s", test.name, looked.NotAfter, test.moment)
 		}
-		// What is in use is what the files hold: the next start reads the same pair.
-		again := selfSignedOf(t, open(t, folder, clock, test.hostnames...))
-		if again.SerialNumber.Cmp(afterRestart.SerialNumber) != 0 {
-			t.Errorf("%s: the next start made the pair once more", test.name)
+	}
+}
+
+// Rule: panel-web keeps its self-signed pair in memory, so the panel user can read no key file
+// but the panel's copy: it writes no file of it, also when it makes the pair again, and removes
+// the two files an earlier version kept in the folder.
+func TestTheSelfSignedPairIsInNoFile(t *testing.T) {
+	folder := t.TempDir()
+	certificatePEM, keyPEM, err := NewPair([]string{"panel.example.com"}, nil, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for file, content := range map[string][]byte{selfSignedCertificateFile: certificatePEM, selfSignedKeyFile: keyPEM} {
+		if err := os.WriteFile(filepath.Join(folder, file), content, 0o600); err != nil {
+			t.Fatal(err)
 		}
+	}
+	certificates := open(t, folder, newTestClock(), "panel.example.com")
+	if err := certificates.KeepSelfSigned([]string{"new.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if leaf := selfSignedOf(t, certificates); leaf.VerifyHostname("new.example.com") != nil {
+		t.Errorf("the self-signed pair in use is for %v, want it made again for the new name", leaf.DNSNames)
+	}
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Errorf("the folder holds %v, want no file", entries)
 	}
 }
 
@@ -379,5 +386,136 @@ func TestSelfSignedNames(t *testing.T) {
 	// The addresses are what a browser on the server itself, or through a tunnel, asks for.
 	if !loopbackAddresses[0].Equal(net.ParseIP("127.0.0.1")) || !loopbackAddresses[1].Equal(net.ParseIP("::1")) {
 		t.Errorf("the loopback addresses are %v", loopbackAddresses)
+	}
+}
+
+// putPanelPair writes the panel's pair as the root service copies it: key and certificate in one
+// file, for one name, made at the moment given.
+func putPanelPair(t *testing.T, folder, name string, madeAt time.Time) {
+	t.Helper()
+	certificatePEM, keyPEM, err := NewPair([]string{name}, nil, madeAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(folder, panelPairName), append(keyPEM, certificatePEM...), 0o640); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Rule: per connection the owner's pair answers, then the panel's pair, then the self-signed one;
+// a pair answers only when it loaded, is valid at that moment and covers the name asked for.
+func TestWhichOfTheThreePairsAConnectionGets(t *testing.T) {
+	const (
+		owner      = "owner"
+		panel      = "panel"
+		selfSigned = "self-signed"
+	)
+	// Each pair is valid from an hour before start for 365 days.
+	end := start.Add(-time.Hour).Add(365 * day)
+	tests := []struct {
+		name        string
+		ownerName   string
+		panelName   string
+		nameAsked   string
+		moment      time.Time
+		wantAnswers string
+	}{
+		{"both cover the name", "panel.example.com", "panel.example.com", "panel.example.com", start, owner},
+		{"the owner's covers another name", "other.example.com", "panel.example.com", "panel.example.com", start, panel},
+		{"no owner's pair", "", "panel.example.com", "panel.example.com", start, panel},
+		{"neither covers the name", "other.example.com", "other.example.com", "panel.example.com", start, selfSigned},
+		{"no panel's pair", "", "", "panel.example.com", start, selfSigned},
+		{"localhost", "", "panel.example.com", "localhost", start, selfSigned},
+		{"no name", "", "panel.example.com", "", start, selfSigned},
+		{"the panel's in its last second", "", "panel.example.com", "panel.example.com", end, panel},
+		{"the panel's run out", "", "panel.example.com", "panel.example.com", end.Add(time.Second), selfSigned},
+		{"the panel's not valid yet", "", "panel.example.com", "panel.example.com", start.Add(-2 * time.Hour), selfSigned},
+		{"the owner's run out, the panel's made later", "panel.example.com", "panel.example.com", "panel.example.com", end.Add(time.Second), selfSigned},
+	}
+	for _, test := range tests {
+		folder := t.TempDir()
+		if test.ownerName != "" {
+			putOwnerPair(t, folder, test.ownerName, start)
+		}
+		if test.panelName != "" {
+			putPanelPair(t, folder, test.panelName, start)
+		}
+		clock := newTestClock()
+		certificates := open(t, folder, clock, "panel.example.com")
+		ownerPair, panelPair := certificates.owner, certificates.panel.Load()
+		clock.set(test.moment)
+
+		chosen, err := certificates.Choose(&tls.ClientHelloInfo{ServerName: test.nameAsked})
+		if err != nil || chosen == nil {
+			t.Fatalf("%s: no certificate: %v", test.name, err)
+		}
+		answered := selfSigned
+		switch chosen {
+		case ownerPair:
+			answered = owner
+		case panelPair:
+			answered = panel
+		}
+		if answered != test.wantAnswers {
+			t.Errorf("%s: the %s pair answered, want the %s one", test.name, answered, test.wantAnswers)
+		}
+	}
+}
+
+// Rule: the panel's pair is read again while the panel runs: a new one answers from then on, one
+// that is gone or does not load steps aside, and only a file that does not load is an error.
+func TestThePanelsPairIsReadAgain(t *testing.T) {
+	folder := t.TempDir()
+	clock := newTestClock()
+	certificates := open(t, folder, clock, "panel.example.com")
+	panelPairOf := func() *tls.Certificate {
+		t.Helper()
+		chosen, err := certificates.Choose(&tls.ClientHelloInfo{ServerName: "panel.example.com"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(chosen.Leaf.DNSNames, loopbackName) {
+			return nil
+		}
+		return chosen
+	}
+	if panelPairOf() != nil {
+		t.Fatal("a pair answers before the root service copied one")
+	}
+
+	putPanelPair(t, folder, "panel.example.com", start)
+	if err := certificates.ReadPanelPair(); err != nil {
+		t.Fatal(err)
+	}
+	first := panelPairOf()
+	if first == nil {
+		t.Fatal("the copied pair does not answer after it was read")
+	}
+	putPanelPair(t, folder, "panel.example.com", start)
+	if err := certificates.ReadPanelPair(); err != nil {
+		t.Fatal(err)
+	}
+	if second := panelPairOf(); second == nil || second.Leaf.SerialNumber.Cmp(first.Leaf.SerialNumber) == 0 {
+		t.Error("the pair copied anew does not answer after it was read")
+	}
+
+	if err := os.WriteFile(filepath.Join(folder, panelPairName), []byte("not a pair"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	if err := certificates.ReadPanelPair(); err == nil {
+		t.Error("a pair that does not load gave no error")
+	}
+	if panelPairOf() != nil {
+		t.Error("a pair that does not load still answers")
+	}
+
+	if err := os.Remove(filepath.Join(folder, panelPairName)); err != nil {
+		t.Fatal(err)
+	}
+	if err := certificates.ReadPanelPair(); err != nil {
+		t.Errorf("a pair that is not there gave %v, want no error", err)
+	}
+	if panelPairOf() != nil {
+		t.Error("a pair that is gone still answers")
 	}
 }

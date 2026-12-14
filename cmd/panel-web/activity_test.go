@@ -124,6 +124,49 @@ func TestStartUpRunIsWrittenToActivity(t *testing.T) {
 	}
 }
 
+// Rule: before the web server's, the start-up run of the certificates is written to Activity as
+// "Bring the certificates in step", started by the panel, with its one step. Here no root service
+// listens, so it fails.
+func TestStartUpRunOfTheCertificatesIsWrittenToActivity(t *testing.T) {
+	data := openTestData(t, t.TempDir())
+	anyUsername := func(string) error { return nil }
+	panel := startedPanel(t, data, accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now))
+
+	panel.bringInStep(context.Background(), whatBringsCertificatesInStep, panel.serverCertificates.BringInStep)
+
+	entry, found := entriesOf(t, panel.activity)[whatBringsCertificatesInStep]
+	if !found || entry.What != "Bring the certificates in step" || entry.For != activity.ForServer || entry.StartedBy != activity.StartedByPanel || entry.Result != activity.Failed {
+		t.Fatalf("the entry of the start-up run is %+v, want it for the server, started by the panel and failed", entry)
+	}
+	steps, err := panel.activity.Steps(context.Background(), entry.Number)
+	if err != nil || len(steps) != 1 || steps[0].Phrase != "Keep the certificates of the server and the panel" || steps[0].State != activity.StepFailed {
+		t.Errorf("the steps of the run are %+v, %v, want the one step failed", steps, err)
+	}
+}
+
+// Rule: a job the hourly look starts is an entry started by the panel, for the account it names
+// or, without one, for the server.
+func TestJobsOfTheLookAreWrittenAsThePanels(t *testing.T) {
+	data := openTestData(t, t.TempDir())
+	anyUsername := func(string) error { return nil }
+	panel := startedPanel(t, data, accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now))
+	ctx := context.Background()
+
+	for what, username := range map[string]string{"Request certificate for web-01.example.net": "", "Renew certificate for example.org": "alice"} {
+		watcher := panel.watchedAsPanel(what, username)
+		watcher.Begin(ctx, "", []string{"a step"})
+		watcher.End(ctx, false)
+	}
+
+	entries := entriesOf(t, panel.activity)
+	if entry := entries["Request certificate for web-01.example.net"]; entry.For != activity.ForServer || entry.StartedBy != activity.StartedByPanel {
+		t.Errorf("the hostname's entry is %+v", entry)
+	}
+	if entry := entries["Renew certificate for example.org"]; entry.For != "alice" || entry.StartedBy != activity.StartedByPanel {
+		t.Errorf("the domain's entry is %+v", entry)
+	}
+}
+
 // Rule: a start-up run that fails before its first step is written to Activity as failed all
 // the same.
 func TestStartUpRunThatDoesNotBeginIsWrittenToActivity(t *testing.T) {

@@ -222,9 +222,10 @@ func TestServedPanelBringsTheDatabaseServerInStepAtStart(t *testing.T) {
 	}
 }
 
-// The start of the served panel brings the mail server in step after the database server: with a
-// hostname set the configuration files are written, then the mail of every finished domain, then
-// the own mailbox of every account is locked or opened.
+// The start of the served panel keeps the server's certificates before anything else, and brings
+// the mail server in step after the database server: with a hostname set the configuration files
+// are written, then the mail of every finished domain, then the own mailbox of every account is
+// locked or opened.
 func TestServedPanelBringsTheMailServerInStepAtStart(t *testing.T) {
 	ctx, stop := context.WithCancel(context.Background())
 	t.Cleanup(stop)
@@ -247,8 +248,9 @@ func TestServedPanelBringsTheMailServerInStepAtStart(t *testing.T) {
 	for {
 		if asked, _ := root.askedSince(0); slices.Contains(asked, rootapi.LockMainMailbox) {
 			writeServer, lockMailbox := slices.Index(asked, rootapi.WriteMailServer), slices.Index(asked, rootapi.LockMainMailbox)
-			if !isInOrder(slices.Index(asked, rootapi.WriteDefaultSites), writeServer, lockMailbox) {
-				t.Errorf("the start asked the root service for %q, want the web server first, then the mail server configuration, then the mailboxes", asked)
+			certificates, defaultSites := slices.Index(asked, rootapi.KeepServerCertificate), slices.Index(asked, rootapi.WriteDefaultSites)
+			if !isInOrder(certificates, defaultSites, writeServer, lockMailbox) {
+				t.Errorf("the start asked the root service for %q, want the certificates first, then the web server, then the mail server configuration, then the mailboxes", asked)
 			}
 			return
 		}

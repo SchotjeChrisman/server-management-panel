@@ -1,8 +1,9 @@
 // Package tlscert holds the certificates the panel answers HTTPS with: a self-signed pair it
-// makes and renews itself, and a pair the server's owner may put beside it. It decides for every
-// connection which of the two answers.
+// makes and renews itself and keeps in memory only, a pair the server's owner may put beside it,
+// and the panel's pair for the hostname, which the root service keeps and copies for it. It
+// decides for every connection which of the three answers.
 //
-//	tlscert.go      the folder, the two pairs and the choice between them
+//	tlscert.go      the folder, the three pairs and the choice between them
 //	selfsigned.go   making the self-signed pair, and when it must be made again
 package tlscert
 
@@ -21,7 +22,10 @@ import (
 // Folder is where the certificate files live on the server.
 const Folder = "/var/lib/server-panel/tls"
 
-// The files in the folder. The owner's pair is read when the panel starts and never written.
+// The files in the folder. The owner's pair is read when the panel starts and never written. The
+// self-signed pair was kept in the folder before the root service kept the panel's pair; the
+// panel removes those two files, since the only key file panel-web reads of its own is the
+// panel's pair.
 const (
 	selfSignedCertificateFile = "self-signed.pem"
 	selfSignedKeyFile         = "self-signed.key"
@@ -29,16 +33,18 @@ const (
 	ownerKeyFile              = "key.pem"
 )
 
-// The folder and its files are the program's own: nobody else reads the keys.
-const (
-	folderMode = 0o700
-	fileMode   = 0o600
-)
+// The folder is the program's own: nobody else reads the owner's key.
+const folderMode = 0o700
 
-// Certificates holds the two pairs. Its Choose is tls.Config.GetCertificate.
+// Certificates holds the three pairs. Its Choose is tls.Config.GetCertificate.
 type Certificates struct {
-	folder string
-	now    func() time.Time
+	now func() time.Time
+
+	// panelPairFile is the root service's copy of the panel's pair, which is read again while
+	// the panel runs. panel is nil while that file is missing or does not load, and is replaced
+	// as a whole.
+	panelPairFile string
+	panel         atomic.Pointer[tls.Certificate]
 
 	// selfSigned is replaced as a whole, so a connection gets the old or the new one, never half.
 	selfSigned atomic.Pointer[tls.Certificate]
@@ -50,20 +56,20 @@ type Certificates struct {
 	ownerLoadError error
 }
 
-// Open makes the folder when it is not there, reads the owner's pair, and reads the self-signed
-// pair or makes it for the hostnames the panel answers under (localhost and the loopback
-// addresses are always among its names). now is the clock.
-func Open(folder string, hostnames []string, now func() time.Time) (*Certificates, error) {
+// Open makes the folder when it is not there, reads the owner's pair, removes the self-signed
+// pair an earlier version kept there, and makes the self-signed pair for the hostnames the panel
+// answers under (localhost and the loopback addresses are always among its names). The panel's
+// pair is the file panelPairFile, which ReadPanelPair reads, at start too. now is the clock.
+func Open(folder, panelPairFile string, hostnames []string, now func() time.Time) (*Certificates, error) {
 	if err := os.MkdirAll(folder, folderMode); err != nil {
 		return nil, fmt.Errorf("make the folder of the certificates: %w", err)
 	}
-	certificates := &Certificates{folder: folder, now: now}
+	certificates := &Certificates{now: now, panelPairFile: panelPairFile}
 	certificates.owner, certificates.ownerLoadError = loadOwnerPair(folder)
-
-	// A pair that is missing or cannot be read is made again like one that has run out.
-	stored, err := tls.LoadX509KeyPair(filepath.Join(folder, selfSignedCertificateFile), filepath.Join(folder, selfSignedKeyFile))
-	if err == nil {
-		certificates.selfSigned.Store(&stored)
+	for _, file := range []string{selfSignedKeyFile, selfSignedCertificateFile} {
+		if err := os.Remove(filepath.Join(folder, file)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("remove the self-signed pair an earlier version kept: %w", err)
+		}
 	}
 	if err := certificates.KeepSelfSigned(hostnames); err != nil {
 		return nil, err
@@ -110,49 +116,47 @@ func (certificates *Certificates) KeepSelfSigned(hostnames []string) error {
 	if err != nil {
 		return fmt.Errorf("read the self-signed certificate that was just made: %w", err)
 	}
-	if err := certificates.writeFile(selfSignedCertificateFile, certificatePEM); err != nil {
-		return err
-	}
-	if err := certificates.writeFile(selfSignedKeyFile, keyPEM); err != nil {
-		return err
-	}
 	certificates.selfSigned.Store(&made)
 	return nil
 }
 
-func (certificates *Certificates) writeFile(name string, content []byte) error {
-	path := filepath.Join(certificates.folder, name)
-	// Removed first: a file that is already there would keep the mode it has.
-	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return fmt.Errorf("replace %s: %w", path, err)
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileMode)
+// ReadPanelPair reads the panel's pair: when the panel starts, and again after the root service
+// may have copied a new one. A file that is not there is no error; one that does not load is not
+// used, and the error says why.
+func (certificates *Certificates) ReadPanelPair() error {
+	pair, err := tls.LoadX509KeyPair(certificates.panelPairFile, certificates.panelPairFile)
 	if err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
+		certificates.panel.Store(nil)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		return fmt.Errorf("read the panel's certificate %s: %w", certificates.panelPairFile, err)
 	}
-	_, err = file.Write(content)
-	if err := errors.Join(err, file.Close()); err != nil {
-		return fmt.Errorf("write %s: %w", path, err)
-	}
+	certificates.panel.Store(&pair)
 	return nil
 }
 
-// Choose returns the certificate for one connection: the owner's when it loaded, is valid at
-// this moment and is valid for the name the client asks for, and the self-signed one in every
-// other case. So an owner's certificate that runs out, or a hostname it does not cover, falls
-// back to the self-signed one without a restart.
+// Choose returns the certificate for one connection: of the owner's and then the panel's pair,
+// the first that loaded, is valid at this moment and is valid for the name the client asks for,
+// and the self-signed one in every other case. So the owner's pair keeps its place, localhost
+// keeps the self-signed one, and a pair that runs out, or a hostname it does not cover, steps
+// aside without a restart.
 func (certificates *Certificates) Choose(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
-	if certificates.ownerAnswers(hello.ServerName, certificates.now()) {
-		return certificates.owner, nil
+	now := certificates.now()
+	for _, pair := range []*tls.Certificate{certificates.owner, certificates.panel.Load()} {
+		if answers(pair, hello.ServerName, now) {
+			return pair, nil
+		}
 	}
 	return certificates.selfSigned.Load(), nil
 }
 
-func (certificates *Certificates) ownerAnswers(nameAsked string, now time.Time) bool {
-	if certificates.owner == nil || nameAsked == "" {
+// answers says whether a pair is there, valid at this moment and valid for the name asked.
+func answers(pair *tls.Certificate, nameAsked string, now time.Time) bool {
+	if pair == nil || nameAsked == "" {
 		return false
 	}
-	leaf := certificates.owner.Leaf
+	leaf := pair.Leaf
 	if now.Before(leaf.NotBefore) || now.After(leaf.NotAfter) {
 		return false
 	}
