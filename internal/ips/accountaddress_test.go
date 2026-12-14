@@ -218,6 +218,25 @@ func TestAddressOf(t *testing.T) {
 	}
 }
 
+// Rule: only a user that has its address for itself owns one; an address shared by one account
+// alone, the server's address and no address are not owned.
+func TestOwnedAddressOf(t *testing.T) {
+	ctx := context.Background()
+	fixture := newFixture(t)
+	fixture.put(
+		Address{Address: serverAddress, Status: Server, Accounts: []string{"carol"}},
+		Address{Address: second, Status: Shared, Reseller: "hostco", Accounts: []string{"hostco"}},
+		Address{Address: third, Status: Owned, Reseller: "hostco", Accounts: []string{"alice"}},
+	)
+	want := map[string]string{"alice": third, "hostco": "", "carol": "", "boss": "", "bobby": ""}
+	for username, address := range want {
+		got, isOwned, err := fixture.service.OwnedAddressOf(ctx, fixture.account(username))
+		if err != nil || got != address || isOwned != (address != "") {
+			t.Errorf("the owned address of %s is %q, %v, %v; want %q", username, got, isOwned, err, address)
+		}
+	}
+}
+
 // Rule: deleting a user frees an address it owned, which stays its reseller's. Deleting a
 // reseller, after its users, unassigns its addresses and sets them free. After that the rows of
 // the accounts can go.

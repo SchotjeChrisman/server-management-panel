@@ -29,6 +29,21 @@ func (service *Service) AddressOf(ctx context.Context, account accounts.Account)
 	return "", false, nil
 }
 
+// OwnedAddressOf returns the address a user has for itself; isOwned is false when the account
+// shares its address, or has none.
+func (service *Service) OwnedAddressOf(ctx context.Context, account accounts.Account) (address string, isOwned bool, err error) {
+	all, err := listed(ctx, service.database)
+	if err != nil {
+		return "", false, err
+	}
+	for _, row := range all {
+		if row.Status == Owned && slices.Contains(row.Accounts, account.Username) {
+			return row.Address, true, nil
+		}
+	}
+	return "", false, nil
+}
+
 // ChoicesFor lists the addresses the Create account form offers for a new user of creator: the
 // server's when the creator's accounts may use it, each of its shared ones and each of its free ones.
 func (service *Service) ChoicesFor(ctx context.Context, creator accounts.Account) ([]Address, error) {
