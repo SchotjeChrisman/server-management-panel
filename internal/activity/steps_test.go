@@ -183,6 +183,32 @@ func TestStopEndsAJobBeforeItsNextStep(t *testing.T) {
 	}
 }
 
+// Rule: a step that can end early, such as a long job between its progress lines, sees the mark
+// while it runs and ends the entry as stopped.
+func TestALongStepSeesTheStopMarkWhileItRuns(t *testing.T) {
+	ctx := context.Background()
+	log := newTestLog(t)
+	watcher, entry := log.watchAdd(t, "example.org")
+	watcher.StepStarts(ctx, 0)
+	if watcher.IsStopAsked(ctx) {
+		t.Fatal("the stop mark is seen although nobody asked")
+	}
+	if err := log.Stop(ctx, entry.Number, "boss"); err != nil {
+		t.Fatal(err)
+	}
+	if !watcher.IsStopAsked(ctx) {
+		t.Fatal("the stop mark is not seen while the step runs")
+	}
+	watcher.StepEnded(ctx, 0, []string{"ended early"}, true)
+	watcher.EndStopped(ctx)
+	if got := log.mustFind(t, entry.Number); got.Result != Stopped {
+		t.Errorf("the entry ends as %s, want stopped", got.Result)
+	}
+	if states := log.states(t, entry.Number); states != "failed, not done, not done" {
+		t.Errorf("the steps are %q", states)
+	}
+}
+
 // Rule: only a running entry is marked, and once.
 func TestStopLeavesAnEntryAloneThatDoesNotRun(t *testing.T) {
 	ctx := context.Background()

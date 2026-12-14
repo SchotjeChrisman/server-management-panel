@@ -37,6 +37,12 @@ func (watcher *Watcher) HasBegun() bool {
 	return watcher.hasBegun
 }
 
+// Entry is the number of the entry of the job that was begun last; 0 before the first and when
+// it could not be written.
+func (watcher *Watcher) Entry() int64 {
+	return watcher.number
+}
+
 // Begin writes the running entry of a job that is about to do these steps, each waiting.
 func (watcher *Watcher) Begin(ctx context.Context, subject string, steps []string) {
 	entry := watcher.entryOf(subject)
@@ -113,6 +119,28 @@ func (watcher *Watcher) End(ctx context.Context, hasFailed bool) {
 	}
 	watcher.update(ctx, func(ctx context.Context, transaction *sql.Tx) error {
 		return watcher.end(ctx, transaction, result)
+	})
+}
+
+// IsStopAsked looks at the stop mark while a step runs, for a step that can end early, such as a
+// long job between two of its progress lines. Without an entry nobody can ask.
+func (watcher *Watcher) IsStopAsked(ctx context.Context) bool {
+	if watcher.number == 0 {
+		return false
+	}
+	var isAsked bool
+	const statement = "SELECT stop_asked FROM activity WHERE id = ?"
+	if err := watcher.entries.database.QueryRowContext(context.WithoutCancel(ctx), statement, watcher.number).Scan(&isAsked); err != nil {
+		log.Printf("the stop mark of activity entry %d was not read: %v", watcher.number, err)
+		return false
+	}
+	return isAsked
+}
+
+// EndStopped ends a job whose step ended early because a stop was asked.
+func (watcher *Watcher) EndStopped(ctx context.Context) {
+	watcher.update(ctx, func(ctx context.Context, transaction *sql.Tx) error {
+		return watcher.end(ctx, transaction, Stopped)
 	})
 }
 
