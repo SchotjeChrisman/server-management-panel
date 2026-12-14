@@ -47,38 +47,63 @@ type Line struct {
 	Progress *BackupProgress `json:"progress,omitzero"`
 	// Bandwidth is a part of what read_bandwidth counted (usage.go).
 	Bandwidth []BandwidthEntry `json:"bandwidth,omitzero"`
+	// Processes and Messages are parts of what read_processes and read_mail_queue read
+	// (monitoring.go).
+	Processes []ProcessEntry  `json:"processes,omitzero"`
+	Messages  []QueuedMessage `json:"messages,omitzero"`
 }
 
 // IsPiece says whether the line is a piece of content and nothing else.
 func (line Line) IsPiece() bool {
-	return len(line.Data) > 0 && line.Entries == nil && line.Progress == nil && line.Bandwidth == nil && line.isNoAnswer()
+	return len(line.Data) > 0 && line.contentKinds() == 1 && line.isNoAnswer()
 }
 
 // IsEntries says whether the line is a part of a listing and nothing else.
 func (line Line) IsEntries() bool {
-	return len(line.Entries) > 0 && line.Data == nil && line.Progress == nil && line.Bandwidth == nil && line.isNoAnswer()
+	return len(line.Entries) > 0 && line.contentKinds() == 1 && line.isNoAnswer()
 }
 
 // IsProgress says whether the line is a progress line of a long job and nothing else.
 func (line Line) IsProgress() bool {
-	return line.Progress != nil && line.Data == nil && line.Entries == nil && line.Bandwidth == nil && line.isNoAnswer()
+	return line.Progress != nil && line.contentKinds() == 1 && line.isNoAnswer()
 }
 
 // IsBandwidth says whether the line is a part of what read_bandwidth counted and nothing else.
 func (line Line) IsBandwidth() bool {
-	return len(line.Bandwidth) > 0 && line.Data == nil && line.Entries == nil && line.Progress == nil && line.isNoAnswer()
+	return len(line.Bandwidth) > 0 && line.contentKinds() == 1 && line.isNoAnswer()
+}
+
+// IsProcesses says whether the line is a part of what read_processes read and nothing else.
+func (line Line) IsProcesses() bool {
+	return len(line.Processes) > 0 && line.contentKinds() == 1 && line.isNoAnswer()
+}
+
+// IsMessages says whether the line is a part of what read_mail_queue read and nothing else.
+func (line Line) IsMessages() bool {
+	return len(line.Messages) > 0 && line.contentKinds() == 1 && line.isNoAnswer()
 }
 
 // IsEnd says whether the line is the web part's last line of write_file.
 func (line Line) IsEnd() bool {
-	return line.End && !line.OK && line.Error == "" && line.Output == nil && line.Result == nil && line.Data == nil &&
-		line.Entries == nil && line.Progress == nil && line.Bandwidth == nil
+	return line.End && !line.OK && line.Error == "" && line.Output == nil && line.Result == nil && line.contentKinds() == 0
 }
 
-// IsAnswer says whether the line is an answer: it holds no content, no entries, no progress and no
-// bandwidth.
+// IsAnswer says whether the line is an answer: it holds no content of any kind.
 func (line Line) IsAnswer() bool {
-	return line.Data == nil && line.Entries == nil && line.Progress == nil && line.Bandwidth == nil
+	return line.contentKinds() == 0
+}
+
+// contentKinds counts the kinds of content the line holds; a line of content holds one.
+func (line Line) contentKinds() int {
+	kinds := 0
+	for _, isHeld := range []bool{
+		line.Data != nil, line.Entries != nil, line.Progress != nil, line.Bandwidth != nil, line.Processes != nil, line.Messages != nil,
+	} {
+		if isHeld {
+			kinds++
+		}
+	}
+	return kinds
 }
 
 func (line Line) isNoAnswer() bool {

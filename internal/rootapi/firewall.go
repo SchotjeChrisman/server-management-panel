@@ -55,11 +55,13 @@ type FTPSignInFailures struct {
 // MaxFTPSignInFailures is how many failures one read answers at most.
 const MaxFTPSignInFailures = 2000
 
-// FTPSignInFailure is a failed FTP sign-in: its moment in seconds since 1970 and the address it
-// came from, as netip.Addr.String writes it.
+// FTPSignInFailure is a failed FTP sign-in: its moment in seconds since 1970, the address it
+// came from, as netip.Addr.String writes it, and the name typed when it passes
+// monitorrules.IsKeptSignInName, else empty.
 type FTPSignInFailure struct {
 	MomentUnix int64  `json:"moment_unix"`
 	Address    string `json:"address"`
+	Name       string `json:"name"`
 }
 
 // ReadFTPSignInFailures reads the failed sign-ins in ProFTPD's log and the one before it.

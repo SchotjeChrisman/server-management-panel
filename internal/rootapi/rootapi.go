@@ -179,6 +179,19 @@ const (
 	CountDiskUsage        Operation = "count_disk_usage"
 	ReadFileSystems       Operation = "read_file_systems"
 
+	// The operations of monitoring (monitoring.go).
+	ReadProcesses      Operation = "read_processes"
+	StopProcess        Operation = "stop_process"
+	ReadDatabaseStatus Operation = "read_database_status"
+	StopDatabaseQuery  Operation = "stop_database_query"
+	ReadMailQueue      Operation = "read_mail_queue"
+	SendQueuedMail     Operation = "send_queued_mail"
+	RemoveQueuedMail   Operation = "remove_queued_mail"
+	WriteMailHolds     Operation = "write_mail_holds"
+	ReadMailLog        Operation = "read_mail_log"
+	ReadSignIns        Operation = "read_sign_ins"
+	ReadDiskHealth     Operation = "read_disk_health"
+
 	// The operations of Panel updates (panelupdate.go).
 	StagePanelUpdate Operation = "stage_panel_update"
 	ReadPanelUpdate  Operation = "read_panel_update"

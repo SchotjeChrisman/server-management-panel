@@ -114,13 +114,16 @@ type FileSystems struct {
 	Rows []FileSystem `json:"rows"`
 }
 
-// FileSystem is a mounted file system on a disk, in bytes.
+// FileSystem is a mounted file system on a disk, in bytes, with its inodes; a file system that
+// counts no inodes has 0 of both.
 type FileSystem struct {
 	Source         string `json:"source"`
 	Type           string `json:"type"`
 	SizeBytes      uint64 `json:"size_bytes"`
 	UsedBytes      uint64 `json:"used_bytes"`
 	AvailableBytes uint64 `json:"available_bytes"`
+	Inodes         uint64 `json:"inodes"`
+	InodesUsed     uint64 `json:"inodes_used"`
 	MountPoint     string `json:"mount_point"`
 }
 
