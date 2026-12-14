@@ -35,6 +35,9 @@ ReadWritePaths=-/var/lib/server-panel-acme/request
 # deployment and the runs and storage keys of the server's backups, and starts the two units of
 # install-backups-cron-git.sh for the work that needs the network. The "-" as above.
 ReadWritePaths=-/var/spool/cron/crontabs -/var/lib/server-panel-deploy -/var/lib/server-panel-backups
+# panel-root checks and unpacks a release of the panel here before it starts
+# server-panel-update.service (install-server-care.sh). The "-" as above.
+ReadWritePaths=-/var/lib/server-panel-update
 NoExecPaths=/
 ExecPaths=/usr
 PrivateTmp=yes

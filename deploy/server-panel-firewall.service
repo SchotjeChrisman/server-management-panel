@@ -1,0 +1,29 @@
+# The server panel's firewall. Installed as /etc/systemd/system/server-panel-firewall.service by
+# install-server-care.sh.
+#
+# panel-root writes the whole firewall into ruleset.nft and starts this unit with "systemctl
+# start", which loads the file whole or not at all. panel-root cannot load it itself: its unit has
+# PrivateNetwork, so nft run there has no netlink and would reach a network that is not the
+# server's. At boot the unit loads the file as it was last written, before the network comes up.
+# It is Ubuntu's own nftables.service with the panel's file. That unit, when someone enables it,
+# clears every table at its start, hence the order after it.
+[Unit]
+Description=Server panel, firewall (nftables rules written by the panel)
+DefaultDependencies=no
+Wants=network-pre.target
+Before=network-pre.target shutdown.target
+After=nftables.service
+Conflicts=shutdown.target
+# No file until an admin turns the firewall on for the first time.
+ConditionPathExists=/etc/server-panel/firewall/ruleset.nft
+
+[Service]
+# Without RemainAfterExit, so that every "systemctl start" from panel-root loads the file again.
+Type=oneshot
+StandardInput=null
+ProtectSystem=strict
+ProtectHome=yes
+ExecStart=/usr/sbin/nft -f /etc/server-panel/firewall/ruleset.nft
+
+[Install]
+WantedBy=sysinit.target

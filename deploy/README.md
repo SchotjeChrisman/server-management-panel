@@ -26,6 +26,13 @@ What is here:
   instance.
 - `server-panel-transfer.service`: the unit of one transfer to a backup storage, which panel-root starts. It runs
   `sftp` as `panel-backup`.
+- `install-server-care.sh`: installs nftables and Ubuntu's automatic updates and sets up the places and units of
+  the firewall, the SSH keys, the operating system updates and the panel's own updates.
+- `server-panel-firewall.service`: loads the firewall the panel writes, at boot and whenever panel-root starts it.
+- `server-panel-apt-update.service` and `server-panel-apt-upgrade.service`: `apt-get update` and the upgrade of
+  Operating system updates, which panel-root starts.
+- `server-panel-update.service`: replaces the panel's two programs with a release panel-root has checked, and puts
+  the previous ones back when the new ones do not keep running.
 - `try-out/`: an Ubuntu 26.04 container with systemd to try the panel in.
 - `release/`: the scripts GitHub Actions runs to build a release (`.github/workflows/release.yml`).
 
@@ -39,7 +46,47 @@ Every release on GitHub Releases is a `server-panel-<version>-linux-amd64.tar.gz
 - Rolling, the pre-release named `rolling`, built again from every push to main. For development only.
 
 A release is made only when the tests pass on its commit, and a tag only from a commit on main. The signing key
-is the repository secret `RELEASE_SIGNING_KEY`.
+is the repository secret `RELEASE_SIGNING_KEY`. `SHA256SUMS` holds three lines: the tarball's sum and name, `built`
+with the Unix seconds of the release's commit, and `deploy` with its deploy number. Each program prints the same
+with `panel-web version` and `panel-root version`.
+
+### How the panel updates itself
+
+Panel updates (Admin level, Server) checks GitHub Releases for the newest release of the channel chosen in
+Administrator settings: Stable, Testing (alphas and betas too) or Rolling. It asks only when an admin presses
+Check now or Update panel, or once a day while "Update the panel automatically" is ticked. It checks the
+signature of `SHA256SUMS` with the release key built into it, and does nothing while it holds none.
+
+Update panel fetches the tarball into `/var/lib/server-panel/update`, checks its sum and hands it to panel-root,
+which unpacks it into `/var/lib/server-panel-update/staged` and starts `server-panel-update.service`. That unit
+keeps the two programs and a copy of the database in `/var/lib/server-panel-update/previous`, stops both
+services, puts the new `panel-web` and `panel-root` in `/usr/local/bin` and starts them. When the new panel-web
+does not answer panel-root within 120 seconds, the unit puts the previous programs and the database copy back
+and starts them again. The release's deploy folder stays in `/var/lib/server-panel-update/current`. An update
+replaces the two programs and nothing else: it runs no install script and installs no unit file.
+
+### The deploy number
+
+The deploy number (`DeployNumber` in `internal/version/version.go`) is raised by hand in the commit that changes a
+unit file, the sysusers file or an install script, anything this folder installs besides the two programs. The
+panel refuses a release only when its deploy number is higher than the one it runs. A release with a higher one
+needs its install steps run by hand, as "On a real server" below says, from that release's tarball; Panel
+updates says so and links to the release.
+
+### Putting the previous version back by hand
+
+When the unit could not put the previous version back, Panel updates says so and refuses another update until
+it is done by hand. As root, with the files the unit kept:
+
+    systemctl stop panel-web.service panel-root.service
+    install -m 0755 /var/lib/server-panel-update/previous/panel-web /var/lib/server-panel-update/previous/panel-root /usr/local/bin/
+    cp -p /var/lib/server-panel-update/previous/panel.db /var/lib/server-panel/panel.db
+    rm -f /var/lib/server-panel/panel.db-journal
+    test -e /var/lib/server-panel-update/previous/panel.db-journal && cp -p /var/lib/server-panel-update/previous/panel.db-journal /var/lib/server-panel/
+    systemctl start panel-root.service panel-web.service
+    rm /var/lib/server-panel-update/result
+
+The last line lifts the refusal: the result file is how the unit tells the panel how the last update went.
 
 ## On a real server (Ubuntu 26.04)
 
@@ -62,6 +109,7 @@ Then, on the server, as root, inside that folder:
     ./install-mail-server.sh
     ./install-certificates.sh admin@example.com
     ./install-backups-cron-git.sh
+    ./install-server-care.sh
 
 `install-web-server.sh` takes Apache, PHP-FPM 8.5, suexec and logrotate from Ubuntu's archive, switches on the
 Apache modules the sites need, switches off Ubuntu's default site, its `/cgi-bin/` for every site and the
@@ -130,6 +178,17 @@ what one transfer needs), installs `server-panel-deploy@.service` and `server-pa
 restarts the panel, which can write those folders only from a start after they were made. Run it once, after
 `install-certificates.sh`, from this folder: it installs the files beside it.
 
+`install-server-care.sh` takes `nftables` and `unattended-upgrades` from Ubuntu's archive, makes
+`/etc/server-panel/firewall`, `/etc/server-panel/ssh` with `accounts` (where panel-root writes the firewall's rules
+and the SSH key files), `/var/lib/server-panel-updates` (the output of the two apt units) and
+`/var/lib/server-panel-update` (releases of the panel on their way in), installs the four units above, enables
+`server-panel-firewall.service` and restarts the panel. Nothing is filtered until an admin turns the firewall on.
+Ubuntu's `ufw`, when it is switched on, filters beside the panel's table and a packet must pass both, so switch it
+off (`ufw disable`) before turning the panel's firewall on. Ubuntu's own `nftables.service` is disabled as shipped;
+if someone enables it, it clears every table at its start, which is why the panel's unit runs after it. The
+script installs no SSH server: a server has one. Run it once, after `install-backups-cron-git.sh`, from this
+folder: it installs the files beside it.
+
 The panel now answers on the server itself only, over HTTPS. To reach it from your own machine:
 
     ssh -L 2222:127.0.0.1:2222 root@the-server
@@ -189,9 +248,9 @@ code. Running it again replaces the container, so the accounts made in it are go
 The image is installed with the same steps as a real server (see `try-out/Containerfile`), the drop-in that
 opens the panel to the network included, so that the published port reaches it. The script's last steps run
 `install-ftp-server.sh`, `install-database-server.sh`, `install-mail-server.sh`, `install-certificates.sh`,
-`install-backups-cron-git.sh` and then `try-out/check-install.sh` in the container, which fails when the web
-server, the name server, the FTP server, the database server, the mail servers, certbot, cron, git or the backup
-transfers are not set up as the panel expects. In the container certbot asks
+`install-backups-cron-git.sh`, `install-server-care.sh` and then `try-out/check-install.sh` in the container,
+which fails when the web server, the name server, the FTP server, the database server, the mail servers, certbot,
+cron, git, the backup transfers or the server's care are not set up as the panel expects. In the container certbot asks
 `pebble` (`try-out/pebble.service`), a small test server that speaks Let's Encrypt's protocol and checks the names
 on port 80 of the container, so certificates come without the internet; a real install has no pebble. The image also has `dig`, to ask the name
 server from inside the container, and starts ProFTPD from a copy of its program; `try-out/try-out-proftpd.conf`
@@ -214,6 +273,20 @@ export and import with hostile statements, a door left open by a killed root ser
 storages and runs to an SFTP storage, the schedule and what is kept, suspension and deletion. The container's own
 SSH server, which the image brings for this walk only, stands in for the git server and the storage. It needs
 `curl` and `nsenter` on this machine and takes about ten minutes.
+
+`try-out/walk-server-care.sh` does the same for the server's care and usage: the services stopped and started,
+the firewall against machines outside that it adds inside the container (rules, blocks by hand, after failed
+panel and FTP sign-ins, and an open connection cut by a block), SSH keys for root and the accounts with the
+package's tick, password logins, operating system updates checked and installed, the logs, and the count with its
+limits. The container shares this machine's clock, so the walk moves the log lines of today to yesterday and has
+the count of yesterday done again. The firewall is off again at its end and never closes port 2222. It needs
+`curl` and `nsenter` on this machine and takes about fifteen minutes.
+
+`try-out/walk-updates.sh` walks Panel updates against `try-out/releases`, a stand-in for GitHub Releases it
+starts on `localhost:8443` in the container, with try-out builds (`GOFLAGS=-tags=tryout`) made by
+`release/build.sh` in a throw-away clone of this folder and signed with a key made for the run; two releases
+carry `try-out/stub-panel-web` in place of `panel-web`. It needs `curl`, `git`, `python3` and `nsenter` on this
+machine, replaces the container's programs and takes about forty minutes.
 
 A shell in the container: `podman exec -it server-panel-try bash`.
 

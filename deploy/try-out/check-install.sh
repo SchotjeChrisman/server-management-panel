@@ -205,7 +205,35 @@ for folder in /var/spool/cron/crontabs /var/lib/server-panel-deploy "$backups"; 
     check "panel-root may write $folder" unit_has panel-root.service ReadWritePaths "-$folder"
 done
 
+for program in /usr/sbin/nft /usr/bin/unattended-upgrade /usr/sbin/sshd /usr/bin/apt-get; do
+    check "$program is installed" test -x "$program"
+done
+check "/etc/server-panel/firewall is root's" is_folder_of root:root 755 /etc/server-panel/firewall
+check "/etc/server-panel/ssh is root's, listable by the accounts" is_folder_of root:root 755 /etc/server-panel/ssh
+check "/etc/server-panel/ssh/accounts is root's, listable by the accounts" is_folder_of root:root 755 \
+    /etc/server-panel/ssh/accounts
+check "/var/lib/server-panel-updates is root's alone" is_folder_of root:root 700 /var/lib/server-panel-updates
+check "/var/lib/server-panel-update is root's alone" is_folder_of root:root 700 /var/lib/server-panel-update
+check "The firewall's unit starts at boot" systemctl is-enabled --quiet server-panel-firewall.service
+check "The firewall's unit loads the panel's file" unit_has server-panel-firewall.service ExecStart \
+    /etc/server-panel/firewall/ruleset.nft
+check "The firewall's unit loads again at every start" unit_has server-panel-firewall.service RemainAfterExit no
+check "The firewall's unit comes before the network" unit_has server-panel-firewall.service Before network-pre.target
+for unit in server-panel-apt-update.service server-panel-apt-upgrade.service server-panel-update.service; do
+    check "$unit is started by panel-root alone" test "$(systemctl is-enabled "$unit")" = static
+done
+check "The upgrade keeps configuration files" unit_has server-panel-apt-upgrade.service ExecStart \
+    Dpkg::Options::=--force-confold
+check "The update unit runs panel-root's mode" unit_has server-panel-update.service ExecStart apply-update
+check "The update unit has no network" unit_has server-panel-update.service PrivateNetwork yes
+check "The update unit writes the programs" unit_has server-panel-update.service ReadWritePaths /usr/local/bin
+check "panel-root may write /var/lib/server-panel-update" unit_has panel-root.service ReadWritePaths \
+    -/var/lib/server-panel-update
+check "panel-web reads /proc/uptime, loadavg, meminfo and net/dev (no ProcSubset=pid)" unit_has panel-web.service \
+    ProcSubset all
+check "panel-web still sees no other user's process" unit_has panel-web.service ProtectProc invisible
+
 if [ "$failures" -gt 0 ]; then
     exit 1
 fi
-echo "The web server, the name server, the FTP server, the database server, the mail servers, certbot, cron, git and the backup transfers are installed as the panel expects."
+echo "The web server, the name server, the FTP server, the database server, the mail servers, certbot, cron, git, the backup transfers and the server's care are installed as the panel expects."

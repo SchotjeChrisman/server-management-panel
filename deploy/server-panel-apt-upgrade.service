@@ -1,0 +1,22 @@
+# The upgrade of the server panel's "Install all" on Operating system updates. Installed as
+# /etc/systemd/system/server-panel-apt-upgrade.service by install-server-care.sh.
+#
+# panel-root starts it with "systemctl start" and shows the last lines of its output file when the
+# start returns. It has no [Install] section: nothing else starts it. No sandbox: the packages' own
+# scripts run in it as root and need the whole system, as they do when Ubuntu's own timer upgrades.
+# apt waits 120 seconds for the package lock by itself (Dpkg::Lock::Timeout), so meeting Ubuntu's
+# nightly run is a wait or a clean failure.
+[Unit]
+Description=Server panel, install operating system updates (apt-get upgrade)
+
+[Service]
+Type=oneshot
+# panel-root gives the start 3660 seconds, so the unit ends first.
+TimeoutStartSec=3600
+# Nobody is there to answer a package's questions.
+Environment=LANG=C DEBIAN_FRONTEND=noninteractive
+StandardOutput=truncate:/var/lib/server-panel-updates/output
+StandardError=inherit
+# The same command every time. It installs only newer versions of what is installed and what those
+# ask for, never removes a package, and keeps every configuration file as it is.
+ExecStart=/usr/bin/apt-get --with-new-pkgs --yes -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold upgrade

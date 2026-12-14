@@ -1,0 +1,61 @@
+# The update of the server panel to a new release. Installed as
+# /etc/systemd/system/server-panel-update.service by install-server-care.sh.
+#
+# panel-root starts it after it has checked and unpacked a signed release into
+# /var/lib/server-panel-update/staged. It has no [Install] section: nothing else starts it. A unit
+# of its own because panel-root can neither write /usr/local/bin nor restart itself and wait for
+# the answer. It replaces the two programs, restarts both units, watches them, and puts the
+# previous programs and the database back when the new ones do not keep running.
+[Unit]
+Description=Server panel, update to a new release
+# Three starts in five minutes at most: a unit killed again and again stays down.
+StartLimitIntervalSec=300
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+# The watch takes 120 seconds and a way back another 120.
+TimeoutStartSec=600
+StandardInput=null
+ExecStart=/usr/local/bin/panel-root apply-update
+# A kill (by a signal, or the timeout) leaves the pair stopped or half put back; the run again finds
+# the file swapped and finishes the way back. A normal end and a refusal (exit status 1) do not
+# restart it: on-abnormal leaves exit codes alone.
+Restart=on-abnormal
+RestartSec=2s
+
+# It writes the two programs by rename, the database copy and its own folder; everything else is
+# read-only or out of sight. It needs no network: the release was fetched and checked before.
+# systemctl reaches systemd and panel-root's socket over Unix sockets.
+ProtectSystem=strict
+ReadWritePaths=/usr/local/bin /var/lib/server-panel /var/lib/server-panel-update
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+PrivateIPC=yes
+ProtectHostname=yes
+ProtectClock=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+NoExecPaths=/
+ExecPaths=/usr
+
+# The database copy keeps panel as its owner, inside a folder of panel's: CAP_CHOWN and CAP_FOWNER
+# for that, CAP_DAC_OVERRIDE to read and write a folder of panel's and reach panel-root's socket.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallFilter=@chown

@@ -33,8 +33,9 @@ ProtectKernelTunables=yes
 ProtectKernelModules=yes
 ProtectKernelLogs=yes
 ProtectControlGroups=yes
+# Other users' processes stay hidden. Without ProcSubset=pid, because the pages show the uptime,
+# load, memory and network counters from /proc/uptime, loadavg, meminfo and net/dev.
 ProtectProc=invisible
-ProcSubset=pid
 
 # No rights of root at all, and of the kernel only what a web server with a database file asks:
 # the network for the pages, Unix sockets for panel-root, and netlink, over which Go asks the

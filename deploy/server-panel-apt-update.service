@@ -1,0 +1,16 @@
+# apt-get update for the server panel's "Check now" on Operating system updates. Installed as
+# /etc/systemd/system/server-panel-apt-update.service by install-server-care.sh.
+#
+# panel-root starts it with "systemctl start" and shows the last lines of its output file when the
+# start returns. It has no [Install] section: nothing else starts it. No sandbox, as Ubuntu's own
+# apt-daily.service has none: apt writes its lists and its lock under /var.
+[Unit]
+Description=Server panel, check for operating system updates (apt-get update)
+
+[Service]
+Type=oneshot
+# panel-root gives the start 330 seconds, so the unit ends first.
+TimeoutStartSec=300
+StandardOutput=truncate:/var/lib/server-panel-updates/check-output
+StandardError=inherit
+ExecStart=/usr/bin/apt-get update

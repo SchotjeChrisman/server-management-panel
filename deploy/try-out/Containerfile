@@ -80,11 +80,21 @@ RUN apt-get update \
 COPY --chmod=0755 install-backups-cron-git.sh /root/server-panel/
 COPY --chmod=0644 server-panel-deploy@.service server-panel-transfer.service /root/server-panel/
 
-# Not part of the install: an SSH server that stands in for a git server and an SFTP storage in
+# Not part of the install, because a real server has one: an SSH server, whose keys and password
+# logins the panel manages, and which stands in for a git server and an SFTP storage in
 # walk-backups.sh.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install --yes --no-install-recommends openssh-server \
     && rm -rf /var/lib/apt/lists/*
+
+# The packages of the server's care likewise; install-server-care.sh reloads systemd and restarts
+# the panel, so start.sh runs it in the started container, from here.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --yes nftables unattended-upgrades \
+    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=0755 install-server-care.sh /root/server-panel/
+COPY --chmod=0644 server-panel-firewall.service server-panel-apt-update.service server-panel-apt-upgrade.service \
+    server-panel-update.service /root/server-panel/
 
 COPY --chmod=0755 build/panel-root build/panel-web /usr/local/bin/
 

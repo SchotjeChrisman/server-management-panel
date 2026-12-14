@@ -78,6 +78,7 @@ podman exec "$container" sh -c \
 # counts; on a real server they are minutes apart.
 podman exec "$container" systemctl reset-failed panel-web.service
 podman exec "$container" /root/server-panel/install-backups-cron-git.sh
+podman exec "$container" /root/server-panel/install-server-care.sh
 podman exec --interactive "$container" sh -s <deploy/try-out/check-install.sh
 
 echo "The panel answers on port $port of this machine, on all its addresses, under one name:"
