@@ -78,6 +78,16 @@ func SignInName(name, domain string) string {
 	return name + signInNameSplitter + domain
 }
 
+// SplitSignInName is SignInName turned around: the name and the domain of a mailbox's sign-in
+// name. isDomains is false for a name without "@", which is an account's own mailbox.
+func SplitSignInName(signInName string) (name, domain string, isDomains bool) {
+	position := strings.LastIndex(signInName, signInNameSplitter)
+	if position < 0 {
+		return "", "", false
+	}
+	return signInName[:position], signInName[position+len(signInNameSplitter):], true
+}
+
 // MailboxFolder returns the folder a mailbox's Maildir lies in. Every part must have passed its
 // rule.
 func MailboxFolder(username, domain, name string) string {
