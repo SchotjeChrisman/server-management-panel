@@ -96,13 +96,15 @@ func TestEveryOperationIsDoneWithItsAcceptedFields(t *testing.T) {
 }
 
 // isOperationWithoutDomainFields names the operations tested elsewhere: the two on users
-// (operations_test.go), the three reloads, which have no fields, and the FTP operations
-// (ftpaccounts_test.go and ftpserver_test.go).
+// (operations_test.go), the three reloads, which have no fields, the FTP operations
+// (ftpaccounts_test.go and ftpserver_test.go) and the database operations (databases_test.go).
 func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 	switch operation {
 	case rootapi.CreateUser, rootapi.DeleteUser, rootapi.ReloadPHP, rootapi.ReloadWebServer, rootapi.ReloadNameServer,
 		rootapi.SetFTPAccount, rootapi.RemoveFTPAccounts, rootapi.RemoveAllFTP, rootapi.LockFTP, rootapi.EndAccountProcesses,
-		rootapi.WriteFTPServer:
+		rootapi.WriteFTPServer, rootapi.CreateDatabase, rootapi.CreateDatabaseUser, rootapi.SetDatabasePassword,
+		rootapi.RemoveDatabaseUsers, rootapi.RemoveDatabase, rootapi.LockDatabaseUsers, rootapi.ReadDatabases,
+		rootapi.CheckDatabaseLeftovers:
 		return true
 	}
 	return false
@@ -330,7 +332,7 @@ func TestOperationsRefuseFieldsThatBreakARule(t *testing.T) {
 		{rootapi.WriteZones, "serial", 0, "A serial is a number from 1 to 4294967295."},
 		{rootapi.WriteZones, "serial", 4294967296, "A serial is a number from 1 to 4294967295."},
 		{rootapi.WriteZones, "serial", "1765400000", "not valid"},
-		{rootapi.WriteZones, "records", nil, "A zone needs at least one NS record."},
+		{rootapi.WriteZones, "records", []fields{}, "A zone needs at least one NS record."},
 		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "PTR", "value": "example.org", "priority": 0}), "Choose A, AAAA"},
 		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "a", "value": address, "priority": 0}), "Choose A, AAAA"},
 		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "Www", "type": "A", "value": address, "priority": 0}), "Give labels"},

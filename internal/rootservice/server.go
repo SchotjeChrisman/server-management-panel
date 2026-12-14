@@ -127,31 +127,63 @@ func (server *Server) operateOneAtATime(request rootapi.Request) rootapi.Answer 
 	defer server.operationLock.Unlock()
 	job := &job{system: server.system, fileRoot: server.fileRoot, userdelPause: server.userdelPause}
 	result, err := operate(job, request)
-	// The log line names the operation, the account and the domain, and nothing else of the
-	// fields: a password and an error page's text are among them. %q keeps what the caller
-	// sent, and a command's output of several lines, on one log line.
-	username, domain := namesIn(request.Fields)
+	// The log line names the operation, the account, the domain and the database's names, and
+	// nothing else of the fields: a password and an error page's text are among them. %q keeps
+	// what the caller sent, and a command's output of several lines, on one log line.
+	names := namesIn(request.Fields)
 	if err != nil {
-		server.logger.Printf("%q %q %q: failed: %q", request.Operation, username, domain, err)
-		answer := refusal(err)
-		answer.Output = job.output
-		return answer
+		server.logger.Printf("%q %s: failed: %q", request.Operation, names, err)
+		return refusalOf(job, err)
 	}
-	server.logger.Printf("%q %q %q: ok", request.Operation, username, domain)
+	server.logger.Printf("%q %s: ok", request.Operation, names)
 	return rootapi.Answer{OK: true, Output: job.output, Result: result}
 }
 
-// namesIn reads the account and the domain out of the fields of any operation, for the log
-// line. Fields that cannot be read name nobody.
-func namesIn(fields jsontext.Value) (username, domain string) {
-	var named struct {
-		Username string `json:"username"`
-		Domain   string `json:"domain"`
+// refusalOf is the answer to an operation that was not done, with what the job did before. A
+// database operation's answer carries its code alone as the error, and the reason in the output.
+func refusalOf(job *job, err error) rootapi.Answer {
+	var coded *codedError
+	if errors.As(err, &coded) {
+		job.say("%v", coded.reason)
+		return rootapi.Answer{Error: coded.code, Output: job.output}
 	}
-	if len(fields) == 0 || json.Unmarshal(fields, &named) != nil {
-		return "", ""
+	answer := refusal(err)
+	answer.Output = job.output
+	return answer
+}
+
+// loggedNames are the names in the fields of any operation that its log line holds.
+type loggedNames struct {
+	Username string   `json:"username"`
+	Domain   string   `json:"domain"`
+	Database string   `json:"database"`
+	User     string   `json:"user"`
+	Users    []string `json:"users"`
+}
+
+// namesIn reads the names for the log line out of the fields of any operation. Fields that
+// cannot be read name nobody.
+func namesIn(fields jsontext.Value) loggedNames {
+	var names loggedNames
+	if len(fields) == 0 || json.Unmarshal(fields, &names) != nil {
+		return loggedNames{}
 	}
-	return named.Username, named.Domain
+	return names
+}
+
+// String gives the account and the domain always, and the database's names where there are any.
+func (names loggedNames) String() string {
+	text := fmt.Sprintf("%q %q", names.Username, names.Domain)
+	if names.Database != "" {
+		text += fmt.Sprintf(" database %q", names.Database)
+	}
+	if names.User != "" {
+		text += fmt.Sprintf(" user %q", names.User)
+	}
+	if len(names.Users) > 0 {
+		text += fmt.Sprintf(" users %q", names.Users)
+	}
+	return text
 }
 
 func readRequest(conn io.Reader) (rootapi.Request, error) {

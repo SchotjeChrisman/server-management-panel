@@ -67,6 +67,15 @@ var operations = map[rootapi.Operation]operation{
 	rootapi.LockFTP:               changing((*job).lockFTP),
 	rootapi.EndAccountProcesses:   changing((*job).endAccountProcesses),
 	rootapi.WriteFTPServer:        changing((*job).writeFTPServer),
+	rootapi.CreateDatabase:        coded(changing((*job).createDatabase)),
+	rootapi.CreateDatabaseUser:    coded(changing((*job).createDatabaseUser)),
+	rootapi.SetDatabasePassword:   coded(changing((*job).setDatabasePassword)),
+	rootapi.RemoveDatabaseUsers:   coded(changing((*job).removeDatabaseUsers)),
+	rootapi.RemoveDatabase:        coded(changing((*job).removeDatabase)),
+	rootapi.LockDatabaseUsers:     coded(changing((*job).lockDatabaseUsers)),
+	rootapi.ReadDatabases:         coded(reading((*job).readDatabases)),
+	// It changes nothing, and answers without a result as the operations that change do.
+	rootapi.CheckDatabaseLeftovers: coded(changing((*job).checkDatabaseLeftovers)),
 }
 
 // operate runs one request.
@@ -111,7 +120,32 @@ func readFields[Fields any](rawFields jsontext.Value) (Fields, error) {
 	if err := json.Unmarshal(rawFields, &fields, json.RejectUnknownMembers(true)); err != nil {
 		return fields, fmt.Errorf("request is not valid: %w", err)
 	}
-	return fields, nil
+	return fields, checkEveryMemberIsGiven[Fields](rawFields)
+}
+
+// checkEveryMemberIsGiven refuses fields that leave out a member of the operation or give it as
+// null. Unmarshal keeps the zero value for both, and a zero value is a request of its own: "locked"
+// false unlocks, no "users" drops no named user. The members are those the operation's fields
+// marshal to, so the client, which marshals the same struct, always sends them all.
+func checkEveryMemberIsGiven[Fields any](rawFields jsontext.Value) error {
+	var zero Fields
+	defined, err := json.Marshal(zero)
+	if err != nil {
+		return err
+	}
+	var members, given map[string]jsontext.Value
+	if err := json.Unmarshal(defined, &members); err != nil {
+		return err
+	}
+	if err := json.Unmarshal(rawFields, &given); err != nil {
+		return fmt.Errorf("request is not valid: %w", err)
+	}
+	for name := range members {
+		if value, isGiven := given[name]; !isGiven || value.Kind() == 'n' {
+			return fmt.Errorf("request is not valid: its fields lack %q", name)
+		}
+	}
+	return nil
 }
 
 func (job *job) createUser(fields rootapi.UserFields) error {
@@ -177,6 +211,9 @@ func (job *job) deleteUser(fields rootapi.UserFields) error {
 	}
 	if hasFTPAccounts {
 		return errUserHasFTPAccounts
+	}
+	if err := job.checkDatabaseServerHoldsNothingOf(name); err != nil {
+		return err
 	}
 	userExists, err := job.system.UserExists(name)
 	if err != nil {

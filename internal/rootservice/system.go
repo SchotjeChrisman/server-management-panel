@@ -33,6 +33,8 @@ type System interface {
 	// for taking too long or ended with another exit status than 0 is an error; the status is
 	// then read with exitStatus.
 	Run(command Command) (output []byte, err error)
+	// RunProgram is Run for package mariadb, which knows nothing of Command.
+	RunProgram(program string, arguments []string, input string) (output []byte, err error)
 	// AccountWork has a second copy of this program do the task as the account and returns what
 	// the copy answered. Whatever the account itself could not do fails there.
 	AccountWork(account Account, task AccountTask) (result jsontext.Value, err error)
@@ -191,6 +193,10 @@ func (host Host) Run(command Command) ([]byte, error) {
 		return output, fmt.Errorf("%s: %w", command.Program, err)
 	}
 	return output, nil
+}
+
+func (host Host) RunProgram(program string, arguments []string, input string) ([]byte, error) {
+	return host.Run(Command{Program: program, Arguments: arguments, Input: input})
 }
 
 // exitStatus returns the exit status of a program that Run reported as failed, and false for a

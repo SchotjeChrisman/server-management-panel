@@ -146,6 +146,13 @@ func TestHostRunHandsTheInputToTheProgram(t *testing.T) {
 	}
 }
 
+func TestHostRunProgramHandsTheInputToTheProgram(t *testing.T) {
+	output, err := Host{}.RunProgram("/usr/bin/cat", []string{"-"}, "SELECT 1;\n")
+	if err != nil || string(output) != "SELECT 1;\n" {
+		t.Errorf("RunProgram = %q, %v; want the input back", output, err)
+	}
+}
+
 // The program starts another that keeps the output open, as a daemon gone wrong would.
 func TestHostRunKillsAProgramThatHangs(t *testing.T) {
 	host := Host{ProgramTimeout: 200 * time.Millisecond}

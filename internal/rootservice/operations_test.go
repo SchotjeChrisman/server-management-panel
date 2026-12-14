@@ -33,6 +33,8 @@ type fakeSystem struct {
 	commandErr    error
 	commandOutput string
 	whileRunning  func() // called while a command "runs"
+	// answerCommand answers every command in place of the fields above, when it is set.
+	answerCommand func(Command) ([]byte, error)
 	// doWork does the account work; without it the work succeeds with workResult.
 	doWork     func(AccountTask) (jsontext.Value, error)
 	workResult jsontext.Value
@@ -105,10 +107,17 @@ func (system *fakeSystem) Run(command Command) ([]byte, error) {
 	if system.whileRunning != nil {
 		system.whileRunning()
 	}
+	if system.answerCommand != nil {
+		return system.answerCommand(command)
+	}
 	if call < len(system.commandErrs) {
 		return []byte(system.commandOutput), system.commandErrs[call]
 	}
 	return []byte(system.commandOutput), system.commandErr
+}
+
+func (system *fakeSystem) RunProgram(program string, arguments []string, input string) ([]byte, error) {
+	return system.Run(Command{Program: program, Arguments: arguments, Input: input})
 }
 
 func (system *fakeSystem) AccountWork(account Account, task AccountTask) (jsontext.Value, error) {
