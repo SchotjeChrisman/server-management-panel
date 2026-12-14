@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/messages"
 )
 
@@ -29,8 +30,9 @@ func (pages messagePages) showOne(w http.ResponseWriter, r *http.Request, actor 
 	if !isNumber {
 		return
 	}
-	countsAsSeen := !sessionOf(r).IsActing()
-	message, err := pages.site.messages.Open(r.Context(), actor, number, countsAsSeen)
+	var opened api.Message
+	err := pages.site.callAPI(r, http.MethodGet, numberPath(messagesAPIPath, addressNumber(number)), nil, &opened)
+	message := opened.Stored()
 	// A number that is no message of the account may be one of its tickets.
 	if errors.Is(err, accounts.ErrNotAllowed) && pages.sendsTickets() {
 		pages.showOwnTicket(w, r, actor, http.StatusOK, number, "", nil)
@@ -54,12 +56,12 @@ func (pages messagePages) showOne(w http.ResponseWriter, r *http.Request, actor 
 // showOwnTicket shows a ticket the account sent. After a refused reply, typed holds what was
 // written and fieldError what was wrong with it.
 func (pages messagePages) showOwnTicket(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, number int64, typed string, fieldError *accounts.FieldError) {
-	countsAsSeen := !sessionOf(r).IsActing()
-	ticket, err := pages.site.messages.OwnTicket(r.Context(), actor, number, countsAsSeen)
-	if err != nil {
+	var opened api.Ticket
+	if err := pages.site.callAPI(r, http.MethodGet, numberPath(ticketsAPIPath, addressNumber(number)), nil, &opened); err != nil {
 		answerServiceError(w, err)
 		return
 	}
+	ticket := opened.Stored()
 	var content TicketPage
 	// A closed ticket takes replies from above only, so its sender gets no form.
 	if ticket.IsOpen || fieldError != nil {
@@ -81,7 +83,7 @@ func (pages messagePages) reply(w http.ResponseWriter, r *http.Request, actor ac
 		return
 	}
 	typed := r.PostFormValue(messages.FieldMessage)
-	err := pages.site.messages.Reply(r.Context(), actor, number, typed)
+	err := pages.site.callAPI(r, http.MethodPost, numberPath(ticketsAPIPath, addressNumber(number))+"/replies", api.Reply{Message: typed}, nil)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			pages.showOwnTicket(w, r, actor, statusRefusedForm, number, typed, fieldError)

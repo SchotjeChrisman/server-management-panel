@@ -35,6 +35,8 @@ const (
 	CodeBusy = "busy"
 	// CodeChangeNotFollowed is a change that is stored, which the server does not follow yet.
 	CodeChangeNotFollowed = "change_not_followed"
+	// CodeTooManyMessages is a message refused to a sender that sent too many in the last day.
+	CodeTooManyMessages = "too_many_messages"
 )
 
 // The sentences of the errors with a code of their own.

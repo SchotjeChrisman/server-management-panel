@@ -23,6 +23,7 @@
 //	accounts.go      the accounts of each role at each level, and their passwords
 //	create.go        creating an account, with its first domain and welcome message
 //	welcome.go       the welcome message of new accounts
+//	messages.go      the Message system: messages, tickets and their answers
 //	packages.go      the caller's own packages
 //	limits.go        an account's limits and usage
 //	deployments.go   deployments
@@ -119,6 +120,7 @@ func NewHandler(parts Parts) http.Handler {
 	api.addPublicRoutes()
 	api.addAccountsRoutes()
 	api.addPackageRoutes()
+	api.addMessageRoutes()
 	api.addDeploymentRoutes()
 	api.addDescriptionRoute()
 	api.routes.HandleFunc(PathPrefix, api.answerNoRoute)

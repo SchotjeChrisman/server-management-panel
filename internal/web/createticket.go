@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/messages"
 )
 
@@ -27,8 +28,8 @@ func (pages messagePages) ticketForm(w http.ResponseWriter, r *http.Request, act
 // showTicketForm shows the form. After a refused request, typed holds what was written and
 // fieldError what was wrong with it.
 func (pages messagePages) showTicketForm(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, typed messages.Draft, fieldError *accounts.FieldError) {
-	options, err := pages.site.messages.OptionsAbove(r.Context(), actor)
-	if err != nil {
+	var options api.SupportAbove
+	if err := pages.site.callAPI(r, http.MethodGet, "/api/v1/support", nil, &options); err != nil {
 		answerServiceError(w, err)
 		return
 	}
@@ -39,7 +40,7 @@ func (pages messagePages) showTicketForm(w http.ResponseWriter, r *http.Request,
 	showInFrame(w, r, status, actor, pages.level, "ticket-form", Page{
 		Title:      pages.createTicket.Name,
 		Breadcrumb: pages.aboveTicketForm(),
-		Content:    TicketForm{Form: form, IsOff: !options.IsEnabled, OffText: messages.TextParts(options.TextWhenOff)},
+		Content:    TicketForm{Form: form, IsOff: !options.TicketsEnabled, OffText: messages.TextParts(options.TextWhenOff)},
 	})
 }
 
@@ -53,7 +54,8 @@ func (pages messagePages) aboveTicketForm() []Link {
 
 func (pages messagePages) sendTicket(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	typed := readDraft(r)
-	err := pages.site.messages.CreateTicket(r.Context(), actor, typed)
+	body := api.Draft{Priority: typed.Priority, Subject: typed.Subject, Message: typed.Text}
+	err := pages.site.callAPI(r, http.MethodPost, ticketsAPIPath, body, nil)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			pages.showTicketForm(w, r, actor, statusRefusedForm, typed, fieldError)

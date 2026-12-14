@@ -371,7 +371,8 @@ func TestChangesBySession(t *testing.T) {
 		{"send a message to the admin second", "/admin/admins/message/send", messageTo("second"), map[string]int{"boss": done}},
 		{"send a message to resellers", "/admin/resellers/message/send", messageTo("hostco", "webhaus"), byBothAdmins(done)},
 		{"send a message to users at Admin level", "/admin/users/message/send", messageTo("alice", "bobby", "carol"), byBothAdmins(done)},
-		{"send a message to a reseller and to boss", "/admin/resellers/message/send", messageTo("hostco", "boss"), map[string]int{"second": done}},
+		// Rule: the list of one role writes to accounts of that role only.
+		{"send a message to a reseller and to boss", "/admin/resellers/message/send", messageTo("hostco", "boss"), nil},
 		{"send a message to a name nobody has", "/admin/resellers/message/send", messageTo("hostco", "nosuch"), nil},
 		// Rule: at Reseller level an admin or reseller writes to users it created.
 		{"send a message to the user of hostco", "/reseller/users/message/send", messageTo("alice"), map[string]int{"hostco": done}},

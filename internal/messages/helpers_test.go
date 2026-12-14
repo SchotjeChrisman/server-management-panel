@@ -135,10 +135,14 @@ func (fixture *fixture) send(sender string, level accounts.Level, recipients ...
 func (fixture *fixture) createTicket(sender string) int64 {
 	fixture.t.Helper()
 	ctx := context.Background()
-	if err := fixture.service.CreateTicket(ctx, fixture.account(sender), draft); err != nil {
+	number, err := fixture.service.CreateTicket(ctx, fixture.account(sender), draft)
+	if err != nil {
 		fixture.t.Fatalf("%s creates a ticket: %v", sender, err)
 	}
-	return fixture.newestNumber()
+	if newest := fixture.newestNumber(); number != newest {
+		fixture.t.Fatalf("%s created ticket %d, the newest is %d", sender, number, newest)
+	}
+	return number
 }
 
 // newestNumber is the number the counter gave last.

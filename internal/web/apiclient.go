@@ -12,6 +12,7 @@ import (
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/api"
+	"serverpanel/internal/messages"
 	"serverpanel/internal/plaintext"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sites"
@@ -99,6 +100,8 @@ func errorOfAnswer(status int, body []byte) error {
 		return sites.ErrBusy
 	case answered.Code == api.CodeChangeNotFollowed:
 		return accounts.ErrChangeNotFollowed
+	case answered.Code == api.CodeTooManyMessages:
+		return messages.ErrTooMany
 	case status == http.StatusForbidden:
 		return accounts.ErrNotAllowed
 	case status == http.StatusUnprocessableEntity && (answered.Field != "" || answered.Code == ""):

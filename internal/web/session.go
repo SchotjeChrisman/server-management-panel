@@ -158,7 +158,7 @@ func highestLevel(account accounts.Account) accounts.Level {
 // atHighestLevel guards a route of the Message system, which an account has at its highest level
 // only: an admin's is at Admin level, and at Reseller and User level it has none.
 func (site *site) atHighestLevel(level accounts.Level, handler levelHandler) http.Handler {
-	return site.at(level, func(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	return site.through(level, func(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 		if highestLevel(actor) != level {
 			refuse(w)
 			return

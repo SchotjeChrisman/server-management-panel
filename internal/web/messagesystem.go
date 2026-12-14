@@ -2,9 +2,11 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/messages"
 )
 
@@ -96,20 +98,56 @@ func wantsClosed(r *http.Request) bool {
 }
 
 func (pages messagePages) show(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	copyTo, err := pages.site.messages.CopyAddress(r.Context(), actor)
-	if err != nil {
-		fail(w, err)
+	var copies api.MessageCopies
+	if err := pages.site.callAPI(r, http.MethodGet, messageCopiesAPIPath, nil, &copies); err != nil {
+		answerServiceError(w, err)
 		return
 	}
-	pages.showWith(w, r, actor, http.StatusOK, pages.copyAddressForm(copyTo))
+	pages.showWith(w, r, actor, http.StatusOK, pages.copyAddressForm(messages.CopyAddress{IsOn: copies.IsOn, Address: copies.Address}))
+}
+
+// The API's own side of the Message system.
+const (
+	messagesAPIPath      = "/api/v1/messages"
+	messageCopiesAPIPath = "/api/v1/account/message-copies"
+	ticketsAPIPath       = "/api/v1/tickets"
+)
+
+// received returns the messages the actor received, as the API lists them.
+func (site *site) received(r *http.Request) ([]messages.Received, error) {
+	var list api.MessageList
+	if err := site.callAPI(r, http.MethodGet, messagesAPIPath, nil, &list); err != nil {
+		return nil, err
+	}
+	var received []messages.Received
+	for _, message := range list.Messages {
+		received = append(received, message.Stored())
+	}
+	return received, nil
+}
+
+// ticketsAt returns the tickets of a list of the API: the open ones, or those wantsClosed asks for.
+func (site *site) ticketsAt(r *http.Request, path string) ([]messages.Ticket, error) {
+	if wantsClosed(r) {
+		path += "?closed=true"
+	}
+	var list api.TicketList
+	if err := site.callAPI(r, http.MethodGet, path, nil, &list); err != nil {
+		return nil, err
+	}
+	var tickets []messages.Ticket
+	for _, ticket := range list.Tickets {
+		tickets = append(tickets, ticket.Stored())
+	}
+	return tickets, nil
 }
 
 // showWith shows the Message system with this copy-address form: the stored choice, or after
 // a refused request what was typed and what was wrong with it.
 func (pages messagePages) showWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, copyAddress Form) {
-	received, err := pages.site.messages.Received(r.Context(), actor)
+	received, err := pages.site.received(r)
 	if err != nil {
-		fail(w, err)
+		answerServiceError(w, err)
 		return
 	}
 	content := MessageSystem{
@@ -118,9 +156,9 @@ func (pages messagePages) showWith(w http.ResponseWriter, r *http.Request, actor
 		CopyAddress: copyAddress,
 	}
 	if pages.sendsTickets() {
-		tickets, err := pages.site.messages.OwnTickets(r.Context(), actor, wantsClosed(r))
+		tickets, err := pages.site.ticketsAt(r, ticketsAPIPath)
 		if err != nil {
-			fail(w, err)
+			answerServiceError(w, err)
 			return
 		}
 		content.SendsTickets = true
@@ -180,19 +218,23 @@ func (pages messagePages) messagesTable(received []messages.Received) Table {
 	return table
 }
 
-// delete removes the account's own copies of the ticked messages. A tick that is no number
-// names no message, like a number the account has no copy of: nothing happens for it.
+// delete removes the account's own copies of the ticked messages, one request each. A tick that
+// is no number names no message, like a number the account has no copy of: nothing happens for it.
 func (pages messagePages) delete(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	ticked := r.PostForm[TickedField]
-	var numbers []int64
-	for _, tick := range ticked {
-		if number, isNumber := parseNumber(tick); isNumber {
-			numbers = append(numbers, number)
-		}
-	}
-	if err := pages.site.messages.DeleteReceived(r.Context(), actor, numbers); err != nil {
-		fail(w, err)
+	received, err := pages.site.received(r)
+	if err != nil {
+		answerServiceError(w, err)
 		return
+	}
+	for _, message := range received {
+		if !slices.Contains(ticked, addressNumber(message.Number)) {
+			continue
+		}
+		if err := pages.site.callAPI(r, http.MethodDelete, numberPath(messagesAPIPath, addressNumber(message.Number)), nil, nil); err != nil {
+			answerServiceError(w, err)
+			return
+		}
 	}
 	if len(ticked) == 0 {
 		// Nothing was ticked, so nothing happened that a notice could tell of.
@@ -208,7 +250,7 @@ func (pages messagePages) copyAddressForm(copyTo messages.CopyAddress) Form {
 
 func (pages messagePages) saveCopyAddress(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	typed := readCopyAddress(r)
-	err := pages.site.messages.SetCopyAddress(r.Context(), actor, typed)
+	err := pages.site.callAPI(r, http.MethodPut, messageCopiesAPIPath, api.MessageCopies{IsOn: typed.IsOn, Address: typed.Address}, nil)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			pages.showWith(w, r, actor, statusRefusedForm, pages.copyAddressForm(typed).withError(fieldError))

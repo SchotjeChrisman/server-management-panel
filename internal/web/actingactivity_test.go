@@ -67,12 +67,14 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /reseller/contact-admin", fields: message, what: "Create a ticket", doneFor: "hostco"},
 		{pattern: "POST /reseller/messages/{number}/reply", in: "2", fields: replyFields("Any news?"), what: "Reply to ticket 2", doneFor: "hostco"},
 		{pattern: "POST /reseller/messages/copy-address", fields: copyAddress, what: "Save the copy address", doneFor: "hostco"},
-		{pattern: "POST /reseller/messages/delete", fields: url.Values{"ticked": {"1"}}, what: "Delete messages", doneFor: "hostco"},
+		// hostco received no message: a tick that names none deletes nothing and leaves no entry.
+		{pattern: "POST /reseller/messages/delete", fields: url.Values{"ticked": {"1"}}},
 		{pattern: "POST /reseller/support/{number}/status", in: "1", fields: url.Values{"status": {"closed"}}, what: "Set the status of ticket 1", doneFor: "hostco"},
 		// The answer opens the ticket again, for alice's reply further down.
 		{pattern: "POST /reseller/support/{number}/reply", in: "1", fields: answerFields("Try again now.", "open"), what: "Answer ticket 1", doneFor: "hostco"},
 		{pattern: "POST /reseller/support/options", fields: url.Values{"tickets_enabled": {"on"}, "text_when_off": {"Call us."}}, what: "Save the ticket options", doneFor: "hostco"},
-		{pattern: "POST /reseller/message-all-users", fields: message, what: "Send a message to all users", doneFor: "hostco"},
+		// The message to every user is number 3.
+		{pattern: "POST /reseller/message-all-users", fields: message, what: "Send a message to users", doneFor: "hostco"},
 		{pattern: "POST /reseller/ips/share", fields: url.Values{"ticked": {thirdIP}}, what: "Share the IP address " + thirdIP, doneFor: "hostco"},
 		{pattern: "POST /reseller/ips/free", fields: url.Values{"ticked": {thirdIP}}, what: "Free the IP address " + thirdIP, doneFor: "hostco"},
 		{pattern: "POST /reseller/users/message", fields: url.Values{"ticked": {"alice"}}},
@@ -210,7 +212,7 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/messages/create", fields: message, what: "Create a ticket", doneFor: "alice"},
 		{pattern: "POST /user/messages/{number}/reply", in: "1", fields: replyFields("Works."), what: "Reply to ticket 1", doneFor: "alice"},
 		{pattern: "POST /user/messages/copy-address", fields: copyAddress, what: "Save the copy address", doneFor: "alice"},
-		{pattern: "POST /user/messages/delete", fields: url.Values{"ticked": {"1"}}, what: "Delete messages", doneFor: "alice"},
+		{pattern: "POST /user/messages/delete", fields: url.Values{"ticked": {"3"}}, what: "Delete message 3", doneFor: "alice"},
 	}
 	// Somebody who works as another account does not go on to a third, and the routes about
 	// the account's own way in are for its owner.
@@ -296,6 +298,10 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		"POST /reseller/users/{username}/comments", "POST /reseller/passwords",
 		"POST /reseller/user-packages/add", "POST /reseller/user-packages/delete", "POST /reseller/user-packages/edit/{name}",
 		"POST /reseller/users/create", "POST /reseller/users/welcome-message", "POST /reseller/users/welcome-message/reset",
+		"POST /reseller/users/message", "POST /reseller/users/message/send", "POST /reseller/message-all-users",
+		"POST /reseller/support/{number}/reply", "POST /reseller/support/{number}/status", "POST /reseller/support/options",
+		"POST /reseller/contact-admin", "POST /reseller/messages/delete", "POST /reseller/messages/copy-address", "POST /reseller/messages/{number}/reply",
+		"POST /user/messages/create", "POST /user/messages/delete", "POST /user/messages/copy-address", "POST /user/messages/{number}/reply",
 	}
 	for pattern := range activityPhrases {
 		if !strings.HasPrefix(pattern, "POST /admin/") {

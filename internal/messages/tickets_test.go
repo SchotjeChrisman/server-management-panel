@@ -34,7 +34,8 @@ func TestATicketGoesToTheAccountAbove(t *testing.T) {
 	ofAlice := fixture.createTicket("alice")
 	ofHostco := fixture.createTicket("hostco")
 	ofCarol := fixture.createTicket("carol")
-	wantNotAllowed(t, "a ticket from an admin", fixture.service.CreateTicket(ctx, fixture.account("boss"), draft))
+	_, err := fixture.service.CreateTicket(ctx, fixture.account("boss"), draft)
+	wantNotAllowed(t, "a ticket from an admin", err)
 
 	notHere := []int64{-1}
 	tests := []struct {
@@ -200,7 +201,10 @@ func TestTwentyOpenTickets(t *testing.T) {
 	const atOnce = 30
 	results := make(chan error, atOnce)
 	for range atOnce {
-		go func() { results <- fixture.service.CreateTicket(ctx, alice, draft) }()
+		go func() {
+			_, err := fixture.service.CreateTicket(ctx, alice, draft)
+			results <- err
+		}()
 	}
 	var taken int
 	for range atOnce {

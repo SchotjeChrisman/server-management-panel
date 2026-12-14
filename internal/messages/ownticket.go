@@ -36,42 +36,45 @@ func (service *Service) OptionsAbove(ctx context.Context, actor accounts.Account
 	return service.optionsOf(ctx, answerer)
 }
 
-// CreateTicket sends a new ticket from the actor to whoever answers its tickets.
-func (service *Service) CreateTicket(ctx context.Context, actor accounts.Account, draft Draft) error {
+// CreateTicket sends a new ticket from the actor to whoever answers its tickets, and returns its
+// number. A ticket whose copies could not be mailed is stored all the same: its number comes with
+// the error.
+func (service *Service) CreateTicket(ctx context.Context, actor accounts.Account, draft Draft) (int64, error) {
 	service.changes.Lock()
 	defer service.changes.Unlock()
 
 	answerer, hasOne := answererOf(actor)
 	if !hasOne {
-		return accounts.ErrNotAllowed
+		return 0, accounts.ErrNotAllowed
 	}
 	options, err := service.optionsOf(ctx, answerer)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if !options.IsEnabled {
-		return &accounts.FieldError{Message: "The ticket system is turned off."}
+		return 0, &accounts.FieldError{Message: "The ticket system is turned off."}
 	}
 	checked, err := draft.check()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	open, err := service.openTicketsOf(ctx, actor.Username)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if open >= MaxOpenTickets {
-		return &accounts.FieldError{Message: fmt.Sprintf("You have %d open tickets. Wait until one of them is closed.", MaxOpenTickets)}
+		return 0, &accounts.FieldError{Message: fmt.Sprintf("You have %d open tickets. Wait until one of them is closed.", MaxOpenTickets)}
 	}
 	row := newRow{draft: checked, sender: actor.Username, isTicket: true, answerer: answerer}
+	var number int64
 	err = service.inTransaction(ctx, "store a ticket of "+actor.Username, func(transaction *sql.Tx) error {
-		_, err := service.insert(ctx, transaction, row)
+		number, err = service.insert(ctx, transaction, row)
 		return err
 	})
 	if err != nil {
-		return err
+		return 0, err
 	}
-	return service.mailCopiesToAnswerers(ctx, answerer, actor.Username, checked.subject, checked.text)
+	return number, service.mailCopiesToAnswerers(ctx, answerer, actor.Username, checked.subject, checked.text)
 }
 
 // mailCopiesToAnswerers mails what a ticket's sender wrote to whoever answers it.

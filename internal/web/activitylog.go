@@ -56,20 +56,6 @@ type activityPhrase struct {
 // registered with. A route that is missing here answers every request with a failure.
 var activityPhrases = map[string]activityPhrase{
 
-	"POST /admin/admins/message":      {when: never},
-	"POST /admin/admins/message/send": {what: "Send a message to admins", when: fromActingSession},
-
-	"POST /admin/resellers/message":      {when: never},
-	"POST /admin/resellers/message/send": {what: "Send a message to resellers", when: fromActingSession},
-
-	"POST /admin/users/message":      {when: never},
-	"POST /admin/users/message/send": {what: "Send a message to users", when: fromActingSession},
-
-	"POST /admin/messages/delete":                {what: "Delete messages", when: fromActingSession},
-	"POST /admin/messages/copy-address":          {what: "Save the copy address", when: fromActingSession},
-	"POST /admin/support/{number}/reply":         {what: "Answer ticket", when: fromActingSession},
-	"POST /admin/support/{number}/status":        {what: "Set the status of ticket", when: fromActingSession},
-	"POST /admin/support/options":                {what: "Save the ticket options", when: fromActingSession},
 	"POST /admin/settings/administrator":         {what: "Save Administrator settings", when: always, isAboutServer: true},
 	"POST /admin/settings/server":                {what: "Save Server settings", when: always, isAboutServer: true},
 	"POST /admin/settings/certificate":           {what: "Request a certificate for the server", when: asNoted, isAboutServer: true},
@@ -131,23 +117,11 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /admin/dns/{domain}/add":    {what: "Add a DNS record", when: asNoted},
 	"POST /admin/dns/{domain}/delete": {what: "Delete DNS records", when: asNoted},
 
-	"POST /reseller/users/message":      {when: never},
-	"POST /reseller/users/message/send": {what: "Send a message to users", when: fromActingSession},
-
 	"POST /reseller/ips/share": {what: "Share IP addresses", when: asNoted},
 	"POST /reseller/ips/free":  {what: "Free IP addresses", when: asNoted},
 
 	"POST /reseller/name-servers/create": {what: "Create name servers", when: asNoted},
 	"POST /reseller/name-servers/delete": {what: "Delete name servers", when: asNoted},
-
-	"POST /reseller/message-all-users":       {what: "Send a message to all users", when: fromActingSession},
-	"POST /reseller/contact-admin":           {what: "Create a ticket", when: fromActingSession},
-	"POST /reseller/messages/delete":         {what: "Delete messages", when: fromActingSession},
-	"POST /reseller/messages/copy-address":   {what: "Save the copy address", when: fromActingSession},
-	"POST /reseller/messages/{number}/reply": {what: "Reply to ticket", when: fromActingSession},
-	"POST /reseller/support/{number}/reply":  {what: "Answer ticket", when: fromActingSession},
-	"POST /reseller/support/{number}/status": {what: "Set the status of ticket", when: fromActingSession},
-	"POST /reseller/support/options":         {what: "Save the ticket options", when: fromActingSession},
 
 	"POST /user/domains/add":     {what: "Add a domain", when: asNoted},
 	"POST /user/resources/stop":  {what: "Stop a process", when: asNoted},
@@ -243,11 +217,6 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /user/domains/{domain}/mail/spam/blocks/create":             {what: "Add a block", when: asNoted},
 	"POST /user/domains/{domain}/mail/spam/blocks/delete":             {what: "Delete blocks", when: asNoted},
 	"POST /user/domains/{domain}/mail/spam/adult":                     {what: "Set the adult filter", when: asNoted},
-
-	"POST /user/messages/create":         {what: "Create a ticket", when: fromActingSession},
-	"POST /user/messages/delete":         {what: "Delete messages", when: fromActingSession},
-	"POST /user/messages/copy-address":   {what: "Save the copy address", when: fromActingSession},
-	"POST /user/messages/{number}/reply": {what: "Reply to ticket", when: fromActingSession},
 }
 
 // addressNames are the names a route of the panel has for the one thing its address names:

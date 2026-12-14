@@ -57,18 +57,15 @@ type accountPages struct {
 //	POST /admin/resellers/welcome-message         save it
 //	POST /admin/resellers/welcome-message/reset   go back to the default
 func (pages accountPages) addRoutes(mux *http.ServeMux) {
-	at := func(handler levelHandler) http.Handler {
-		return pages.site.at(pages.level, handler)
-	}
-	// The pages that call the API write no Activity of their own: the API does.
+	// The pages call the API, which writes the Activity log.
 	through := func(handler levelHandler) http.Handler {
 		return pages.site.through(pages.level, handler)
 	}
 	mux.Handle("GET "+pages.list.Path, through(pages.showList))
 	mux.Handle("POST "+pages.suspendPath(), through(pages.suspend))
 	mux.Handle("POST "+pages.deletePath(), through(pages.delete))
-	mux.Handle("POST "+pages.messagePath(), at(pages.writeMessage))
-	mux.Handle("POST "+pages.sendMessagePath(), at(pages.sendMessage))
+	mux.Handle("POST "+pages.messagePath(), through(pages.writeMessage))
+	mux.Handle("POST "+pages.sendMessagePath(), through(pages.sendMessage))
 	if pages.create.Path != "" {
 		mux.Handle("GET "+pages.create.Path, through(pages.createForm))
 		mux.Handle("POST "+pages.create.Path, through(pages.createAccount))

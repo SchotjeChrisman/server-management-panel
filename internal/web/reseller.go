@@ -53,8 +53,8 @@ func (site *site) addResellerRoutes(mux *http.ServeMux) {
 
 	site.addIPAssignmentRoutes(mux)
 	site.addNameServerRoutes(mux)
-	mux.Handle("GET "+messageAllUsersPage.Path, site.at(accounts.LevelReseller, site.messageAllUsersForm))
-	mux.Handle("POST "+messageAllUsersPage.Path, site.at(accounts.LevelReseller, site.messageAllUsers))
+	mux.Handle("GET "+messageAllUsersPage.Path, site.through(accounts.LevelReseller, site.messageAllUsersForm))
+	mux.Handle("POST "+messageAllUsersPage.Path, site.through(accounts.LevelReseller, site.messageAllUsers))
 	site.resellerMessages().addRoutes(mux)
 	site.resellerSupport().addRoutes(mux)
 	site.addServicesRoutes(mux, accounts.LevelReseller)

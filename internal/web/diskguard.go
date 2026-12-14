@@ -113,10 +113,6 @@ var dataUseOfRoutes = map[string]dataUse{
 	"POST /user/domains/{domain}/mail/spam/blocks/create":             addsNoData,
 	"POST /user/domains/{domain}/mail/spam/blocks/delete":             addsNoData,
 	"POST /user/domains/{domain}/mail/spam/adult":                     addsNoData,
-	"POST /user/messages/create":                                      addsNoData,
-	"POST /user/messages/delete":                                      addsNoData,
-	"POST /user/messages/copy-address":                                addsNoData,
-	"POST /user/messages/{number}/reply":                              addsNoData,
 	"POST /user/resources/stop":                                       addsNoData,
 }
 

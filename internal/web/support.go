@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/messages"
 )
 
@@ -29,8 +30,9 @@ type supportPages struct {
 //	POST /admin/support/{number}/status   open or close it without an answer
 //	POST /admin/support/options           save the ticket options
 func (pages supportPages) addRoutes(mux *http.ServeMux) {
+	// The pages call the API, which writes the Activity log.
 	at := func(handler levelHandler) http.Handler {
-		return pages.site.at(pages.level, handler)
+		return pages.site.through(pages.level, handler)
 	}
 	mux.Handle("GET "+pages.list().Path, at(pages.show))
 	mux.Handle("GET "+pages.ticketPath(pathNumber), at(pages.showTicket))
@@ -56,6 +58,20 @@ func (pages supportPages) statusPath(number string) string {
 	return pages.ticketPath(number) + "/status"
 }
 
+// apiPath is where the API has the tickets of this level, or the one of this number.
+func (pages supportPages) apiPath(number ...int64) string {
+	path := supportAPIBase(pages.level) + "/tickets"
+	for _, one := range number {
+		path = numberPath(path, addressNumber(one))
+	}
+	return path
+}
+
+// supportAPIBase is where the API has Support requests of this level.
+func supportAPIBase(level accounts.Level) string {
+	return "/api/v1/" + string(level) + "/support"
+}
+
 func (pages supportPages) optionsPath() string {
 	return pages.list().Path + "/options"
 }
@@ -68,23 +84,21 @@ type Support struct {
 }
 
 func (pages supportPages) show(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	options, err := pages.site.messages.Options(r.Context(), actor, pages.level)
-	if err != nil {
+	var options api.SupportOptions
+	if err := pages.site.callAPI(r, http.MethodGet, supportAPIBase(pages.level)+"/options", nil, &options); err != nil {
 		answerServiceError(w, err)
 		return
 	}
-	copyTo, err := pages.site.messages.CopyAddress(r.Context(), actor)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	pages.showWith(w, r, actor, http.StatusOK, pages.optionsForm(messages.OptionsForm{Options: options, Copy: copyTo}))
+	pages.showWith(w, r, actor, http.StatusOK, pages.optionsForm(messages.OptionsForm{
+		Options: messages.Options{IsEnabled: options.TicketsEnabled, TextWhenOff: options.TextWhenOff},
+		Copy:    messages.CopyAddress{IsOn: options.CopyEnabled, Address: options.CopyAddress},
+	}))
 }
 
 // showWith shows the tickets with this Ticket options form: what is stored, or after a refused
 // request what was typed and what was wrong with it.
 func (pages supportPages) showWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, options Form) {
-	tickets, err := pages.site.messages.TicketsToAnswer(r.Context(), actor, pages.level, wantsClosed(r))
+	tickets, err := pages.site.ticketsAt(r, pages.apiPath())
 	if err != nil {
 		answerServiceError(w, err)
 		return
@@ -164,7 +178,10 @@ func (pages supportPages) saveOptions(w http.ResponseWriter, r *http.Request, ac
 		Options: messages.Options{IsEnabled: r.PostForm.Has(fieldTicketsEnabled), TextWhenOff: r.PostFormValue(messages.FieldTextWhenOff)},
 		Copy:    readCopyAddress(r),
 	}
-	err := pages.site.messages.SetOptions(r.Context(), actor, pages.level, typed)
+	body := api.SupportOptions{
+		TicketsEnabled: typed.IsEnabled, TextWhenOff: typed.TextWhenOff, CopyEnabled: typed.Copy.IsOn, CopyAddress: typed.Copy.Address,
+	}
+	err := pages.site.callAPI(r, http.MethodPut, supportAPIBase(pages.level)+"/options", body, nil)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			pages.showWith(w, r, actor, statusRefusedForm, pages.optionsForm(typed).withError(fieldError))
@@ -194,12 +211,12 @@ type answer struct {
 // request, fieldError says what was wrong.
 func (pages supportPages) showTicketWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, number int64, typed answer, fieldError *accounts.FieldError) {
 	// Opening the ticket marks it seen, but not for somebody who works in the account's session.
-	countsAsSeen := !sessionOf(r).IsActing()
-	ticket, err := pages.site.messages.TicketToAnswer(r.Context(), actor, pages.level, number, countsAsSeen)
-	if err != nil {
+	var opened api.Ticket
+	if err := pages.site.callAPI(r, http.MethodGet, pages.apiPath(number), nil, &opened); err != nil {
 		answerServiceError(w, err)
 		return
 	}
+	ticket := opened.Stored()
 	inAddress := addressNumber(number)
 	// The line above the entries offers the status the ticket does not have.
 	otherStatus := messages.StatusClosed
@@ -229,7 +246,7 @@ func (pages supportPages) reply(w http.ResponseWriter, r *http.Request, actor ac
 		return
 	}
 	typed := answer{text: r.PostFormValue(messages.FieldMessage), status: r.PostFormValue(messages.FieldStatus)}
-	err := pages.site.messages.Answer(r.Context(), actor, pages.level, number, typed.text, typed.status)
+	err := pages.site.callAPI(r, http.MethodPost, pages.apiPath(number)+"/replies", api.TicketAnswer{Message: typed.text, Status: typed.status}, nil)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			pages.showTicketWith(w, r, actor, statusRefusedForm, number, typed, fieldError)
@@ -244,7 +261,7 @@ func (pages supportPages) setStatus(w http.ResponseWriter, r *http.Request, acto
 	if !isNumber {
 		return
 	}
-	err := pages.site.messages.SetStatus(r.Context(), actor, pages.level, number, r.PostFormValue(messages.FieldStatus))
+	err := pages.site.callAPI(r, http.MethodPatch, pages.apiPath(number), api.TicketStatus{Status: r.PostFormValue(messages.FieldStatus)}, nil)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			pages.showTicketWith(w, r, actor, statusRefusedForm, number, answer{status: messages.StatusClosed}, fieldError)

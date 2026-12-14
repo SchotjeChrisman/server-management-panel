@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/messages"
 )
 
@@ -11,6 +12,9 @@ import (
 // signed-in account created.
 
 var messageAllUsersPage = Link{Name: "Message all users", Path: "/reseller/message-all-users"}
+
+// resellerUsersAPIPath is where the API has the users of Reseller level.
+const resellerUsersAPIPath = "/api/v1/reseller/users"
 
 func (site *site) messageAllUsersForm(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	site.showMessageAllUsers(w, r, actor, http.StatusOK, messages.Draft{}, nil)
@@ -32,20 +36,20 @@ func (site *site) showMessageAllUsers(w http.ResponseWriter, r *http.Request, ac
 
 func (site *site) messageAllUsers(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	typed := readDraft(r)
-	users, err := site.accounts.Accounts(r.Context(), actor, accounts.LevelReseller, accounts.RoleUser)
-	if err != nil {
+	var users api.ManagedAccountList
+	if err := site.callAPI(r, http.MethodGet, resellerUsersAPIPath, nil, &users); err != nil {
 		answerServiceError(w, err)
 		return
 	}
 	var usernames []string
-	for _, user := range users {
+	for _, user := range users.Accounts {
 		// An account that is not finished cannot be written to, and one such user must not
 		// keep the message from all the others.
 		if !user.NotFinished {
 			usernames = append(usernames, user.Username)
 		}
 	}
-	err = site.messages.Send(r.Context(), actor, accounts.LevelReseller, usernames, typed)
+	err := site.callAPI(r, http.MethodPost, resellerUsersAPIPath+"/messages", messageBody(usernames, typed), nil)
 	if err != nil {
 		if fieldError, status := refusedDraft(w, err); fieldError != nil {
 			site.showMessageAllUsers(w, r, actor, status, typed, fieldError)

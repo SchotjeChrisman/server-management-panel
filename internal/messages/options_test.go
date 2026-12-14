@@ -106,7 +106,8 @@ func TestTicketsTurnedOff(t *testing.T) {
 	}
 
 	before := fixture.stored()
-	wantFieldError(t, "a new ticket while tickets are off", fixture.service.CreateTicket(ctx, alice, draft), "")
+	_, err := fixture.service.CreateTicket(ctx, alice, draft)
+	wantFieldError(t, "a new ticket while tickets are off", err, "")
 	if fixture.stored() != before {
 		t.Error("a ticket was stored while tickets are off")
 	}

@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/messages"
 )
 
@@ -51,14 +52,17 @@ func readDraft(r *http.Request) messages.Draft {
 	}
 }
 
-const tooManyMessagesText = "You have sent 100 messages in the last 24 hours. Wait before you send another."
+// messageBody is the body that sends what such a form posted to the accounts named.
+func messageBody(usernames []string, typed messages.Draft) api.MessageToAccounts {
+	return api.MessageToAccounts{To: usernames, Priority: typed.Priority, Subject: typed.Subject, Message: typed.Text}
+}
 
 // refusedDraft sorts the error of a message that was not sent, as errorForForm does. It
 // returns what the form is to say when it is shown again and the status of that answer, or
 // it answers the request itself and returns nil.
 func refusedDraft(w http.ResponseWriter, err error) (fieldError *accounts.FieldError, status int) {
 	if errors.Is(err, messages.ErrTooMany) {
-		return &accounts.FieldError{Message: tooManyMessagesText}, http.StatusTooManyRequests
+		return &accounts.FieldError{Message: api.TooManyMessagesText}, http.StatusTooManyRequests
 	}
 	return errorForForm(w, err), statusRefusedForm
 }
