@@ -23,10 +23,17 @@ const (
 	databaseUserHost = "localhost"
 )
 
-// DatabasePage is the data of the page "database": the card of one database, then its users with
-// the button that creates one and the one that deletes the ticked ones.
+// DatabasePage is the data of the page "database": the card of one database with Export and
+// Import, the line of an export or import of it that runs or the card of how the last one ended,
+// then its users with the button that creates one and the one that deletes the ticked ones.
 type DatabasePage struct {
-	Details        []Detail
+	Details    []Detail
+	ExportPath string
+	ImportPath string
+	// IsRunning says an export or import of the database runs: the page says so and loads again.
+	IsRunning bool
+	// LastResult is the card of the last export or import of the database; no Lines: none.
+	LastResult     BackupResultCard
 	CreateUserPath string
 	Users          Table
 	Confirm        ConfirmDialog
@@ -124,6 +131,20 @@ func (site *site) showDatabaseWith(w http.ResponseWriter, r *http.Request, actor
 		}
 		users.Rows = append(users.Rows, Row{Key: user.Name, Ticked: slices.Contains(ticked, user.Name), Cells: []Cell{{Text: user.Name}, password}})
 	}
+	lastBackups, err := site.backups.LastBackups(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	job, isFound, err := site.backups.Job(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	isRunning, lastResult := databaseJobCard(job, isFound, name)
+	if isRunning {
+		w.Header().Set("Refresh", secondsBetweenReloads)
+	}
 	showInFrame(w, r, status, actor, accounts.LevelUser, "database", Page{
 		Title:      name,
 		Breadcrumb: []Link{UserLevel, databasesPage},
@@ -134,7 +155,12 @@ func (site *site) showDatabaseWith(w http.ResponseWriter, r *http.Request, actor
 				{Term: "Size", Value: oneDatabaseSizeCell(database)},
 				{Term: "Hostname", Value: Cell{Text: databaseUserHost}},
 				{Term: "Database name", Value: Cell{Text: name}},
+				{Term: "Last backup", Value: Cell{Text: lastBackupText(lastBackups, name)}},
 			},
+			ExportPath:     databaseExportPath(name),
+			ImportPath:     databaseImportPath(name),
+			IsRunning:      isRunning,
+			LastResult:     lastResult,
 			CreateUserPath: createDatabaseUserPath(name),
 			Users:          users,
 			Confirm: ConfirmDialog{

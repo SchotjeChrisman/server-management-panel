@@ -1,0 +1,61 @@
+{{/* The page of one backup storage: its card with Edit, Check and Delete, what sftp said when a
+     check just found it not reachable, and the public half of its key with Copy. What sftp said
+     is the other server's text, inside a pre element and escaped like every text of a page.
+     Takes a Page whose Content is a BackupStoragePage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-c-card">
+      <div class="pf-v6-c-card__header">
+        <div class="pf-v6-c-card__header-main">
+          <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">SFTP</h2></div>
+        </div>
+        <div class="pf-v6-c-card__actions">
+          <a class="pf-v6-c-button pf-m-secondary pf-m-small" href="{{.Content.EditPath}}"><span class="pf-v6-c-button__text">Edit</span></a>
+          <form method="post" action="{{.Content.CheckPath}}">
+            <button class="pf-v6-c-button pf-m-secondary pf-m-small" type="submit"><span class="pf-v6-c-button__text">Check</span></button>
+          </form>
+          <button class="pf-v6-c-button pf-m-danger pf-m-small" type="button" command="show-modal" commandfor="{{.Content.Delete.ID}}">
+            <span class="pf-v6-c-button__text">{{.Content.Delete.Confirm}}</span>
+          </button>
+        </div>
+      </div>
+      <div class="pf-v6-c-card__body">{{template "description-list" .Content.Details}}</div>
+    </div>
+  </div>
+  {{if .Content.CheckOutput}}
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "What sftp said"}}
+    <div class="pf-v6-c-code-block">
+      <div class="pf-v6-c-code-block__content">
+        <pre class="pf-v6-c-code-block__pre"><code class="pf-v6-c-code-block__code">{{.Content.CheckOutput}}</code></pre>
+      </div>
+    </div>
+    {{template "card-end"}}
+  </div>
+  {{end}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-c-card">
+      <div class="pf-v6-c-card__header">
+        <div class="pf-v6-c-card__header-main">
+          <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">Public key</h2></div>
+        </div>
+        <div class="pf-v6-c-card__actions">
+          <button class="pf-v6-c-button pf-m-secondary pf-m-small" type="button" data-copy="storage-key"><span class="pf-v6-c-button__text">Copy</span></button>
+        </div>
+      </div>
+      <div class="pf-v6-c-card__body">
+        <p class="panel-description">{{.Content.KeyHint}}</p>
+        <div class="pf-v6-c-code-block">
+          <div class="pf-v6-c-code-block__content">
+            <pre class="pf-v6-c-code-block__pre"><code class="pf-v6-c-code-block__code" id="storage-key">{{.Content.KeyLine}}</code></pre>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+<form id="{{.Content.Delete.Form}}" method="post"></form>
+{{template "confirm-dialog" .Content.Delete}}
+{{end}}

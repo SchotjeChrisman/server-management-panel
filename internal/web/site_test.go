@@ -24,12 +24,16 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/backups"
 	"serverpanel/internal/certificates"
 	"serverpanel/internal/certrules"
+	"serverpanel/internal/cronjobs"
 	"serverpanel/internal/databases"
+	"serverpanel/internal/deployments"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
 	"serverpanel/internal/ftp"
+	"serverpanel/internal/gitservers"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/lostpassword"
 	"serverpanel/internal/mail"
@@ -37,6 +41,7 @@ import (
 	"serverpanel/internal/notify"
 	"serverpanel/internal/perlmodules"
 	"serverpanel/internal/rootapi"
+	"serverpanel/internal/serverbackups"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sitelogs"
@@ -78,6 +83,8 @@ type fakeRootService struct {
 	// write_ftp_server does; nil: done.
 	failFTP       error
 	failFTPServer error
+	// failCrontab is what write_crontab answers; nil: done.
+	failCrontab error
 	// failCreateDatabase is what create_database answers, failRemoveDatabase what
 	// remove_database does and failReadDatabases what read_databases does; nil: done.
 	failCreateDatabase error
@@ -133,6 +140,13 @@ type fakeRootService struct {
 	failSendMail    error
 	whileMailIsSent func()
 	sentMail        []string
+	// deployResult is what deploy answers, and whileDeploying runs while it is answered; both
+	// are read under lock.
+	deployResult   rootapi.DeployResult
+	whileDeploying func()
+	// failCheckStorage is what check_storage answers, with checkStorageOutput; nil: reachable.
+	failCheckStorage   error
+	checkStorageOutput []string
 
 	lock  sync.Mutex
 	asked []string // "create alice", "delete alice", in the order they came
@@ -422,6 +436,80 @@ func (fake *fakeRootService) EndAccountProcesses(ctx context.Context, fields roo
 	return nil, nil
 }
 
+func (fake *fakeRootService) WriteCrontab(ctx context.Context, fields rootapi.CrontabFields) ([]string, error) {
+	request := "write crontab of " + fields.Username + ":"
+	for _, job := range fields.Jobs {
+		request += fmt.Sprintf(" [%s %s %s %s %s %s]", job.Minute, job.Hour, job.Day, job.Month, job.Weekday, job.Command)
+	}
+	fake.noteDown(request)
+	return nil, fake.failCrontab
+}
+
+func (fake *fakeRootService) RemoveCrontab(ctx context.Context, fields rootapi.UserFields) ([]string, error) {
+	fake.noteDown("remove crontab of " + fields.Username)
+	return nil, nil
+}
+
+func (fake *fakeRootService) WriteGitHosts(ctx context.Context, fields rootapi.GitHostsFields) ([]string, error) {
+	request := "write git hosts:"
+	for _, host := range fields.Hosts {
+		request += fmt.Sprintf(" %s:%d with %d keys", host.Host, host.Port, len(host.Keys))
+	}
+	fake.noteDown(request)
+	return nil, nil
+}
+
+// testDeployKey is the public half of every deploy key the stand-in makes.
+const testDeployKey = "AAAAC3NzaC1lZDI1NTE5AAAAIDGb/4+0Phn+F+29BtteVvl4hveALr6VEBYeKloQyaC1"
+
+func (fake *fakeRootService) MakeDeployKey(ctx context.Context, fields rootapi.DeployKeyFields) (rootapi.DeployKey, []string, error) {
+	fake.noteDown(fmt.Sprintf("make deploy key of %s of %s replace=%t", fields.Domain, fields.Username, fields.Replace))
+	return rootapi.DeployKey{PublicKey: testDeployKey}, nil, nil
+}
+
+func (fake *fakeRootService) Deploy(ctx context.Context, fields rootapi.DeployFields) (rootapi.DeployResult, []string, error) {
+	fake.noteDown(fmt.Sprintf("deploy %s of %s from %s %s commit=%q", fields.Domain, fields.Username, fields.Repository, fields.Branch, fields.Commit))
+	fake.lock.Lock()
+	result, whileDeploying := fake.deployResult, fake.whileDeploying
+	fake.lock.Unlock()
+	if whileDeploying != nil {
+		whileDeploying()
+	}
+	return result, nil, nil
+}
+
+func (fake *fakeRootService) MakeStorageKey(ctx context.Context, fields rootapi.StorageKeyFields) (rootapi.DeployKey, []string, error) {
+	fake.noteDown(fmt.Sprintf("make storage key %d replace=%t", fields.Storage, fields.Replace))
+	return rootapi.DeployKey{PublicKey: testDeployKey}, nil, nil
+}
+
+func (fake *fakeRootService) RemoveStorageKey(ctx context.Context, fields rootapi.StorageNumberFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("remove storage key %d", fields.Storage))
+	return nil, nil
+}
+
+func (fake *fakeRootService) CheckStorage(ctx context.Context, fields rootapi.StorageFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("check storage %d at %s@%s:%d/%s", fields.Storage, fields.User, fields.Host, fields.Port, fields.Folder))
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	return fake.checkStorageOutput, fake.failCheckStorage
+}
+
+func (fake *fakeRootService) SendBackup(ctx context.Context, fields rootapi.SendBackupFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("send %s of %s to storage %d", fields.Run, fields.Username, fields.Storage))
+	return nil, nil
+}
+
+func (fake *fakeRootService) RemoveStored(ctx context.Context, fields rootapi.RemoveStoredFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("remove %d stored files at storage %d", len(fields.Files), fields.Storage))
+	return nil, nil
+}
+
+func (fake *fakeRootService) RemoveRun(ctx context.Context, fields rootapi.RunFields) ([]string, error) {
+	fake.noteDown("remove run " + fields.Run)
+	return nil, nil
+}
+
 func (fake *fakeRootService) CreateDatabase(ctx context.Context, fields rootapi.DatabaseUserFields) ([]string, error) {
 	fake.noteDown("create database " + fields.Database + " with " + fields.User + " of " + fields.Username)
 	return nil, fake.failCreateDatabase
@@ -454,6 +542,11 @@ func (fake *fakeRootService) LockDatabaseUsers(ctx context.Context, fields roota
 
 func (fake *fakeRootService) CheckDatabaseLeftovers(ctx context.Context, fields rootapi.DatabaseLeftoversFields) ([]string, error) {
 	return fake.leftoversOutput, fake.failCheckDatabaseLeftovers
+}
+
+func (fake *fakeRootService) CloseDatabaseDoors(ctx context.Context, fields rootapi.UserFields) ([]string, error) {
+	fake.noteDown("close database doors of " + fields.Username)
+	return nil, nil
 }
 
 func (fake *fakeRootService) ReadDatabases(ctx context.Context, fields rootapi.DatabasesFields) (rootapi.DatabaseSizes, error) {
@@ -684,6 +777,11 @@ type testPanel struct {
 	webhooks     *testWebhooks
 	certificates *fakeCertificates
 	rootService  *fakeRootService
+	deployments  *deployments.Service
+	backups      *backups.Service
+	// backupRoot stands in for the root service's long jobs.
+	backupRoot    *fakeBackupRoot
+	serverBackups *serverbackups.Service
 	// home stands in for the root service's home operations, which the file manager asks.
 	home          *fakeHome
 	setupCodePath string
@@ -738,7 +836,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema, mail.Schema, lostpassword.Schema, sites.CertificateSchema, certificates.Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema, mail.Schema, lostpassword.Schema, sites.CertificateSchema, certificates.Schema, cronjobs.Schema, gitservers.Schema, deployments.Schema, apitokens.DeploySchema, backups.Schema, backups.DatabaseBackupsSchema, serverbackups.Schema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -758,8 +856,20 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	mailService := mail.New(database, store, domains, addresses, zones, settingsStore, rootService, now)
 	domains.UseMail(mailService)
 	zones.CallToFollowRecords(mailService.RecordsChanged)
+	cronJobs := cronjobs.New(database, store, rootService, now)
+	gitServers := gitservers.New(database, rootService, now)
+	deploymentService := deployments.New(database, store, rootService, gitServers, now)
+	t.Cleanup(deploymentService.Wait)
+	backupRoot := &fakeBackupRoot{}
+	backupService := backups.New(database, store, settingsStore, backupRoot, noBackupRows{databases: databaseService}, now)
+	t.Cleanup(backupService.Wait)
+	serverBackups := serverbackups.New(database, store, settingsStore, rootService, backupService, now)
+	t.Cleanup(serverBackups.Wait)
 	service.CallToCheckDelete(databaseService.CheckRemovable)
 	service.CallBeforeDelete(func(ctx context.Context, username string) error {
+		if err := cronJobs.RemoveCrontabOf(ctx, username); err != nil {
+			return err
+		}
 		if err := ftpAccounts.RemoveAllOf(ctx, username); err != nil {
 			return err
 		}
@@ -774,7 +884,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	service.CallAfterChange(func(ctx context.Context, username string) error {
 		return errors.Join(
 			domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username), databaseService.FollowAccount(ctx, username),
-			mailService.FollowAccount(ctx, username), ftpAccounts.EndProcessesOf(ctx, username),
+			mailService.FollowAccount(ctx, username), cronJobs.FollowAccount(ctx, username), ftpAccounts.EndProcessesOf(ctx, username),
 		)
 	})
 	if hostname != "" {
@@ -821,10 +931,15 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		FTP:             ftpAccounts,
 		Databases:       databaseService,
 		Mail:            mailService,
+		CronJobs:        cronJobs,
+		GitServers:      gitServers,
+		Deployments:     deploymentService,
+		Backups:         backupService,
+		ServerBackups:   serverBackups,
 		LostPassword:    lostPasswords,
 		SiteLogs:        siteLogs,
 		PerlModules:     perlmodules.New([]string{perlFolder}, now),
-		API:             api.NewHandler(service, tokens, sessions, activityLog, now),
+		API:             api.NewHandler(service, tokens, sessions, activityLog, domains, deploymentService, now),
 		KeepCertificate: selfSigned.keepSelfSigned,
 		Certificates:    certificates.New(database, rootService, settingsStore, domains, now, func() error { return nil }),
 		Now:             now,
@@ -847,6 +962,10 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		webhooks:      webhooks,
 		certificates:  selfSigned,
 		rootService:   rootService,
+		deployments:   deploymentService,
+		backups:       backupService,
+		backupRoot:    backupRoot,
+		serverBackups: serverBackups,
 		home:          home,
 		setupCodePath: setupCodePath,
 		siteLogs:      siteLogs,

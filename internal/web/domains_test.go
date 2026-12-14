@@ -660,8 +660,8 @@ func TestHostnameOfASiteIsRefused(t *testing.T) {
 
 // Rule: the server follows the account: a suspended account's sites answer as suspended, those
 // of a suspended reseller's users with it, then their FTP accounts are locked, their own mailboxes
-// locked and their domains' mail written as suspended, and their processes ended; a deleted
-// account's FTP accounts, mail and sites go before the account.
+// locked, their domains' mail written as suspended and their crontabs removed, and their
+// processes ended; a deleted account's crontab, FTP accounts, mail and sites go before the account.
 // The server's address stays in the IP manager while a domain exists.
 func TestAccountChangesReachTheSites(t *testing.T) {
 	t.Parallel()
@@ -674,7 +674,7 @@ func TestAccountChangesReachTheSites(t *testing.T) {
 	if since, want := panel.askedSince(asked), "site of alice.example.org on "+fourthIP+" suspended, reload the web server, "+
 		"lock ftp of hostco locked=true, lock ftp of alice locked=true, "+
 		"lock mailbox of hostco locked=true, lock mailbox of alice locked=true, write mail of alice.example.org [], "+
-		"end processes of hostco, end processes of alice"; since != want {
+		"remove crontab of hostco, remove crontab of alice, end processes of hostco, end processes of alice"; since != want {
 		t.Errorf("after the reseller was suspended the root service was asked %q, want the site of its user written as suspended", since)
 	}
 	asked = panel.rootService.requests()
@@ -692,8 +692,8 @@ func TestAccountChangesReachTheSites(t *testing.T) {
 
 	asked = panel.rootService.requests()
 	wantRedirect(t, boss.post("/admin/users/delete", confirmedDelete("alice")), "/admin/users?notice=accounts-deleted")
-	if since := panel.askedSince(asked); !strings.HasPrefix(since, "remove all ftp of alice, remove mail of alice.example.org of alice, remove the site of alice.example.org for alice, reload PHP, reload the web server, ") || !strings.HasSuffix(since, "delete alice") {
-		t.Errorf("deleting the account asked the root service %q, want its FTP accounts, mail and sites removed before its system user", since)
+	if since := panel.askedSince(asked); !strings.HasPrefix(since, "remove crontab of alice, remove all ftp of alice, remove mail of alice.example.org of alice, remove the site of alice.example.org for alice, reload PHP, reload the web server, ") || !strings.HasSuffix(since, "delete alice") {
+		t.Errorf("deleting the account asked the root service %q, want its crontab, FTP accounts, mail and sites removed before its system user", since)
 	}
 	if rows := panel.rowsOf("domains"); rows != "" {
 		t.Errorf("the domains of the deleted account are still stored: %s", rows)

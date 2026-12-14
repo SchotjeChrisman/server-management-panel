@@ -72,7 +72,7 @@ func (site *site) addFTPRoutes(mux *http.ServeMux) {
 	mux.Handle("POST "+mainFTPAccountPath, site.at(accounts.LevelUser, site.setMainFTPPassword))
 }
 
-// atFinishedDomain guards a route of FTP accounts or of the mail as atDomain does, and refuses a
+// atFinishedDomain guards a route of FTP accounts, the mail or Deployments as atDomain does, and refuses a
 // domain that is not finished.
 func (site *site) atFinishedDomain(handler domainHandler) http.Handler {
 	return site.atDomain(func(w http.ResponseWriter, r *http.Request, actor accounts.Account, domain sites.Domain) {

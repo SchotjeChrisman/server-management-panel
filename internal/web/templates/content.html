@@ -13,6 +13,19 @@
 </div>
 {{end}}
 
+{{/* "last-result" takes a BackupResultCard: how the account's last long job ended, with its
+     status. */}}
+{{define "last-result"}}
+<div class="pf-v6-c-card">
+  <div class="pf-v6-c-card__title">
+    <h2 class="pf-v6-c-card__title-text">Last result {{template "status-label" .State}}</h2>
+  </div>
+  <div class="pf-v6-c-card__body">
+    {{range .Lines}}<p class="panel-text">{{.}}</p>{{end}}
+  </div>
+</div>
+{{end}}
+
 {{/* "description-list" takes a list of Detail. */}}
 {{define "description-list"}}
 <dl class="pf-v6-c-description-list pf-m-horizontal">

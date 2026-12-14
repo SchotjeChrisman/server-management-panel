@@ -1,0 +1,54 @@
+{{/* Create / restore backups (111): a line while a long job of the account runs, the card of
+     the last result, the card that creates a backup, the card that leads to a restore, and the
+     account's backups. Takes a Page whose Content is a BackupsPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{if .Content.IsRunning}}
+  <div class="pf-v6-l-stack__item">
+    <p class="panel-text">{{template "status-label" "Running"}} A backup, restore, export or import of this account is running. This page loads again until it ends.</p>
+  </div>
+  {{end}}
+  {{with .Content.LastResult}}{{if .Lines}}
+  <div class="pf-v6-l-stack__item">{{template "last-result" .}}</div>
+  {{end}}{{end}}
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Create a backup"}}
+    <form class="pf-v6-c-form" method="post" action="{{.Content.CreatePath}}">
+      {{with .Content.PartsError}}<div class="pf-v6-c-form__alert">{{template "alert" .}}</div>{{end}}
+      <div class="pf-v6-l-grid pf-m-gutter pf-m-all-6-col-on-md pf-m-all-3-col-on-lg">
+        {{range .Content.Parts}}<div class="pf-v6-l-grid__item">{{template "field" .}}</div>{{end}}
+      </div>
+      <p class="panel-description">E-mail settings are the filters and the catch-all address. FTP accounts do not include the files in their folders.</p>
+      <div class="pf-v6-c-form__group pf-m-action">
+        <div class="pf-v6-c-form__group-control">
+          <button class="pf-v6-c-button pf-m-primary panel-compact-button" type="submit"><span class="pf-v6-c-button__text">Create backup</span></button>
+        </div>
+      </div>
+    </form>
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Restore"}}
+    <form class="pf-v6-c-form" method="get" action="{{.Content.RestorePath}}">
+      <div class="pf-v6-l-flex pf-m-align-items-flex-end">
+        <div class="pf-v6-l-flex__item panel-restore-choice">{{template "field" .Content.Restore}}</div>
+        <div class="pf-v6-l-flex__item">
+          <button class="pf-v6-c-button pf-m-secondary" type="submit"><span class="pf-v6-c-button__text">Select restore options</span></button>
+        </div>
+      </div>
+    </form>
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <h2 class="pf-v6-c-title pf-m-xl">Your current backups</h2>
+      <a class="pf-v6-c-button pf-m-secondary" href="{{.Content.UploadPath}}"><span class="pf-v6-c-button__text">Upload a backup</span></a>
+    </div>
+    <p class="panel-description">Stored in /backups on this server. Download them: a backup on the server is lost with the server.</p>
+    <p class="panel-description">Larger than {{.Content.MaxUpload}}? Send it into /backups by FTP.</p>
+    {{template "table" .Content.Backups}}
+    {{if .Content.HasMore}}<p class="panel-description">Only the newest 200 backups are shown. The older ones are in /backups in the file manager; they appear here when newer ones are deleted.</p>{{end}}
+  </div>
+</div>
+{{end}}

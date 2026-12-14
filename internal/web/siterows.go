@@ -15,10 +15,10 @@ import (
 
 // This file holds what the pages share that list rows hanging on one domain, with a short form
 // above them that adds a row and a button under them that deletes the ticked ones: Subdomains,
-// Domain pointers, Site redirection, Mime types, Apache handlers, DNS records and MX records of
-// User level, under /user/domains/{domain}/ for a domain of the session's account, and the zone
-// of a domain under DNS administration of Admin level. Each page describes itself as a rowsPage
-// in its own file.
+// Domain pointers, Site redirection, Mime types, Apache handlers, Cron jobs, DNS records and MX
+// records of User level, under /user/domains/{domain}/ for a domain of the session's account,
+// and the zone of a domain under DNS administration of Admin level. Each page describes itself
+// as a rowsPage in its own file.
 
 // domainPagesPath is where the pages of one domain are.
 const domainPagesPath = "/user/domains/{domain}/"
@@ -57,6 +57,9 @@ type rowsPage struct {
 	segment     string
 	addSegment  string
 	description string
+	// describe returns the description of a page whose description names the domain's account;
+	// nil: description.
+	describe func(domain sites.Domain) string
 	// form returns the form that adds a row: the Fields and Submit of Add, Suffix and
 	// HasLabels. typed is what a refused request carried; nil on a first view.
 	form func(actor accounts.Account, domain sites.Domain, typed url.Values) SiteRows
@@ -250,10 +253,14 @@ func (site *site) showRowsWith(w http.ResponseWriter, r *http.Request, actor acc
 		content.Confirm = page.deleteQuestion
 		content.Confirm.ID, content.Confirm.Form, content.Confirm.PostsTo = confirmDelete, tickedRowsForm, content.DeletePath
 	}
+	description := page.description
+	if page.describe != nil {
+		description = page.describe(domain)
+	}
 	level, title, breadcrumb := page.frame(domain.Name)
 	showInFrame(w, r, state.status, actor, level, "site-rows", Page{
 		Title:       title,
-		Description: page.description,
+		Description: description,
 		Breadcrumb:  breadcrumb,
 		Message:     state.message,
 		Content:     content,

@@ -68,9 +68,10 @@ func (root *fakeRootSocket) askedSince(soFar int) (asked []rootapi.Operation, al
 
 // Rule: the panel that main starts lets the server follow its accounts. A change of an account
 // writes its sites again, then locks its FTP accounts, then its database users, then its own
-// mailbox, then writes its domains' mail as suspended, and only then ends its processes; a
-// deleted account first loses its FTP accounts, then its mail, then its sites, then its address,
-// which is free again, and then its databases, directly before its system user.
+// mailbox, then writes its domains' mail as suspended, then removes its crontab, and only then
+// ends its processes; a deleted account first loses its crontab, then its FTP accounts, then its
+// mail, then its sites, then its address, which is free again, and then its databases, directly
+// before its system user.
 func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	ctx := context.Background()
 	data := openTestData(t, t.TempDir())
@@ -111,9 +112,10 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	asked, soFar := root.askedSince(soFar)
 	writeSite, lock, end := slices.Index(asked, rootapi.WriteSite), slices.Index(asked, rootapi.LockFTP), slices.Index(asked, rootapi.EndAccountProcesses)
 	lockDatabaseUsers, lockMailbox, writeMail := slices.Index(asked, rootapi.LockDatabaseUsers), slices.Index(asked, rootapi.LockMainMailbox), slices.Index(asked, rootapi.WriteMailDomain)
-	if !isInOrder(writeSite, lock, lockDatabaseUsers, lockMailbox, writeMail, end) {
+	removeCrontab := slices.Index(asked, rootapi.RemoveCrontab)
+	if !isInOrder(writeSite, lock, lockDatabaseUsers, lockMailbox, writeMail, removeCrontab, end) {
 		t.Errorf("a suspension asked the root service for %q, want the sites written again, then the FTP accounts locked, then the database users, "+
-			"then the mailbox, then the mail written, then the processes ended", asked)
+			"then the mailbox, then the mail written, then the crontab removed, then the processes ended", asked)
 	}
 
 	if err := service.Delete(ctx, boss, accounts.LevelAdmin, []string{"webadm"}); err != nil {
@@ -122,8 +124,10 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	asked, _ = root.askedSince(soFar)
 	removeFTP, removeSite, deleteUser := slices.Index(asked, rootapi.RemoveAllFTP), slices.Index(asked, rootapi.RemoveSite), slices.Index(asked, rootapi.DeleteUser)
 	removeDatabase, removeMail := slices.Index(asked, rootapi.RemoveDatabase), slices.Index(asked, rootapi.RemoveMailDomain)
-	if !isInOrder(removeFTP, removeMail, removeSite, removeDatabase) || removeDatabase != deleteUser-1 {
-		t.Errorf("a deletion asked the root service for %q, want the FTP accounts removed, then the mail, then the site, then the database, directly before the user", asked)
+	removeCrontab = slices.Index(asked, rootapi.RemoveCrontab)
+	if !isInOrder(removeCrontab, removeFTP, removeMail, removeSite, removeDatabase) || removeDatabase != deleteUser-1 {
+		t.Errorf("a deletion asked the root service for %q, want the crontab removed, then the FTP accounts, then the mail, then the site, "+
+			"then the database, directly before the user", asked)
 	}
 	var databasesLeft int
 	if err := data.database.QueryRowContext(ctx, "SELECT COUNT(*) FROM databases").Scan(&databasesLeft); err != nil {
@@ -259,6 +263,54 @@ func TestServedPanelBringsTheMailServerInStepAtStart(t *testing.T) {
 			t.Fatalf("serve returned %v before it brought the mail server in step", err)
 		case <-deadline:
 			t.Fatal("serve did not ask the root service to lock or open the own mailbox of an account")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// Rule: the start of the served panel brings the cron jobs in step, after the mail server: the
+// crontab of an account that is kept out is removed, and that of one with jobs is written.
+func TestServedPanelBringsTheCronJobsInStepAtStart(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	data := openTestData(t, t.TempDir())
+	socketPath := filepath.Join(data.folder, "root.sock")
+	root := listenAsRoot(t, socketPath)
+	service := accounts.NewService(data.store, rootapi.Client{SocketPath: socketPath}, rootapi.ValidUsername, time.Now)
+	boss, err := service.CreateFirstAdmin(ctx, accounts.NewAccount{Username: "boss", Email: "boss@example.com", Password: "the password of boss"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateAdmin(ctx, boss, accounts.NewAccount{Username: "second", Email: "second@example.com", Password: "the password of second"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		"UPDATE accounts SET suspended = 1 WHERE username = 'second'",
+		"INSERT INTO cron_jobs (username, minute, hour, day, month, weekday, command, added) VALUES ('boss', '0', '4', '*', '*', '*', 'date', 0)",
+	} {
+		if _, err := data.database.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	where := places{listenAddress: "127.0.0.1:0", socketPath: socketPath, setupCodePath: filepath.Join(data.folder, "setup-code"), tlsFolder: filepath.Join(data.folder, "tls")}
+	served := make(chan error, 1)
+	// serve returns only when its listener fails, so the goroutine ends with the test binary.
+	go func() { served <- serve(ctx, data.database, data.store, service, data.settings, where) }()
+
+	deadline := time.After(10 * time.Second)
+	for {
+		if asked, _ := root.askedSince(0); slices.Contains(asked, rootapi.WriteCrontab) {
+			lockMailbox, removeCrontab, writeCrontab := slices.Index(asked, rootapi.LockMainMailbox), slices.Index(asked, rootapi.RemoveCrontab), slices.Index(asked, rootapi.WriteCrontab)
+			if !isInOrder(lockMailbox, removeCrontab, writeCrontab) {
+				t.Errorf("the start asked the root service for %q, want the mail server first, then the kept-out crontab removed, then the other written", asked)
+			}
+			return
+		}
+		select {
+		case err := <-served:
+			t.Fatalf("serve returned %v before it wrote the crontabs", err)
+		case <-deadline:
+			t.Fatal("serve did not ask the root service to write the crontab of an account with jobs")
 		case <-time.After(20 * time.Millisecond):
 		}
 	}

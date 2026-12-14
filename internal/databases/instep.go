@@ -51,10 +51,11 @@ func (service *Service) FollowAccount(ctx context.Context, username string) erro
 }
 
 // BringInStep is for the start of the panel, as one job about the whole server: every account
-// that is kept out and has a database row gets its database users locked, which closes a
-// suspension whose lock step failed. It never unlocks, so a database user the server's owner
-// locked by hand stays locked over a restart of the panel. With nothing to lock no job runs, so
-// the watcher is told of none.
+// with a database row has the doors of its database users closed, which a backup whose root
+// service died left open, and every one of them that is kept out gets its database users locked,
+// which closes a suspension whose lock step failed. It never unlocks, so a database user the
+// server's owner locked by hand stays locked over a restart of the panel. With no database row no
+// job runs, so the watcher is told of none.
 func (service *Service) BringInStep(ctx context.Context, watcher steps.Watcher) error {
 	return service.sites.RunAlone(ctx, func(ctx context.Context) error {
 		all, err := service.accounts.All(ctx)
@@ -65,11 +66,12 @@ func (service *Service) BringInStep(ctx context.Context, watcher steps.Watcher) 
 		if err != nil {
 			return err
 		}
-		var locks []steps.Step
+		var closes, locks []steps.Step
 		for _, account := range all {
 			if withDatabases[account.Username] == 0 {
 				continue
 			}
+			closes = append(closes, service.closeDoors(account.Username))
 			isKeptOut, err := service.isKeptOut(ctx, account)
 			if err != nil {
 				return err
@@ -78,11 +80,17 @@ func (service *Service) BringInStep(ctx context.Context, watcher steps.Watcher) 
 				locks = append(locks, service.lockUsers(account.Username, true))
 			}
 		}
-		if len(locks) == 0 {
+		if len(closes) == 0 {
 			return nil
 		}
-		return run(ctx, watcher, "", locks...)
+		return run(ctx, watcher, "", append(closes, locks...)...)
 	})
+}
+
+func (service *Service) closeDoors(username string) steps.Step {
+	return steps.Step{Phrase: "Close the doors of the database users of " + username, Run: func(ctx context.Context) ([]string, error) {
+		return service.rootService.CloseDatabaseDoors(ctx, rootapi.UserFields{Username: username})
+	}}
 }
 
 func (service *Service) lockUsers(username string, isLocked bool) steps.Step {

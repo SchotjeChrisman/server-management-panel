@@ -1,6 +1,7 @@
 // Package apitokens holds the API tokens of admins: credentials of their own with which a script
-// does what its owner can do in the panel, or only reads. A token is shown once, when it is
-// made; the database keeps its SHA-256, so reading the database gives nobody a token.
+// does what its owner can do in the panel, only reads, or only deploys one site. A token is shown
+// once, when it is made; the database keeps its SHA-256, so reading the database gives nobody a
+// token.
 package apitokens
 
 import (
@@ -34,6 +35,33 @@ CREATE TABLE api_tokens (
 CREATE INDEX api_tokens_by_owner ON api_tokens (owner);
 `
 
+// DeploySchema is what milestone 9 adds to the table of Schema, for the step that brings a
+// database file up to it: the kind that deploys one site, with that site's domain, which the
+// token goes with. SQLite cannot change the CHECK of a table that exists, so the table is made
+// anew and takes over the rows and the last id given, which keeps a revoked id unused.
+const DeploySchema = `
+CREATE TABLE api_tokens_with_deploy (
+	id         INTEGER PRIMARY KEY AUTOINCREMENT,
+	owner      TEXT NOT NULL REFERENCES accounts (username) ON DELETE CASCADE,
+	name       TEXT NOT NULL,
+	can        TEXT NOT NULL CHECK (can IN ('read', 'everything', 'deploy')),
+	domain     TEXT REFERENCES domains (name) ON DELETE CASCADE,
+	token_hash TEXT NOT NULL UNIQUE,
+	created    INTEGER NOT NULL,
+	last_used  INTEGER,
+	ends       INTEGER,
+	CHECK ((can = 'deploy') = (domain IS NOT NULL))
+) STRICT;
+INSERT INTO api_tokens_with_deploy (id, owner, name, can, token_hash, created, last_used, ends)
+	SELECT id, owner, name, can, token_hash, created, last_used, ends FROM api_tokens;
+DELETE FROM sqlite_sequence WHERE name = 'api_tokens_with_deploy';
+INSERT INTO sqlite_sequence (name, seq) SELECT 'api_tokens_with_deploy', seq FROM sqlite_sequence WHERE name = 'api_tokens';
+DROP TABLE api_tokens;
+ALTER TABLE api_tokens_with_deploy RENAME TO api_tokens;
+CREATE INDEX api_tokens_by_owner ON api_tokens (owner);
+CREATE INDEX api_tokens_by_domain ON api_tokens (domain);
+`
+
 // Scope is what a token can do.
 type Scope string
 
@@ -42,6 +70,8 @@ const (
 	CanRead Scope = "read"
 	// CanEverything lets a token do what its owner can do.
 	CanEverything Scope = "everything"
+	// CanDeploy lets a token start and follow the deployments of its one domain, and nothing else.
+	CanDeploy Scope = "deploy"
 )
 
 // The choices of when a token ends, as the Create token form sends them.
@@ -66,9 +96,10 @@ const (
 
 // Names of form fields, as accounts.FieldError.Field carries them.
 const (
-	FieldName  = "name"
-	FieldCan   = "can"
-	FieldLasts = "lasts"
+	FieldName   = "name"
+	FieldCan    = "can"
+	FieldLasts  = "lasts"
+	FieldDomain = "domain"
 )
 
 var nameRule = plaintext.Rule{MinLength: 1, MaxLength: 64}
@@ -83,6 +114,8 @@ type Token struct {
 	Owner string
 	Name  string
 	Can   Scope
+	// Domain is the one domain a token of CanDeploy deploys, and empty for the other kinds.
+	Domain string
 	// Created is when the token was made.
 	Created time.Time
 	// LastUsed is the zero time for a token that was never used.
@@ -101,6 +134,8 @@ type NewToken struct {
 	Name string
 	// Can is a Scope.
 	Can string
+	// Domain is the domain a token of CanDeploy deploys; the other kinds do not read it.
+	Domain string
 	// Lasts is "30", "90" or "365" days, or LastsNever; empty means 90 days.
 	Lasts string
 }
@@ -129,15 +164,20 @@ func (service *Service) Create(ctx context.Context, owner accounts.Account, form
 	if err != nil {
 		return Token{}, "", err
 	}
+	if token.Can == CanDeploy {
+		if err := service.checkIsFinishedDomain(ctx, token.Domain); err != nil {
+			return Token{}, "", err
+		}
+	}
 	random := make([]byte, secretBytes)
 	rand.Read(random)
 	secret := secretPrefix + hex.EncodeToString(random)
 
 	// One statement counts and writes, so two forms at the same moment cannot both take the last place.
-	const statement = `INSERT INTO api_tokens (owner, name, can, token_hash, created, ends)
-		SELECT ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM api_tokens WHERE owner = ?) < ?`
+	const statement = `INSERT INTO api_tokens (owner, name, can, domain, token_hash, created, ends)
+		SELECT ?, ?, ?, ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM api_tokens WHERE owner = ?) < ?`
 	result, err := service.database.ExecContext(ctx, statement,
-		token.Owner, token.Name, string(token.Can), hashOf(secret), now.UnixNano(), nullableMoment(token.Ends), token.Owner, MaxPerOwner)
+		token.Owner, token.Name, string(token.Can), nullableText(token.Domain), hashOf(secret), now.UnixNano(), nullableMoment(token.Ends), token.Owner, MaxPerOwner)
 	if err != nil {
 		return Token{}, "", fmt.Errorf("store an API token of %s: %w", owner.Username, err)
 	}
@@ -160,10 +200,13 @@ func checkNewToken(owner string, form NewToken, now time.Time) (Token, error) {
 		return Token{}, &accounts.FieldError{Field: FieldName, Message: err.Error()}
 	}
 	can := Scope(form.Can)
-	if can != CanRead && can != CanEverything {
+	if can != CanRead && can != CanEverything && can != CanDeploy {
 		return Token{}, &accounts.FieldError{Field: FieldCan, Message: "Choose one from the list."}
 	}
 	token := Token{Owner: owner, Name: name, Can: can, Created: now}
+	if can == CanDeploy {
+		token.Domain = form.Domain
+	}
 	lasts := form.Lasts
 	if lasts == "" {
 		lasts = DefaultLasts
@@ -179,7 +222,20 @@ func checkNewToken(owner string, form NewToken, now time.Time) (Token, error) {
 	return token, nil
 }
 
-const tokenColumns = "id, owner, name, can, created, last_used, ends"
+// checkIsFinishedDomain refuses a domain for a deploy token that is not a domain made to its end.
+func (service *Service) checkIsFinishedDomain(ctx context.Context, domain string) error {
+	var isFinished bool
+	const query = "SELECT EXISTS (SELECT 1 FROM domains WHERE name = ? AND not_finished = 0)"
+	if err := service.database.QueryRowContext(ctx, query, domain).Scan(&isFinished); err != nil {
+		return fmt.Errorf("look up the domain of a deploy token: %w", err)
+	}
+	if !isFinished {
+		return &accounts.FieldError{Field: FieldDomain, Message: "Choose one from the list."}
+	}
+	return nil
+}
+
+const tokenColumns = "id, owner, name, can, domain, created, last_used, ends"
 
 // Tokens lists an admin's own tokens, newest first. Ended ones stay listed.
 func (service *Service) Tokens(ctx context.Context, owner accounts.Account) ([]Token, error) {
@@ -212,10 +268,12 @@ type rowScanner interface {
 func scanToken(row rowScanner) (Token, error) {
 	var token Token
 	var created int64
+	var domain sql.NullString
 	var lastUsed, ends sql.NullInt64
-	if err := row.Scan(&token.ID, &token.Owner, &token.Name, &token.Can, &created, &lastUsed, &ends); err != nil {
+	if err := row.Scan(&token.ID, &token.Owner, &token.Name, &token.Can, &domain, &created, &lastUsed, &ends); err != nil {
 		return Token{}, err
 	}
+	token.Domain = domain.String
 	token.Created = time.Unix(0, created)
 	if lastUsed.Valid {
 		token.LastUsed = time.Unix(0, lastUsed.Int64)
@@ -279,6 +337,14 @@ func nullableMoment(moment time.Time) any {
 		return nil
 	}
 	return moment.UnixNano()
+}
+
+// nullableText is a text as its column holds it: NULL for the empty text.
+func nullableText(text string) any {
+	if text == "" {
+		return nil
+	}
+	return text
 }
 
 func hashOf(secret string) string {

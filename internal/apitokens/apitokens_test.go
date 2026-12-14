@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/ips"
+	"serverpanel/internal/sites"
 )
 
 // testClock is the clock the tests pass in and move by hand.
@@ -33,7 +35,8 @@ func (clock *testClock) advance(duration time.Duration) {
 }
 
 // fixture is the tokens on a database file of its own, with the admins boss and second, the
-// reseller hostco and its user alice.
+// reseller hostco and its user alice, who has the finished domain example.com and the domain
+// coming.example, which is not finished.
 type fixture struct {
 	t        *testing.T
 	clock    *testClock
@@ -54,7 +57,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchema(ctx, database, Schema); err != nil {
+	if err := upgradeToDeployTokens(ctx, database); err != nil {
 		t.Fatal(err)
 	}
 	clock := &testClock{now: time.Date(2026, time.December, 10, 9, 0, 0, 0, time.UTC)}
@@ -63,7 +66,26 @@ func newFixture(t *testing.T) *fixture {
 	fixture.addAccount("second", accounts.RoleAdmin, "boss")
 	fixture.addAccount("hostco", accounts.RoleReseller, "boss")
 	fixture.addAccount("alice", accounts.RoleUser, "hostco")
+	fixture.addDomain(finishedDomain, false)
+	fixture.addDomain("coming.example", true)
 	return fixture
+}
+
+const finishedDomain = "example.com"
+
+// upgradeToDeployTokens brings a database file to the table of milestone 2 and then through the
+// step of milestone 9, as panel-web does.
+func upgradeToDeployTokens(ctx context.Context, database *sql.DB) error {
+	if err := accounts.UpgradeSchema(ctx, database, Schema); err != nil {
+		return err
+	}
+	return accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, DeploySchema)
+}
+
+func (fixture *fixture) addDomain(name string, isNotFinished bool) {
+	fixture.t.Helper()
+	fixture.exec(`INSERT INTO domains (name, username, suspended, not_finished, memory_mb, upload_mb, run_seconds, opcache, show_errors)
+		VALUES (?, 'alice', 0, ?, 256, 64, 60, 1, 0)`, name, isNotFinished)
 }
 
 // addAccount writes the row of an account as the account service would, without the password
@@ -369,5 +391,91 @@ func TestLastUsedIsStoredWhenMoreThanAMinuteNewer(t *testing.T) {
 	fixture.wantCounts(secret, "a use a minute and a second later")
 	if want := firstUse.Add(time.Minute + time.Second); !lastUsed().Equal(want) {
 		t.Errorf("a use more than a minute later: last used %v, want %v", lastUsed(), want)
+	}
+}
+
+// Rule: a deploy token holds its one domain; the other kinds hold none, whatever the form sent.
+func TestADeployTokenHoldsItsDomain(t *testing.T) {
+	fixture := newFixture(t)
+	created, secret := fixture.create("boss", NewToken{Name: "Deploy from CI", Can: string(CanDeploy), Domain: finishedDomain})
+	fixture.create("boss", NewToken{Name: "Everything", Can: string(CanEverything), Domain: finishedDomain})
+
+	token, _ := fixture.wantCounts(secret, "a deploy token")
+	if token.Can != CanDeploy || token.Domain != finishedDomain || created.Domain != finishedDomain {
+		t.Errorf("the deploy token counts as %+v, was made as %+v", token, created)
+	}
+	listed := fixture.tokensOf("boss")
+	if len(listed) != 2 || listed[0].Domain != "" || listed[1].Domain != finishedDomain {
+		t.Errorf("boss has the tokens %+v, want the token that does everything without a domain", listed)
+	}
+}
+
+// Rule: a deploy token is made only for a domain that exists and is finished.
+func TestADeployTokenNeedsAFinishedDomain(t *testing.T) {
+	fixture := newFixture(t)
+	for why, domain := range map[string]string{
+		"no domain":                 "",
+		"a domain that is not made": "nowhere.example",
+		"a domain not finished":     "coming.example",
+		"a domain in upper case":    "EXAMPLE.COM",
+	} {
+		_, secret, err := fixture.service.Create(context.Background(), fixture.account("boss"), NewToken{Name: "Deploy", Can: string(CanDeploy), Domain: domain})
+		wantFieldError(t, why, err, FieldDomain)
+		if secret != "" {
+			t.Errorf("%s: a refused form got a token", why)
+		}
+	}
+	if count := len(fixture.tokensOf("boss")); count != 0 {
+		t.Errorf("boss has %d tokens after refused forms", count)
+	}
+}
+
+// Rule: a deploy token goes with its domain, so a name that is registered again starts without one.
+func TestDeletingTheDomainTakesItsDeployTokens(t *testing.T) {
+	fixture := newFixture(t)
+	_, secret := fixture.create("boss", NewToken{Name: "Deploy from CI", Can: string(CanDeploy), Domain: finishedDomain})
+	_, readSecret := fixture.create("boss", readForm)
+
+	fixture.exec("DELETE FROM domains WHERE name = ?", finishedDomain)
+	fixture.addDomain(finishedDomain, false)
+
+	fixture.wantNoToken(secret, "the deploy token of a domain that was deleted and registered again")
+	fixture.wantCounts(readSecret, "a token of another kind")
+}
+
+// Rule: the step of milestone 9 keeps every token and the last id given, so a revoked id stays unused.
+func TestTheUpgradeKeepsTheTokensAndTheirIds(t *testing.T) {
+	ctx := context.Background()
+	database, err := accounts.OpenDatabase(filepath.Join(t.TempDir(), "panel.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	store, err := accounts.NewStore(ctx, database)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.UpgradeSchema(ctx, database, Schema); err != nil {
+		t.Fatal(err)
+	}
+	clock := &testClock{now: time.Date(2026, time.December, 10, 9, 0, 0, 0, time.UTC)}
+	fixture := &fixture{t: t, clock: clock, database: database, store: store, service: New(database, store, clock.Now)}
+	fixture.addAccount("boss", accounts.RoleAdmin, "boss")
+	const secret = secretPrefix + "kept"
+	fixture.exec("INSERT INTO api_tokens (owner, name, can, token_hash, created) VALUES ('boss', 'Kept', 'read', ?, 1)", hashOf(secret))
+	fixture.exec("INSERT INTO api_tokens (owner, name, can, token_hash, created) VALUES ('boss', 'Revoked', 'read', 'gone', 1)")
+	fixture.exec("DELETE FROM api_tokens WHERE name = 'Revoked'")
+
+	if err := upgradeToDeployTokens(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+
+	kept, _ := fixture.wantCounts(secret, "a token from before the step")
+	if kept.ID != 1 || kept.Name != "Kept" || kept.Can != CanRead || kept.Domain != "" {
+		t.Errorf("the token from before the step is %+v", kept)
+	}
+	later, _ := fixture.create("boss", readForm)
+	if later.ID != 3 {
+		t.Errorf("the first token after the step got the id %d, want 3, after the revoked 2", later.ID)
 	}
 }

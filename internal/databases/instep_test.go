@@ -74,9 +74,9 @@ func TestFollowAccountThatFailed(t *testing.T) {
 	wantFailedWith(t, err, "The database server could not be reached.")
 }
 
-// Rule: the start of the panel locks the database users of every account that is kept out and
-// has a database row, unfinished ones included, as one job about the whole server; it sends
-// nothing for any other account and never unlocks.
+// Rule: the start of the panel closes the doors of every account with a database row and locks
+// the database users of every one of them that is kept out, unfinished ones included, as one job
+// about the whole server; it sends nothing for any other account and never unlocks.
 func TestBringInStepLocksTheKeptOutAccountsWithDatabases(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.addDatabase("hostco", "hostco_main", true)
@@ -90,17 +90,18 @@ func TestBringInStepLocksTheKeptOutAccountsWithDatabases(t *testing.T) {
 	if err := fixture.service.BringInStep(ctx, told); err != nil {
 		t.Fatal(err)
 	}
-	fixture.wantAsked("lock alice locked=true", "lock hostco locked=true")
-	if got, want := told.jobs(), ": Lock database users of alice; Lock database users of hostco"; got != want {
+	fixture.wantAsked("close-doors alice", "close-doors boss", "close-doors hostco", "lock alice locked=true", "lock hostco locked=true")
+	want := ": Close the doors of the database users of alice; Close the doors of the database users of boss; " +
+		"Close the doors of the database users of hostco; Lock database users of alice; Lock database users of hostco"
+	if got := told.jobs(); got != want {
 		t.Errorf("the watcher was told %q, want %q", got, want)
 	}
 }
 
-// Rule: with no account to lock, the start of the panel asks nothing and the watcher is told of
-// no job.
-func TestBringInStepWithNothingToLock(t *testing.T) {
+// Rule: with no database row, the start of the panel asks nothing and the watcher is told of no
+// job.
+func TestBringInStepWithNoDatabase(t *testing.T) {
 	fixture := newFixture(t)
-	fixture.addDatabase("alice", "alice_shop", false, "alice_shop")
 	fixture.suspend("alan", true)
 	told := &watcher{}
 	if err := fixture.service.BringInStep(ctx, told); err != nil {

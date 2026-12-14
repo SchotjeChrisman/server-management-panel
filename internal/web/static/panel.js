@@ -22,6 +22,15 @@ if (!('command' in HTMLButtonElement.prototype)) {
   });
 }
 
+// A Copy button puts the text of the element it names on the clipboard. Without script the
+// text can still be selected.
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('button[data-copy]');
+  if (button) {
+    navigator.clipboard.writeText(document.getElementById(button.dataset.copy).textContent);
+  }
+});
+
 // A dialog the server sends open asks its question at once. Opened again with showModal it
 // keeps the page behind it out of reach, as a dialog opened by a button does.
 for (const dialog of document.querySelectorAll('dialog[open][data-modal]')) {

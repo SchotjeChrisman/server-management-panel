@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -235,9 +236,10 @@ func TestFTPServerStartUpRunIsWrittenToActivity(t *testing.T) {
 }
 
 // Rule: after the FTP server's, the start-up run of the database server is written to Activity
-// as "Bring the database server in step", started by the panel, with a lock step for each account
-// that is kept out and has a database row, and none for any other. One that fails is logged as
-// failed and the panel serves all the same: here no root service listens.
+// as "Bring the database server in step", started by the panel, with a step that closes the doors
+// of each account that has a database row, then a lock step for each of those that is kept out,
+// and none for any other. One that fails is logged as failed and the panel serves all the same:
+// here no root service listens.
 func TestDatabaseServerStartUpRunIsWrittenToActivity(t *testing.T) {
 	ctx := context.Background()
 	data := openTestData(t, t.TempDir())
@@ -267,7 +269,12 @@ func TestDatabaseServerStartUpRunIsWrittenToActivity(t *testing.T) {
 		t.Fatalf("the entry of the database server's run is %+v, want it failed, for the server and started by the panel", entry)
 	}
 	steps, err := panel.activity.Steps(ctx, entry.Number)
-	if err != nil || len(steps) != 1 || steps[0].Phrase != "Lock database users of second" || steps[0].State != activity.StepFailed {
-		t.Errorf("the steps of the run are %+v, %v, want the lock of second alone, failed", steps, err)
+	want := []activity.Step{
+		{Phrase: "Close the doors of the database users of boss", State: activity.StepFailed},
+		{Phrase: "Close the doors of the database users of second", State: activity.StepNotDone},
+		{Phrase: "Lock database users of second", State: activity.StepNotDone},
+	}
+	if err != nil || !slices.Equal(steps, want) {
+		t.Errorf("the steps of the run are %+v, %v, want %+v", steps, err, want)
 	}
 }

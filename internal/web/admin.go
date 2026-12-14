@@ -77,6 +77,9 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 	site.addActivityRoutes(mux)
 	site.addTokenRoutes(mux)
 	site.addNotificationRoutes(mux)
+	site.addSourceControlRoutes(mux)
+	site.addBackupStorageRoutes(mux)
+	site.addServerBackupRoutes(mux)
 }
 
 func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
@@ -110,11 +113,11 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 				},
 				{
 					Title: "Server care",
-					Links: []Link{phpVersionsPage},
+					Links: []Link{phpVersionsPage, backupsPage},
 				},
 				{
 					Title: "Activity and automation",
-					Links: []Link{activityPage, site.adminMessages().list(), site.adminSupport().list(), notificationsPage, tokensPage},
+					Links: []Link{activityPage, site.adminMessages().list(), site.adminSupport().list(), notificationsPage, tokensPage, backupStoragePage, sourceControlPage},
 				},
 			},
 			PanelTitle: "This server",

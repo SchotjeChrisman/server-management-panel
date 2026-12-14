@@ -1,0 +1,78 @@
+{{/* Deployments of a domain: the repository and the deploy key side by side, the deploy script,
+     then the history with "Deploy now". Before a repository is set only the button that sets
+     one up. Takes a Page whose Content is a DeploymentsPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{if not .Content.HasRepository}}
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Repository"}}
+    <p class="panel-text">No repository yet.</p>
+    <a class="pf-v6-c-button pf-m-primary" href="{{.Content.SetUpPath}}"><span class="pf-v6-c-button__text">Set up</span></a>
+    {{template "card-end"}}
+  </div>
+  {{else}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-grid pf-m-gutter pf-m-all-6-col-on-lg">
+      <div class="pf-v6-l-grid__item">
+        <div class="pf-v6-c-card">
+          <div class="pf-v6-c-card__header">
+            <div class="pf-v6-c-card__header-main">
+              <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">Repository</h2></div>
+            </div>
+            <div class="pf-v6-c-card__actions">
+              <a class="pf-v6-c-button pf-m-secondary pf-m-small" href="{{.Content.EditPath}}"><span class="pf-v6-c-button__text">Edit</span></a>
+            </div>
+          </div>
+          <div class="pf-v6-c-card__body">{{template "description-list" .Content.Repository}}</div>
+        </div>
+      </div>
+      <div class="pf-v6-l-grid__item">
+        <div class="pf-v6-c-card">
+          <div class="pf-v6-c-card__header">
+            <div class="pf-v6-c-card__header-main">
+              <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">Deploy key</h2></div>
+            </div>
+            <div class="pf-v6-c-card__actions">
+              <button class="pf-v6-c-button pf-m-secondary pf-m-small" type="button" data-copy="deploy-key"><span class="pf-v6-c-button__text">Copy</span></button>
+            </div>
+          </div>
+          <div class="pf-v6-c-card__body">
+            <p class="panel-description">Add this key to the repository as a read-only deploy key.</p>
+            <div class="pf-v6-c-code-block">
+              <div class="pf-v6-c-code-block__content">
+                <pre class="pf-v6-c-code-block__pre"><code class="pf-v6-c-code-block__code" id="deploy-key">{{.Content.KeyLine}}</code></pre>
+              </div>
+            </div>
+            <form method="post" action="{{.Content.NewKeyPath}}">
+              <button class="pf-v6-c-button pf-m-link pf-m-inline" type="submit"><span class="pf-v6-c-button__text">Make a new key</span></button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Deploy script"}}
+    {{template "form" .Content.Script}}
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <h2 class="pf-v6-c-title pf-m-xl">History</h2>
+      <div class="pf-v6-l-level pf-m-gutter">
+        <form method="post" action="{{.Content.DeployPath}}">
+          <button class="pf-v6-c-button pf-m-primary" type="submit"><span class="pf-v6-c-button__text">Deploy now</span></button>
+        </form>
+        <button class="pf-v6-c-button pf-m-danger" type="button" command="show-modal" commandfor="{{.Content.Remove.ID}}">
+          <span class="pf-v6-c-button__text">{{.Content.Remove.Confirm}}</span>
+        </button>
+      </div>
+    </div>
+    {{template "table" .Content.History}}
+    <form id="{{.Content.Remove.Form}}" method="post"></form>
+    {{template "confirm-dialog" .Content.Remove}}
+  </div>
+  {{end}}
+</div>
+{{end}}

@@ -31,10 +31,13 @@ func (site *site) addUserRoutes(mux *http.ServeMux) {
 	site.addFTPRoutes(mux)
 	site.addDatabaseRoutes(mux)
 	site.addDatabaseUserRoutes(mux)
+	site.addDatabaseJobRoutes(mux)
 	site.addMailRoutes(mux)
 	site.addErrorPageRoutes(mux)
 	site.addSSLRoutes(mux)
 	site.addPHPSettingsRoutes(mux)
+	site.addDeploymentRoutes(mux)
+	site.addBackupRoutes(mux)
 	site.addStatisticsRoutes(mux)
 	site.addSiteLogRoutes(mux)
 	mux.Handle("GET "+perlModulesPage.Path, site.at(accounts.LevelUser, site.showPerlModules))
@@ -43,7 +46,7 @@ func (site *site) addUserRoutes(mux *http.ServeMux) {
 }
 
 // domainRowsPages are the pages that list rows of the chosen domain.
-var domainRowsPages = []rowsPage{subdomainsPage, pointersPage, redirectsPage, mimeTypesPage, handlersPage, dnsRecordsPage, mxRecordsPage}
+var domainRowsPages = []rowsPage{subdomainsPage, pointersPage, redirectsPage, mimeTypesPage, handlersPage, cronJobsPage, dnsRecordsPage, mxRecordsPage}
 
 // userHomeGroups is what the home page of User level leads to, in the groups drawn. The pages
 // that work on a domain are there for an account that has one, each for the chosen domain; the
@@ -64,6 +67,7 @@ func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []
 	if isZoneOpen {
 		own = append(own, dnsRecordsPage.link(domain))
 	}
+	own = append(own, backupsLink)
 	if domain != "" {
 		own = append(own,
 			Link{Name: errorPagesTitle, Path: errorPagesPath(domain)},
@@ -76,8 +80,8 @@ func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []
 	advanced := []Link{perlModulesPage}
 	if domain != "" {
 		advanced = []Link{
-			mimeTypesPage.link(domain), handlersPage.link(domain), redirectsPage.link(domain), pointersPage.link(domain),
-			perlModulesPage, {Name: phpSettingsTitle, Path: phpSettingsPath(domain)},
+			cronJobsPage.link(domain), mimeTypesPage.link(domain), handlersPage.link(domain), redirectsPage.link(domain), pointersPage.link(domain),
+			perlModulesPage, {Name: phpSettingsTitle, Path: phpSettingsPath(domain)}, {Name: deploymentsTitle, Path: deploymentsPath(domain)},
 		}
 		if actor.Limits.SSL {
 			advanced = append(advanced, Link{Name: sslTitle, Path: sslPath(domain)})

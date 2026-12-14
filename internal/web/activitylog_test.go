@@ -203,6 +203,13 @@ func TestWhatIsAlwaysWrittenToActivity(t *testing.T) {
 		t.Fatalf("boss has the tokens %+v: %v", tokens, err)
 	}
 	step("revoke a token", "/admin/api-tokens/revoke", url.Values{"token": {addressNumber(tokens[0].ID)}}, byBoss("Revoke API token Deploy from CI", "boss"))
+	step("add a git server", "/admin/source-control/add", url.Values{"host": {"github.com"}, "keys": {gitHubHostKey}}, byBoss("Add a git server", activity.ForServer))
+	step("change its host keys", "/admin/source-control/1/edit", url.Values{"keys": {gitHubECDSAKey}}, byBoss("Change the host keys of git server 1", activity.ForServer))
+	step("delete it", "/admin/source-control/delete", ticked("1"), byBoss("Delete git servers", activity.ForServer))
+	step("add a backup storage", "/admin/backup-storage/add", storageFields("Storage Box"), byBoss("Add a backup storage", activity.ForServer))
+	step("change it", "/admin/backup-storage/2/edit", storageFields("Moved box"), byBoss("Change backup storage 2", activity.ForServer))
+	step("check it", "/admin/backup-storage/2/check", nil, byBoss("Check backup storage 2", activity.ForServer))
+	step("delete the storage", "/admin/backup-storage/2/delete", nil, byBoss("Delete backup storage 2", activity.ForServer))
 
 	// From its own session an account's other POSTs are not written.
 	for why, post := range map[string]struct {

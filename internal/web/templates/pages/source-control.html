@@ -1,0 +1,18 @@
+{{/* Source control: the git servers whose host keys are pinned, as a ticked list, and under it
+     the deploy keys in use. Takes a Page whose Content is a SourceControl. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{template "toolbar" .Content.List.Toolbar}}
+    {{template "table" .Content.List.Table}}
+    {{template "confirm-dialog" .Content.List.Confirm}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Deploy keys in use"}}
+    <p class="panel-description">Each domain with a repository has a key of its own, which only its account's deployments use.</p>
+    {{template "table" .Content.Keys}}
+    {{template "card-end"}}
+  </div>
+</div>
+{{end}}

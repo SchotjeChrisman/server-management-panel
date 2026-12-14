@@ -7,7 +7,7 @@
 <div class="pf-v6-l-stack pf-m-gutter">
   {{if .Content.Add.Error}}<div class="pf-v6-l-stack__item">{{template "alert" .Content.Add.ErrorAlert}}</div>{{end}}
   <div class="pf-v6-l-stack__item">
-    <form class="pf-v6-c-form panel-inline-form panel-row-form" method="post" action="{{.Content.Add.Action}}">
+    <form class="pf-v6-c-form panel-inline-form panel-row-form{{if .Content.Add.Columns}} panel-columns-{{.Content.Add.Columns}}{{end}}" method="post" action="{{.Content.Add.Action}}">
       {{range $position, $field := .Content.Add.Fields}}
       {{if ne $field.Kind "checkbox"}}{{template "field" $field}}{{end}}
       {{if and (eq $position 0) $.Content.Suffix}}<span class="panel-row-form__text">{{$.Content.Suffix}}</span>{{end}}

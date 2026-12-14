@@ -16,8 +16,11 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/deployments"
+	"serverpanel/internal/ips"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
+	"serverpanel/internal/sites"
 )
 
 // noSystemUsers stands in for the root service, which no route of the API asks.
@@ -31,16 +34,20 @@ const testAddress = "203.0.113.7:40000"
 var testNow = time.Date(2026, time.December, 10, 9, 0, 0, 0, time.UTC)
 
 // fixture is the API on a database file of its own, with the admins boss and second, the
-// reseller hostco and its user alice, a token of boss that reads and one that does everything.
+// reseller hostco and its user alice, a token of boss that reads, one that does everything and
+// one that deploys alice.example. alice has the domains of the constants below.
 type fixture struct {
-	t          *testing.T
-	database   *sql.DB
-	store      *accounts.Store
-	tokens     *apitokens.Service
-	log        *activity.Log
-	handler    http.Handler
-	readToken  string
-	writeToken string
+	t           *testing.T
+	database    *sql.DB
+	store       *accounts.Store
+	tokens      *apitokens.Service
+	log         *activity.Log
+	deployments *deployments.Service
+	rootService *deployingRootService
+	handler     http.Handler
+	readToken   string
+	writeToken  string
+	deployToken string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -58,6 +65,9 @@ func newFixture(t *testing.T) *fixture {
 	if err := accounts.UpgradeSchema(ctx, database, accounts.Schema, signin.Schema, settings.Schema, apitokens.Schema, activity.Schema, activity.StepsSchema); err != nil {
 		t.Fatal(err)
 	}
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, sites.CertificateSchema, deployments.Schema, apitokens.DeploySchema); err != nil {
+		t.Fatal(err)
+	}
 	settingsStore, err := settings.Open(ctx, database)
 	if err != nil {
 		t.Fatal(err)
@@ -65,12 +75,18 @@ func newFixture(t *testing.T) *fixture {
 	now := func() time.Time { return testNow }
 	anyUsername := func(string) error { return nil }
 	service := accounts.NewService(store, noSystemUsers{}, anyUsername, now)
+	rootService := &deployingRootService{release: make(chan struct{})}
+	deploymentService := deployments.New(database, store, rootService, everyGitServer{}, now)
+	t.Cleanup(deploymentService.Wait)
 	fixture := &fixture{
 		t: t, database: database, store: store,
-		tokens: apitokens.New(database, store, now),
-		log:    activity.New(database, now),
+		tokens:      apitokens.New(database, store, now),
+		log:         activity.New(database, now),
+		deployments: deploymentService,
+		rootService: rootService,
 	}
-	fixture.handler = NewHandler(service, fixture.tokens, signin.NewSessions(database, store, settingsStore, now), fixture.log, now)
+	domains := sites.New(database, store, nil, settingsStore, nil, nil, now)
+	fixture.handler = NewHandler(service, fixture.tokens, signin.NewSessions(database, store, settingsStore, now), fixture.log, domains, deploymentService, now)
 
 	fixture.addAccount("boss", accounts.RoleAdmin, "boss", "")
 	fixture.addAccount("second", accounts.RoleAdmin, "boss", "")
@@ -78,6 +94,11 @@ func newFixture(t *testing.T) *fixture {
 	fixture.addAccount("alice", accounts.RoleUser, "hostco", "Standard")
 	fixture.readToken = fixture.createToken("boss", "Monitoring", apitokens.CanRead)
 	fixture.writeToken = fixture.createToken("boss", "Deploy from CI", apitokens.CanEverything)
+	fixture.addDomain(deployedDomain, false, true)
+	fixture.addDomain(otherDeployedDomain, false, true)
+	fixture.addDomain(domainWithoutRepository, false, false)
+	fixture.addDomain(unfinishedDomain, true, true)
+	fixture.deployToken = fixture.createDeployToken("Deploy alice", deployedDomain)
 	return fixture
 }
 
@@ -96,6 +117,30 @@ func (fixture *fixture) exec(statement string, values ...any) {
 	if _, err := fixture.database.Exec(statement, values...); err != nil {
 		fixture.t.Fatal(err)
 	}
+}
+
+// addDomain writes the row of a domain of alice and, when hasRepository says so, its repository.
+func (fixture *fixture) addDomain(name string, isNotFinished, hasRepository bool) {
+	fixture.t.Helper()
+	fixture.exec(`INSERT INTO domains (name, username, suspended, not_finished, memory_mb, upload_mb, run_seconds, opcache, show_errors)
+		VALUES (?, 'alice', 0, ?, 256, 64, 60, 1, 0)`, name, isNotFinished)
+	if hasRepository {
+		fixture.exec(`INSERT INTO deployments (domain, username, repository, branch, script, public_key, changed)
+			VALUES (?, 'alice', 'git@git.example:site.git', 'main', '', 'key', 0)`, name)
+	}
+}
+
+func (fixture *fixture) createDeployToken(name, domain string) string {
+	fixture.t.Helper()
+	account, found, err := fixture.store.Account(context.Background(), "boss")
+	if err != nil || !found {
+		fixture.t.Fatalf("there is no account boss: %v", err)
+	}
+	_, secret, err := fixture.tokens.Create(context.Background(), account, apitokens.NewToken{Name: name, Can: string(apitokens.CanDeploy), Domain: domain})
+	if err != nil {
+		fixture.t.Fatal(err)
+	}
+	return secret
 }
 
 func (fixture *fixture) createToken(owner, name string, can apitokens.Scope) string {
@@ -205,7 +250,8 @@ func TestListAccounts(t *testing.T) {
 		wantError(t, "the role "+role, fixture.call("GET", "/api/v1/accounts?role="+role, bearer(fixture.readToken)), http.StatusUnprocessableEntity)
 	}
 
-	// A list without accounts is an empty list, not null.
+	// A list without accounts is an empty list, not null. A user's domains go before the user.
+	fixture.exec("DELETE FROM domains")
 	fixture.exec("DELETE FROM accounts WHERE role = 'user'")
 	answer := fixture.call("GET", "/api/v1/accounts?role=user", bearer(fixture.readToken))
 	if body := strings.TrimSpace(answer.Body.String()); body != `{"accounts":[]}` {

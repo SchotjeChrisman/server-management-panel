@@ -1,0 +1,33 @@
+{{/* Backups of Admin level: the schedule with Edit schedule and the sentence about the key file,
+     then "Back up now" with the count and the runs. Takes a Page whose Content is a
+     ServerBackupsPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-c-card">
+      <div class="pf-v6-c-card__header">
+        <div class="pf-v6-c-card__header-main">
+          <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">Schedule</h2></div>
+        </div>
+        <div class="pf-v6-c-card__actions">
+          <a class="pf-v6-c-button pf-m-secondary pf-m-small" href="{{.Content.EditPath}}"><span class="pf-v6-c-button__text">Edit schedule</span></a>
+        </div>
+      </div>
+      <div class="pf-v6-c-card__body">
+        {{template "description-list" .Content.Schedule}}
+        <p class="panel-description">{{.Content.KeySentence}}</p>
+      </div>
+    </div>
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <form method="post" action="{{.Content.BackUpNow}}">
+        <button class="pf-v6-c-button pf-m-primary" type="submit"><span class="pf-v6-c-button__text">Back up now</span></button>
+      </form>
+      {{template "toolbar" .Content.Toolbar}}
+    </div>
+    {{template "table" .Content.Runs}}
+  </div>
+</div>
+{{end}}

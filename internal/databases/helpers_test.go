@@ -29,6 +29,7 @@ const (
 	lockUsers      = "lock"
 	readDatabases  = "read"
 	checkLeftovers = "leftovers"
+	closeDoors     = "close-doors"
 )
 
 const (
@@ -84,6 +85,10 @@ func (fake *standIn) LockDatabaseUsers(ctx context.Context, fields rootapi.LockD
 
 func (fake *standIn) CheckDatabaseLeftovers(ctx context.Context, fields rootapi.DatabaseLeftoversFields) ([]string, error) {
 	return fake.answer(checkLeftovers, fields.Username, strings.Join(fields.Databases, "+"), strings.Join(fields.Users, "+"))
+}
+
+func (fake *standIn) CloseDatabaseDoors(ctx context.Context, fields rootapi.UserFields) ([]string, error) {
+	return fake.answer(closeDoors, fields.Username)
 }
 
 func (fake *standIn) ReadDatabases(ctx context.Context, fields rootapi.DatabasesFields) (rootapi.DatabaseSizes, error) {

@@ -1,0 +1,22 @@
+{{/* The kept output of one deployment and the way back. The output holds what the account's
+     programs wrote: it is text inside a pre element, escaped like every text of a page. Takes a
+     Page whose Content is a DeploymentOutput. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{if .Content.Output}}
+    <div class="pf-v6-c-code-block">
+      <div class="pf-v6-c-code-block__content">
+        <pre class="pf-v6-c-code-block__pre"><code class="pf-v6-c-code-block__code">{{.Content.Output}}</code></pre>
+      </div>
+    </div>
+    {{else}}
+    <p class="panel-description">No output yet.</p>
+    {{end}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <a class="pf-v6-c-button pf-m-link pf-m-inline" href="{{.Content.BackPath}}"><span class="pf-v6-c-button__text">Back to Deployments</span></a>
+  </div>
+</div>
+{{end}}

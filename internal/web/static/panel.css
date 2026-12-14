@@ -217,6 +217,23 @@
   width: 20rem;
 }
 
+/* The short form on one row of nine parts, such as the cron job's: one column where the span
+   classes below do not apply, and boxes as wide as their part. */
+.panel-row-form.panel-columns-9 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.panel-row-form.panel-columns-9 > .pf-v6-c-form__group:has(input[type="text"]) {
+  width: auto;
+}
+
+@media (min-width: 40rem) {
+  .panel-row-form.panel-columns-9 {
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+  }
+}
+
 /* A box that takes a long value, such as a DNS record's, fills what the row leaves. */
 .panel-row-form > .panel-field-wide {
   flex-grow: 1;
@@ -371,6 +388,28 @@ dialog.pf-v6-c-modal-box::backdrop {
 .panel-cell-links {
   display: inline-flex;
   gap: var(--pf-t--global--spacer--md);
+}
+
+/* A button that is as wide as its words where its form would stretch it across the card. */
+.panel-compact-button {
+  align-self: flex-start;
+  width: fit-content;
+}
+
+/* The choice of the backup to restore, as wide as drawn and the whole card where the card is
+   narrower, with room behind the file name for the chevron. */
+.panel-restore-choice {
+  flex: 0 1 22.5rem;
+  min-width: 0;
+}
+
+.panel-restore-choice .pf-v6-c-form-control,
+.panel-restore-choice select {
+  width: 100%;
+}
+
+.panel-restore-choice select {
+  padding-inline-end: var(--pf-t--global--spacer--2xl);
 }
 
 /* A form whose box holds markup or code, such as an error page: letters of one width. */

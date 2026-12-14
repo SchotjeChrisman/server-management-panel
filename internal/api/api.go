@@ -3,10 +3,14 @@
 // as its owner at Admin level, through the same methods of the account service and so by the
 // same rules as the pages.
 //
-//	GET  /api/v1/accounts                        every account, or those of ?role=admin|reseller|user
-//	GET  /api/v1/accounts/{username}             one account
-//	POST /api/v1/accounts/{username}/suspend     set its suspended mark
-//	POST /api/v1/accounts/{username}/unsuspend   take its suspended mark away
+//	GET  /api/v1/accounts                                every account, or those of ?role=admin|reseller|user
+//	GET  /api/v1/accounts/{username}                     one account
+//	POST /api/v1/accounts/{username}/suspend             set its suspended mark
+//	POST /api/v1/accounts/{username}/unsuspend           take its suspended mark away
+//	POST /api/v1/domains/{domain}/deployments            start a deployment, as "Deploy now" does
+//	GET  /api/v1/domains/{domain}/deployments/{number}   how one deployment of the domain went
+//
+// A deploy token reaches the two routes of its own domain and nothing else.
 package api
 
 import (
@@ -21,7 +25,9 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/deployments"
 	"serverpanel/internal/signin"
+	"serverpanel/internal/sites"
 )
 
 // PathPrefix is the path every route of the API is under; register the handler for it.
@@ -38,27 +44,50 @@ const (
 	messageNoRoute    = "The API has no such route."
 	messageWrongRole  = "The role is admin, reseller or user."
 	messageFailed     = "The panel could not do this. The log on the server says why."
+	messageOnlyDeploy = "This token can only deploy its own domain."
+)
+
+// The paths of the deployment routes, which a deploy token reaches too.
+const (
+	startDeploymentPath = "POST /api/v1/domains/{domain}/deployments"
+	showDeploymentPath  = "GET /api/v1/domains/{domain}/deployments/{number}"
 )
 
 type handler struct {
-	accounts *accounts.Service
-	tokens   *apitokens.Service
-	sessions *signin.Sessions
-	activity *activity.Log
-	now      func() time.Time
-	routes   *http.ServeMux
+	accounts    *accounts.Service
+	tokens      *apitokens.Service
+	sessions    *signin.Sessions
+	activity    *activity.Log
+	sites       *sites.Service
+	deployments *deployments.Service
+	now         func() time.Time
+	// routes are every route, for a token that reads or does everything; deployRoutes are the
+	// routes of a deploy token.
+	routes       *http.ServeMux
+	deployRoutes *http.ServeMux
 }
 
 // NewHandler returns the API. The sessions lend it the brake of the address: a request without
 // a token that counts is counted like a failed sign-in. now is the clock.
-func NewHandler(accountService *accounts.Service, tokens *apitokens.Service, sessions *signin.Sessions, activityLog *activity.Log, now func() time.Time) http.Handler {
-	api := &handler{accounts: accountService, tokens: tokens, sessions: sessions, activity: activityLog, now: now, routes: http.NewServeMux()}
+func NewHandler(accountService *accounts.Service, tokens *apitokens.Service, sessions *signin.Sessions, activityLog *activity.Log,
+	domains *sites.Service, deploymentService *deployments.Service, now func() time.Time) http.Handler {
+	api := &handler{
+		accounts: accountService, tokens: tokens, sessions: sessions, activity: activityLog, sites: domains, deployments: deploymentService,
+		now: now, routes: http.NewServeMux(), deployRoutes: http.NewServeMux(),
+	}
 	api.routes.HandleFunc("GET /api/v1/accounts", api.listAccounts)
 	api.routes.HandleFunc("GET /api/v1/accounts/{username}", api.showAccount)
 	api.routes.HandleFunc("POST /api/v1/accounts/{username}/suspend", api.setSuspended(true))
 	api.routes.HandleFunc("POST /api/v1/accounts/{username}/unsuspend", api.setSuspended(false))
 	api.routes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		answerError(w, http.StatusNotFound, messageNoRoute)
+	})
+	for _, routes := range []*http.ServeMux{api.routes, api.deployRoutes} {
+		routes.HandleFunc(startDeploymentPath, api.startDeployment)
+		routes.HandleFunc(showDeploymentPath, api.showDeployment)
+	}
+	api.deployRoutes.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		answerError(w, http.StatusForbidden, messageOnlyDeploy)
 	})
 	return api
 }
@@ -98,6 +127,8 @@ func (api *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		answerError(w, http.StatusUnauthorized, messageNoToken)
 	case err != nil:
 		fail(w, err)
+	case found.token.Can == apitokens.CanDeploy:
+		api.deployRoutes.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, found)))
 	default:
 		api.routes.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), callerKey{}, found)))
 	}

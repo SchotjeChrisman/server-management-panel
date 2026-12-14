@@ -74,6 +74,26 @@ const (
 	noticeMimeTypesDeleted  = "mime-types-deleted"
 	noticeHandlerAdded      = "handler-added"
 	noticeHandlersDeleted   = "handlers-deleted"
+	noticeCronJobAdded      = "cron-job-added"
+	noticeCronJobsDeleted   = "cron-jobs-deleted"
+	noticeRepositorySaved   = "repository-saved"
+	noticeKeyMade           = "key-made"
+	noticeScriptSaved       = "script-saved"
+	noticeDeploymentStarted = "deployment-started"
+	noticeDeploymentRemoved = "deployment-removed"
+	noticeBackupStarted     = "backup-started"
+	noticeBackupDeleted     = "backup-deleted"
+	noticeRestoreStarted    = "restore-started"
+	noticeGitServerAdded    = "git-server-added"
+	noticeGitServerSaved    = "git-server-saved"
+	noticeGitServersDeleted = "git-servers-deleted"
+	noticeStorageAdded      = "storage-added"
+	noticeStorageSaved      = "storage-saved"
+	noticeStorageChecked    = "storage-checked"
+	noticeStorageDeleted    = "storage-deleted"
+	noticeBackupRunStarted  = "backup-run-started"
+	noticeScheduleSaved     = "schedule-saved"
+	noticeBackupRunDeleted  = "backup-run-deleted"
 	noticeRecordAdded       = "record-added"
 	noticeRecordsDeleted    = "records-deleted"
 	noticeMXRecordAdded     = "mx-record-added"
@@ -119,6 +139,8 @@ const (
 	noticeDatabaseUserCreated     = "database-user-created"
 	noticeDatabasePasswordChanged = "database-password-changed"
 	noticeDatabaseUsersDeleted    = "database-users-deleted"
+	noticeExportStarted           = "export-started"
+	noticeImportStarted           = "import-started"
 
 	noticeMailboxSaved          = "mailbox-saved"
 	noticeMailboxesDeleted      = "mailboxes-deleted"
@@ -195,6 +217,26 @@ var notices = map[string]Alert{
 	noticeMimeTypesDeleted:  {Kind: Success, Title: "Mime types deleted"},
 	noticeHandlerAdded:      {Kind: Success, Title: "Handler added"},
 	noticeHandlersDeleted:   {Kind: Success, Title: "Handlers deleted"},
+	noticeCronJobAdded:      {Kind: Success, Title: "Cron job added"},
+	noticeCronJobsDeleted:   {Kind: Success, Title: "Cron jobs deleted"},
+	noticeRepositorySaved:   {Kind: Success, Title: "Repository saved"},
+	noticeKeyMade:           {Kind: Success, Title: "New deploy key made", Text: "Add it to the repository in place of the old one."},
+	noticeScriptSaved:       {Kind: Success, Title: "Deploy script saved"},
+	noticeDeploymentStarted: {Kind: Success, Title: "Deployment started"},
+	noticeDeploymentRemoved: {Kind: Success, Title: "Deployment removed", Text: "The deploy folder stays; delete it in the file manager."},
+	noticeBackupStarted:     {Kind: Success, Title: "Backup started"},
+	noticeBackupDeleted:     {Kind: Success, Title: "Backup deleted"},
+	noticeRestoreStarted:    {Kind: Success, Title: "Restore started"},
+	noticeGitServerAdded:    {Kind: Success, Title: "Git server added"},
+	noticeGitServerSaved:    {Kind: Success, Title: "Host keys saved"},
+	noticeGitServersDeleted: {Kind: Success, Title: "Git servers deleted"},
+	noticeStorageAdded:      {Kind: Success, Title: "Storage added", Text: "Add its public key at the storage, then press Check."},
+	noticeStorageSaved:      {Kind: Success, Title: "Storage saved"},
+	noticeStorageChecked:    {Kind: Success, Title: "The storage is reachable"},
+	noticeStorageDeleted:    {Kind: Success, Title: "Storage deleted"},
+	noticeBackupRunStarted:  {Kind: Success, Title: "Backup started", Text: "It runs in the background; Activity shows each account as it goes."},
+	noticeScheduleSaved:     {Kind: Success, Title: "Schedule saved"},
+	noticeBackupRunDeleted:  {Kind: Success, Title: "Backup deleted"},
 	noticeRecordAdded:       {Kind: Success, Title: "Record added"},
 	noticeRecordsDeleted:    {Kind: Success, Title: "Records deleted"},
 	noticeMXRecordAdded:     {Kind: Success, Title: "MX record added"},
@@ -240,6 +282,8 @@ var notices = map[string]Alert{
 	noticeDatabaseUserCreated:     {Kind: Success, Title: "Database user created", Text: "It has every right on this database and signs in from this server."},
 	noticeDatabasePasswordChanged: {Kind: Success, Title: "Password changed", Text: "Programs that were signed in with the old one were disconnected."},
 	noticeDatabaseUsersDeleted:    {Kind: Success, Title: "Database users deleted", Text: "Programs that signed in with them stop working."},
+	noticeExportStarted:           {Kind: Success, Title: "Export started", Text: "The file goes into /backups.", Link: exportsFolder},
+	noticeImportStarted:           {Kind: Success, Title: "Import started"},
 
 	noticeMailboxSaved:          {Kind: Success, Title: "Mail account saved"},
 	noticeMailboxesDeleted:      {Kind: Success, Title: "Mail accounts deleted", Text: "Their mail is gone with them."},

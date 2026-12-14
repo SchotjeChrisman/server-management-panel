@@ -59,6 +59,7 @@ type RootService interface {
 	LockDatabaseUsers(ctx context.Context, fields rootapi.LockDatabaseUsersFields) ([]string, error)
 	ReadDatabases(ctx context.Context, fields rootapi.DatabasesFields) (rootapi.DatabaseSizes, error)
 	CheckDatabaseLeftovers(ctx context.Context, fields rootapi.DatabaseLeftoversFields) ([]string, error)
+	CloseDatabaseDoors(ctx context.Context, fields rootapi.UserFields) ([]string, error)
 }
 
 // The form fields of the database pages, as accounts.FieldError.Field carries them. Each name

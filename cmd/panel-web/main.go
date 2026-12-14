@@ -25,11 +25,15 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/backups"
 	"serverpanel/internal/certificates"
+	"serverpanel/internal/cronjobs"
 	"serverpanel/internal/databases"
+	"serverpanel/internal/deployments"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
 	"serverpanel/internal/ftp"
+	"serverpanel/internal/gitservers"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/lostpassword"
 	"serverpanel/internal/mail"
@@ -37,6 +41,7 @@ import (
 	"serverpanel/internal/notify"
 	"serverpanel/internal/perlmodules"
 	"serverpanel/internal/rootapi"
+	"serverpanel/internal/serverbackups"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sitelogs"
@@ -63,10 +68,12 @@ const (
 	timeBetweenLooks = 24 * time.Hour
 	// timeBetweenCertificateLooks is how often it looks at the certificates from Let's Encrypt.
 	timeBetweenCertificateLooks = time.Hour
+	// timeBetweenScheduleLooks is how often it looks whether a scheduled backup of the server is due.
+	timeBetweenScheduleLooks = time.Minute
 )
 
 // What every package that keeps tables hands the steps that bring a database file up to date:
-// the tables that came with milestone 2, and those of milestones 3 to 7.
+// the tables that came with milestone 2, and those of milestones 3 to 9.
 var (
 	tableStatements = []string{
 		accounts.Schema, signin.Schema, settings.Schema, messages.Schema, welcome.Schema,
@@ -78,6 +85,7 @@ var (
 	milestoneSixStatements   = []string{databases.Schema}
 	milestoneSevenStatements = []string{mail.Schema, lostpassword.Schema}
 	milestoneEightStatements = []string{sites.CertificateSchema, certificates.Schema}
+	milestoneNineStatements  = []string{cronjobs.Schema, gitservers.Schema, deployments.Schema, apitokens.DeploySchema, backups.Schema, backups.DatabaseBackupsSchema, serverbackups.Schema}
 )
 
 const (
@@ -87,6 +95,7 @@ const (
 	milestoneSix   = 6
 	milestoneSeven = 7
 	milestoneEight = 8
+	milestoneNine  = 9
 )
 
 // upgradeSchema brings a database file up to date, one milestone's step after the other.
@@ -109,7 +118,10 @@ func upgradeSchema(ctx context.Context, database *sql.DB) error {
 	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneSeven, milestoneSevenStatements...); err != nil {
 		return err
 	}
-	return accounts.UpgradeSchemaTo(ctx, database, milestoneEight, milestoneEightStatements...)
+	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneEight, milestoneEightStatements...); err != nil {
+		return err
+	}
+	return accounts.UpgradeSchemaTo(ctx, database, milestoneNine, milestoneNineStatements...)
 }
 
 // places is where the panel listens, where it reaches panel-root, where it keeps its files and
@@ -174,9 +186,9 @@ func main() {
 }
 
 // serve answers requests over HTTPS until it fails. Beside that it brings the certificates, the
-// web server, the name server, the FTP server, the database server and then the mail server in step once, sends the notifications that wait, and once a day it looks at what it also looks
+// web server, the name server, the FTP server, the database server, the mail server and then the cron jobs in step once, sends the notifications that wait, and once a day it looks at what it also looks
 // at when it starts. After the start-up runs it looks at the certificates from Let's Encrypt once
-// an hour.
+// an hour, and from the start once a minute whether a scheduled backup of the server is due.
 func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service *accounts.Service, settingsStore *settings.Store, where places) error {
 	panel, err := newServer(ctx, database, store, service, settingsStore, where)
 	if err != nil {
@@ -200,10 +212,12 @@ func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service
 		panel.bringInStep(ctx, whatBringsFTPServerInStep, panel.ftp.BringInStep)
 		panel.bringInStep(ctx, whatBringsDatabaseServerInStep, panel.databases.BringInStep)
 		panel.bringInStep(ctx, whatBringsMailServerInStep, panel.mail.BringInStep)
+		panel.bringInStep(ctx, whatBringsCronJobsInStep, panel.cronJobs.BringInStep)
 		// Then the first look, which asks Let's Encrypt for the hostname as soon as the server
 		// has the pairs this run kept.
 		panel.lookAtCertificatesEveryHour(ctx)
 	}()
+	go panel.startScheduledBackupsWhenDue(ctx)
 	go func() {
 		for range time.Tick(timeBetweenLooks) {
 			panel.lookAgain(ctx, settingsStore.Current().Hostnames())
@@ -232,9 +246,11 @@ type panel struct {
 	ftp                *ftp.Service
 	databases          *databases.Service
 	mail               *mail.Service
+	cronJobs           *cronjobs.Service
+	serverBackups      *serverbackups.Service
 }
 
-// What the Activity log calls the six start-up runs.
+// What the Activity log calls the seven start-up runs.
 const (
 	whatBringsCertificatesInStep   = "Bring the certificates in step"
 	whatBringsWebServerInStep      = "Bring the web server in step"
@@ -242,12 +258,13 @@ const (
 	whatBringsFTPServerInStep      = "Bring the FTP server in step"
 	whatBringsDatabaseServerInStep = "Bring the database server in step"
 	whatBringsMailServerInStep     = "Bring the mail server in step"
+	whatBringsCronJobsInStep       = "Bring the cron jobs in step"
 )
 
 // bringInStep is what the panel does once when it starts, for the certificates, the web server, the name server,
-// the FTP server, the database server and then the mail server: the root service gets what it is
+// the FTP server, the database server, the mail server and then the cron jobs: the root service gets what it is
 // to hold, as one Activity entry with its steps. A failure is logged and the panel serves all the
-// same: the sites, the zones, FTP, the databases and the mail answer as they did before.
+// same: the sites, the zones, FTP, the databases, the mail and the cron jobs answer as they did before.
 func (panel *panel) bringInStep(ctx context.Context, what string, run func(ctx context.Context, watcher steps.Watcher) error) {
 	entry := activity.Entry{What: what, For: activity.ForServer, StartedBy: activity.StartedByPanel, Started: time.Now(), Result: activity.Failed}
 	watcher := panel.activity.Watch(func(string) activity.Entry { return entry })
@@ -301,6 +318,20 @@ func (panel *panel) lookAtCertificatesEveryHour(ctx context.Context) {
 	}
 }
 
+// startScheduledBackupsWhenDue looks once a minute whether the schedule of the server's backups
+// has a run due, and starts it as an Activity entry started by the panel.
+func (panel *panel) startScheduledBackupsWhenDue(ctx context.Context) {
+	for range time.Tick(timeBetweenScheduleLooks) {
+		watcher := panel.activity.Watch(func(string) activity.Entry {
+			return activity.Entry{What: serverbackups.WhatNightlyBackup, For: activity.ForServer, StartedBy: activity.StartedByPanel}
+		})
+		err := panel.serverBackups.StartIfDue(ctx, activity.StartedByPanel, watcher)
+		if err != nil && !errors.Is(err, serverbackups.ErrRunRuns) {
+			log.Printf("the scheduled backup of the server was not started: %v", err)
+		}
+	}
+}
+
 // watchedAsPanel is the watcher of a job the panel starts by itself, for an account or, without
 // one, for the server.
 func (panel *panel) watchedAsPanel(what, username string) steps.Watcher {
@@ -332,6 +363,14 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	mailService := mail.New(database, store, domains, addresses, zones, settingsStore, rootService, time.Now)
 	domains.UseMail(mailService)
 	zones.CallToFollowRecords(mailService.RecordsChanged)
+	cronJobs := cronjobs.New(database, store, rootService, time.Now)
+	gitServers := gitservers.New(database, rootService, time.Now)
+	deploymentService := deployments.New(database, store, rootService, gitServers, time.Now)
+	// A deployment that read "running" lost the panel that waited for it; a deploy unit that
+	// still runs keeps the root service answering busy for its account until it ends.
+	if err := deploymentService.FailRunning(ctx); err != nil {
+		return nil, err
+	}
 	// The databases are the step that can stop a delete halfway, so they are looked at before the
 	// first step of any account the delete removes.
 	service.CallToCheckDelete(databaseService.CheckRemovable)
@@ -342,6 +381,9 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	// whose delete the root service refuses while MariaDB holds anything under the account's
 	// prefix, as it does while the mail servers hold a domain of the account.
 	service.CallBeforeDelete(func(ctx context.Context, username string) error {
+		if err := cronJobs.RemoveCrontabOf(ctx, username); err != nil {
+			return err
+		}
 		if err := ftpAccounts.RemoveAllOf(ctx, username); err != nil {
 			return err
 		}
@@ -354,12 +396,12 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		return databaseService.RemoveAllOf(ctx, username)
 	})
 	// Each part follows also when the one before did not: a kept-out account must lose its FTP,
-	// its database users and its mail, and have what it still runs ended, last, so that a client
-	// that is cut off finds every sign-in closed already.
+	// its database users, its mail and its crontab, and have what it still runs ended, last, so
+	// that a client that is cut off finds every sign-in closed already and no cron job starts after.
 	service.CallAfterChange(func(ctx context.Context, username string) error {
 		return errors.Join(
 			domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username), databaseService.FollowAccount(ctx, username),
-			mailService.FollowAccount(ctx, username), ftpAccounts.EndProcessesOf(ctx, username),
+			mailService.FollowAccount(ctx, username), cronJobs.FollowAccount(ctx, username), ftpAccounts.EndProcessesOf(ctx, username),
 		)
 	})
 	// Before first run is looked at: an admin that was not finished must not keep first run closed.
@@ -396,6 +438,18 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		return nil, err
 	}
 	serverCertificates := certificates.New(database, rootService, settingsStore, domains, time.Now, tlsCertificates.ReadPanelPair)
+	reader := backupReader{sites: domains, certificates: serverCertificates, databases: databaseService, mail: mailService, ftp: ftpAccounts}
+	backupService := backups.New(database, store, settingsStore, backups.RootServiceOf(rootService), reader, time.Now)
+	// A backup that read "running" lost the panel that waited for it; the root service ended its
+	// copy when the connection closed.
+	if err := backupService.FailRunning(ctx); err != nil {
+		return nil, err
+	}
+	serverBackups := serverbackups.New(database, store, settingsStore, rootService, backupService, time.Now)
+	// A run that read "running" lost the panel that ran it; otherwise it would refuse every later run.
+	if err := serverBackups.FailRunning(ctx); err != nil {
+		return nil, err
+	}
 	tokens := apitokens.New(database, store, time.Now)
 	notifications := notify.New(database, settingsStore, notify.NewSender(notify.PublicTransport()))
 	notifications.CallToMail(mailService.Send)
@@ -421,10 +475,15 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			FTP:             ftpAccounts,
 			Databases:       databases.New(database, store, domains, rootService, time.Now),
 			Mail:            mailService,
+			CronJobs:        cronJobs,
+			GitServers:      gitServers,
+			Deployments:     deploymentService,
+			Backups:         backupService,
+			ServerBackups:   serverBackups,
 			LostPassword:    lostPasswords,
 			SiteLogs:        sitelogs.Folder{Path: where.siteLogsFolder, Zone: time.Local},
 			PerlModules:     perlmodules.New(perlmodules.LibraryFolders, time.Now),
-			API:             api.NewHandler(service, tokens, sessions, activityLog, time.Now),
+			API:             api.NewHandler(service, tokens, sessions, activityLog, domains, deploymentService, time.Now),
 			KeepCertificate: tlsCertificates.KeepSelfSigned,
 			Certificates:    serverCertificates,
 			Now:             time.Now,
@@ -436,7 +495,8 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	}
 	return &panel{
 		server: server, certificates: tlsCertificates, serverCertificates: serverCertificates, activity: activityLog, notifications: notifications, lostPasswords: lostPasswords, sessions: sessions,
-		sites: domains, zones: zones, ftp: ftpAccounts, databases: databaseService, mail: mailService,
+		sites: domains, zones: zones, ftp: ftpAccounts, databases: databaseService, mail: mailService, cronJobs: cronJobs,
+		serverBackups: serverBackups,
 	}, nil
 }
 

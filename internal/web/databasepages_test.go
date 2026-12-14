@@ -56,7 +56,7 @@ func (panel *testPanel) setDatabaseSize(name string, tables, bytes int64) {
 }
 
 // MySQL databases as drawn on 107: the line about the prefix, the two buttons, and per database
-// its link, its number of users and its size, without "Last backup" and "Open phpMyAdmin". A
+// its link, its number of users, its size and its last backup, without "Open phpMyAdmin". A
 // database that is not finished has that label and no link; one MariaDB lacks is Missing.
 func TestDatabasesPage(t *testing.T) {
 	t.Parallel()
@@ -76,14 +76,14 @@ func TestDatabasesPage(t *testing.T) {
 		`href="/user/databases/create"`, "Create new database",
 		`formaction="/user/databases/delete"`, "Delete selected",
 		"1 - 4 of 4",
-		"Database", "Number of users", "Size",
+		"Database", "Number of users", "Size", "Last backup",
 		rowOf("alice_gone"), cellOf("Database", `<a href="/user/databases/alice_gone">alice_gone</a>`), cellOf("Number of users", "1"),
-		cellOf("Size", statusLabel("pf-m-red", "Missing")),
+		cellOf("Size", statusLabel("pf-m-red", "Missing")), cellOf("Last backup", "Never"),
 		rowOf("alice_half"), cellOf("Database", "alice_half"), cellOf("Number of users", "0"), cellOf("Size", statusLabel("pf-m-red", "Not finished")),
 		rowOf("alice_shop"), cellOf("Database", `<a href="/user/databases/alice_shop">alice_shop</a>`), cellOf("Size", "184 MB in 14 tables"),
 		rowOf("alice_stats"), cellOf("Size", "12 KB in 1 table"),
 	)
-	wantNone(t, page, "phpMyAdmin", "Last backup", sizesNotAnswered, `href="/user/databases/alice_half"`)
+	wantNone(t, page, "phpMyAdmin", sizesNotAnswered, `href="/user/databases/alice_half"`)
 }
 
 // Rule: when the database server gives no sizes the rows are listed without them, with the line.

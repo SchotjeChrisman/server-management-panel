@@ -100,8 +100,8 @@ func TestListShowsTheStateOfAnAccount(t *testing.T) {
 	if panel.hasAccount("bobby") {
 		t.Error("the account that was not finished is still there")
 	}
-	if since := panel.askedSince(asked); since != "remove all ftp of bobby, delete bobby" {
-		t.Errorf("the root service was asked %q, want the FTP accounts and then the system user of bobby removed", since)
+	if since := panel.askedSince(asked); since != "remove crontab of bobby, remove all ftp of bobby, delete bobby" {
+		t.Errorf("the root service was asked %q, want the crontab, the FTP accounts and then the system user of bobby removed", since)
 	}
 }
 
@@ -145,18 +145,19 @@ func TestSuspendTurnsTheMarkAround(t *testing.T) {
 	if panel.state() != before {
 		t.Error("a request without ticked rows changed what is stored")
 	}
-	// Accounts without domains have no sites to write, but every account has FTP and its own
-	// mailbox: each one kept out has its FTP accounts and its mailbox locked and then its processes
-	// ended, the users of a suspended reseller with it, and each that is let in again has them
-	// unlocked. alice stays locked.
-	want := "lock ftp of alice locked=true, lock mailbox of alice locked=true, end processes of alice, " +
+	// Accounts without domains have no sites to write, but every account has FTP, its own
+	// mailbox and a crontab: each one kept out has its FTP accounts and its mailbox locked and its
+	// crontab removed and then its processes ended, the users of a suspended reseller with it, and
+	// each that is let in again has them unlocked; without cron jobs it gets no crontab. alice
+	// stays locked.
+	want := "lock ftp of alice locked=true, lock mailbox of alice locked=true, remove crontab of alice, end processes of alice, " +
 		"lock ftp of hostco locked=true, lock ftp of alice locked=true, lock mailbox of hostco locked=true, lock mailbox of alice locked=true, " +
-		"end processes of hostco, end processes of alice, " +
+		"remove crontab of hostco, remove crontab of alice, end processes of hostco, end processes of alice, " +
 		"lock ftp of webhaus locked=true, lock ftp of bobby locked=true, lock mailbox of webhaus locked=true, lock mailbox of bobby locked=true, " +
-		"end processes of webhaus, end processes of bobby, " +
+		"remove crontab of webhaus, remove crontab of bobby, end processes of webhaus, end processes of bobby, " +
 		"lock ftp of hostco locked=false, lock ftp of alice locked=true, lock mailbox of hostco locked=false, lock mailbox of alice locked=true, " +
-		"end processes of alice, " +
-		"lock ftp of carol locked=true, lock mailbox of carol locked=true, end processes of carol"
+		"remove crontab of alice, end processes of alice, " +
+		"lock ftp of carol locked=true, lock mailbox of carol locked=true, remove crontab of carol, end processes of carol"
 	if asked := panel.rootService.requests(); asked != want {
 		t.Errorf("suspending asked the root service\n%s, want\n%s", asked, want)
 	}
@@ -172,8 +173,8 @@ func TestDeleteAccounts(t *testing.T) {
 	if panel.hasAccount("hostco") || panel.hasAccount("alice") {
 		t.Error("deleting hostco left hostco or its user alice")
 	}
-	if asked := panel.rootService.requests(); asked != "remove all ftp of alice, delete alice, remove all ftp of hostco, delete hostco" {
-		t.Errorf("the root service was asked %q, want alice removed and then hostco, each after its FTP accounts", asked)
+	if asked := panel.rootService.requests(); asked != "remove crontab of alice, remove all ftp of alice, delete alice, remove crontab of hostco, remove all ftp of hostco, delete hostco" {
+		t.Errorf("the root service was asked %q, want alice removed and then hostco, each after its crontab and its FTP accounts", asked)
 	}
 	wantRedirect(t, asAlice.get("/user"), "/sign-in")
 	if strings.Contains(panel.rowsOf("packages"), "hostco") {
@@ -191,8 +192,9 @@ func TestDeleteAccounts(t *testing.T) {
 	if !panel.hasAccount("boss") || !panel.hasAccount("webhaus") {
 		t.Error("an account nobody ticked is gone")
 	}
-	if asked := panel.rootService.requests(); asked != "remove all ftp of alice, delete alice, remove all ftp of hostco, delete hostco, "+
-		"remove all ftp of bobby, delete bobby, remove all ftp of second, delete second, remove all ftp of carol, delete carol" {
+	if asked := panel.rootService.requests(); asked != "remove crontab of alice, remove all ftp of alice, delete alice, "+
+		"remove crontab of hostco, remove all ftp of hostco, delete hostco, remove crontab of bobby, remove all ftp of bobby, delete bobby, "+
+		"remove crontab of second, remove all ftp of second, delete second, remove crontab of carol, remove all ftp of carol, delete carol" {
 		t.Errorf("the root service was asked %q", asked)
 	}
 }

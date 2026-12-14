@@ -137,6 +137,7 @@ var stateTables = []string{
 	"protected_directories", "directory_users", "php_extra", "ftp_accounts", "anonymous_ftp",
 	"databases", "database_users",
 	"mailboxes", "mail_forwarders", "mail_autoresponders", "mail_vacations", "mail_domains", "mail_blocks",
+	"cron_jobs", "git_servers", "deployments", "deployment_runs", "backup_storages",
 }
 
 // state is everything in stateTables as a text to compare. A request that "changes nothing"

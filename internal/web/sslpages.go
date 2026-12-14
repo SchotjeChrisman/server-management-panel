@@ -425,9 +425,15 @@ func (site *site) showPasteForm(w http.ResponseWriter, r *http.Request, actor ac
 	})
 }
 
+// whatStoresCertificate names the entry of a pair stored for a domain: pasted, or put back by a
+// restore.
+func whatStoresCertificate(domain string) string {
+	return "Store certificate for " + domain
+}
+
 // storePasted handles Save of Paste a certificate and key.
 func (site *site) storePasted(w http.ResponseWriter, r *http.Request, actor accounts.Account, domain sites.Domain) {
-	watcher := site.watchJobs(r, actor.Username, func(domain string) string { return "Store certificate for " + domain })
+	watcher := site.watchJobs(r, actor.Username, whatStoresCertificate)
 	authoritiesDropped, err := site.certificates.StorePasted(r.Context(), actor, domain.Name, r.PostFormValue(certificates.FieldText), watcher)
 	if err == nil {
 		notice := noticeCertificateStored

@@ -42,11 +42,23 @@ func (site *site) addTokenRoutes(mux *http.ServeMux) {
 	mux.Handle("POST "+revokeTokenPath, site.at(accounts.LevelAdmin, site.revokeToken))
 }
 
+// scopeText is a kind of token as the Create token form offers it.
 func scopeText(can apitokens.Scope) string {
-	if can == apitokens.CanEverything {
+	switch can {
+	case apitokens.CanEverything:
 		return "Everything"
+	case apitokens.CanDeploy:
+		return "Deploy one site only"
 	}
 	return "Read everything"
+}
+
+// canText is what a token can do as its list shows it, with the domain of a deploy token.
+func canText(token apitokens.Token) string {
+	if token.Can == apitokens.CanDeploy {
+		return "Deploy " + token.Domain + " only"
+	}
+	return scopeText(token.Can)
 }
 
 func dateText(moment time.Time) string {
@@ -78,7 +90,7 @@ func (site *site) tokenList() list[apitokens.Token] {
 		SearchIn: func(token apitokens.Token) string { return token.Name },
 		Columns: []listColumn[apitokens.Token]{
 			{Key: "name", Title: "Name", Cell: func(token apitokens.Token) Cell { return Cell{Text: token.Name} }},
-			{Key: "can", Title: "Can", Cell: func(token apitokens.Token) Cell { return Cell{Text: scopeText(token.Can)} }},
+			{Key: "can", Title: "Can", Cell: func(token apitokens.Token) Cell { return Cell{Text: canText(token)} }},
 			{
 				Key: "created", Title: "Created",
 				Cell:    func(token apitokens.Token) Cell { return Cell{Text: dateText(token.Created)} },
@@ -126,9 +138,19 @@ func (site *site) showTokens(w http.ResponseWriter, r *http.Request, actor accou
 	})
 }
 
-// createTokenFormOf builds the Create token form, holding what typed holds. The password is
-// never shown again.
-func createTokenFormOf(typed apitokens.NewToken) Form {
+// createTokenFormOf builds the Create token form, holding what typed holds, with the finished
+// domains of the server to choose from for a deploy token. A failure to read them is answered
+// here. The password is never shown again.
+func (site *site) createTokenFormOf(w http.ResponseWriter, r *http.Request, typed apitokens.NewToken) (form Form, isBuilt bool) {
+	all, err := site.sites.All(r.Context())
+	if err != nil {
+		fail(w, err)
+		return Form{}, false
+	}
+	var domains []Option
+	for _, name := range finishedDomainNames(all) {
+		domains = append(domains, Option{Value: name, Label: name})
+	}
 	if typed.Lasts == "" {
 		typed.Lasts = apitokens.DefaultLasts
 	}
@@ -144,7 +166,12 @@ func createTokenFormOf(typed apitokens.NewToken) Form {
 			{Kind: Select, Name: apitokens.FieldCan, Label: "Can", Value: typed.Can, Options: []Option{
 				{Value: string(apitokens.CanRead), Label: scopeText(apitokens.CanRead)},
 				{Value: string(apitokens.CanEverything), Label: scopeText(apitokens.CanEverything)},
+				{Value: string(apitokens.CanDeploy), Label: scopeText(apitokens.CanDeploy)},
 			}},
+			{
+				Kind: Select, Name: apitokens.FieldDomain, Label: "Domain", Value: typed.Domain, Options: domains,
+				Help: "The one site a token that deploys one site only may deploy.",
+			},
 			{Kind: Select, Name: apitokens.FieldLasts, Label: "Expires", Value: typed.Lasts, Options: []Option{
 				{Value: "30", Label: "After 30 days"},
 				{Value: "90", Label: "After 90 days"},
@@ -156,11 +183,13 @@ func createTokenFormOf(typed apitokens.NewToken) Form {
 				Autocomplete: "current-password",
 			},
 		},
-	}
+	}, true
 }
 
 func (site *site) createTokenForm(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	site.showCreateTokenForm(w, r, actor, http.StatusOK, createTokenFormOf(apitokens.NewToken{}))
+	if form, isBuilt := site.createTokenFormOf(w, r, apitokens.NewToken{}); isBuilt {
+		site.showCreateTokenForm(w, r, actor, http.StatusOK, form)
+	}
 }
 
 func (site *site) showCreateTokenForm(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, form Form) {
@@ -182,9 +211,10 @@ type TokenCreated struct {
 // account's brake with the other forms that ask for it.
 func (site *site) createToken(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	typed := apitokens.NewToken{
-		Name:  r.PostFormValue(apitokens.FieldName),
-		Can:   r.PostFormValue(apitokens.FieldCan),
-		Lasts: r.PostFormValue(apitokens.FieldLasts),
+		Name:   r.PostFormValue(apitokens.FieldName),
+		Can:    r.PostFormValue(apitokens.FieldCan),
+		Domain: r.PostFormValue(apitokens.FieldDomain),
+		Lasts:  r.PostFormValue(apitokens.FieldLasts),
 	}
 	var created apitokens.Token
 	var secret string
@@ -194,12 +224,16 @@ func (site *site) createToken(w http.ResponseWriter, r *http.Request, actor acco
 	})
 	if errors.Is(err, signin.ErrAccountBlocked) {
 		blocked := &accounts.FieldError{Message: blockedAccountMessage}
-		site.showCreateTokenForm(w, r, actor, http.StatusTooManyRequests, createTokenFormOf(typed).withError(blocked))
+		if form, isBuilt := site.createTokenFormOf(w, r, typed); isBuilt {
+			site.showCreateTokenForm(w, r, actor, http.StatusTooManyRequests, form.withError(blocked))
+		}
 		return
 	}
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
-			site.showCreateTokenForm(w, r, actor, statusRefusedForm, createTokenFormOf(typed).withError(fieldError))
+			if form, isBuilt := site.createTokenFormOf(w, r, typed); isBuilt {
+				site.showCreateTokenForm(w, r, actor, statusRefusedForm, form.withError(fieldError))
+			}
 		}
 		return
 	}

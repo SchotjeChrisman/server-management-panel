@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
 )
 
@@ -64,7 +65,8 @@ func TestCreateTokenShowsTheTokenOnce(t *testing.T) {
 	wantStatus(t, form, http.StatusOK)
 	wantInOrder(t, form.Body.String(), `id="page-title">Create token</h1>`, `method="post" action="/admin/api-tokens/create"`,
 		`name="name"`, "Up to 64 characters.",
-		`<select id="field-can" name="can">`, `<option value="read">Read everything</option><option value="everything">Everything</option>`,
+		`<select id="field-can" name="can">`, `<option value="read">Read everything</option><option value="everything">Everything</option><option value="deploy">Deploy one site only</option>`,
+		`<select id="field-domain" name="domain"`, "The one site a token that deploys one site only may deploy.",
 		`<select id="field-lasts" name="lasts">`,
 		`<option value="30">After 30 days</option><option value="90" selected>After 90 days</option><option value="365">After 365 days</option><option value="never">Never</option>`,
 		`type="password"`, `name="current_password"`, `autocomplete="current-password"`, "Create token</span>", `href="/admin/api-tokens"`)
@@ -117,6 +119,8 @@ func TestCreateTokenAsksForTheCurrentPassword(t *testing.T) {
 		{"a name of 65 characters", tokenFields(strings.Repeat("n", 65), "read", passwordOf("boss")), "name"},
 		{"a scope that is none", tokenFields("Deploy", "admin", passwordOf("boss")), "can"},
 		{"an end that is none", with(tokenFields("Deploy", "read", passwordOf("boss")), "lasts", "7"), "lasts"},
+		{"a deploy token without a domain", tokenFields("Deploy", "deploy", passwordOf("boss")), "domain"},
+		{"a deploy token of no domain", with(tokenFields("Deploy", "deploy", passwordOf("boss")), "domain", "nowhere.example"), "domain"},
 	})
 	refused := boss.post("/admin/api-tokens/create", with(tokenFields(markup, "everything", "not the password"), "lasts", "365")).Body.String()
 	wantAll(t, refused, markupEscaped, "This is not your current password.", `<option value="everything" selected>`, `<option value="365" selected>`)
@@ -244,4 +248,40 @@ func TestAPIBehindThePanel(t *testing.T) {
 		t.Fatalf("changing the password: status %d", changed.Code)
 	}
 	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/accounts/boss", token), http.StatusOK)
+}
+
+// Rule: Create token offers the third kind with a finished domain; the list names the domain as
+// 036 draws it, and the token starts a deployment of that domain through the API, named as the
+// one who started it, and reaches nothing else.
+func TestADeployTokenThroughThePanel(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	alice := panel.aliceWithDomains("alice.example.org")
+	panel.addGitHub()
+	wantRedirect(t, alice.post(deploymentsOfAlice+"/edit", repositoryFields(gitHubAddress)), deploymentsOfAlice+"?notice=repository-saved")
+	boss := panel.visitorAs("boss")
+
+	wantAll(t, boss.get("/admin/api-tokens/create").Body.String(), `<option value="alice.example.org">alice.example.org</option>`)
+	created := boss.post("/admin/api-tokens/create", with(tokenFields("Deploy from CI", "deploy", passwordOf("boss")), "domain", "alice.example.org"))
+	wantStatus(t, created, http.StatusOK)
+	shown := tokenShown.FindStringSubmatch(created.Body.String())
+	if shown == nil {
+		t.Fatalf("the answer shows no token:\n%s", created.Body)
+	}
+	token := shown[1]
+	wantAll(t, boss.get("/admin/api-tokens").Body.String(), `data-label="Can">Deploy alice.example.org only</td>`)
+
+	panel.answerDeployments(rootapi.DeployResult{EndedWell: true, Commit: testCommit, Message: "From CI"})
+	started := panel.withToken(http.MethodPost, "/api/v1/domains/alice.example.org/deployments", token)
+	wantStatus(t, started, http.StatusAccepted)
+	if body := strings.TrimSpace(started.Body.String()); body != `{"deployment":1}` {
+		t.Errorf("the start answers %s", body)
+	}
+	panel.deployments.Wait()
+	wantInOrder(t, alice.get(deploymentsOfAlice+"/1").Body.String(), "Deployment 1", "Live", "Started by boss (token Deploy from CI) at")
+	wantAll(t, panel.withToken(http.MethodGet, "/api/v1/domains/alice.example.org/deployments/1", token).Body.String(),
+		`"commit":"`+testCommit+`"`, `"message":"From CI"`, `"result":"ended well"`)
+
+	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/accounts", token), http.StatusForbidden)
+	wantStatus(t, panel.withToken(http.MethodPost, "/api/v1/accounts/alice/suspend", token), http.StatusForbidden)
 }

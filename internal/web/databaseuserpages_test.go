@@ -34,9 +34,9 @@ func (panel *testPanel) addDatabaseUserRow(user, database string, isNotFinished 
 	}
 }
 
-// The page of one database as drawn on 109: the card with Engine, Size, Hostname and Database
-// name, then the users with "modify" for each, without "Last backup", "Export" and "Import". A
-// user that is not finished has that label where "modify" stands.
+// The page of one database as drawn on 109: the card with Export and Import and with Engine,
+// Size, Hostname, Database name and Last backup, then the users with "modify" for each. A user
+// that is not finished has that label where "modify" stands.
 func TestDatabasePage(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
@@ -51,10 +51,13 @@ func TestDatabasePage(t *testing.T) {
 		`<a href="/user/databases" class="pf-v6-c-breadcrumb__link">MySQL databases</a>`,
 		`<h1 class="pf-v6-c-title pf-m-2xl" id="page-title">alice_shop</h1>`,
 		`<h2 class="pf-v6-c-card__title-text">alice_shop</h2>`,
+		`action="/user/databases/alice_shop/export"`, "Export",
+		`href="/user/databases/alice_shop/import"`, "Import",
 		"Engine", "MariaDB 11.8",
 		"Size", "184 MB in 14 tables",
 		"Hostname", "localhost",
 		"Database name", "alice_shop",
+		"Last backup", "Never",
 		"Users", `href="/user/databases/alice_shop/users/create"`, "Create new database user",
 		`commandfor="confirm-delete"`, "Delete selected",
 		"User", "Password",
@@ -64,7 +67,7 @@ func TestDatabasePage(t *testing.T) {
 		"Delete the ticked database users?", "Programs that sign in with them stop working.",
 		`formaction="/user/databases/alice_shop/users/delete"`,
 	)
-	wantNone(t, page, "Last backup", "Export", "Import", sizesNotAnswered, "users/alice_half/password")
+	wantNone(t, page, sizesNotAnswered, "users/alice_half/password", "is running")
 }
 
 // Rule: when the database server gives no sizes, 109 says so at Size and Engine is MariaDB alone;

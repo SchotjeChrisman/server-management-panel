@@ -12,17 +12,22 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/backups"
 	"serverpanel/internal/certificates"
+	"serverpanel/internal/cronjobs"
 	"serverpanel/internal/databases"
+	"serverpanel/internal/deployments"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
 	"serverpanel/internal/ftp"
+	"serverpanel/internal/gitservers"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/lostpassword"
 	"serverpanel/internal/mail"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
 	"serverpanel/internal/perlmodules"
+	"serverpanel/internal/serverbackups"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sitelogs"
@@ -49,6 +54,11 @@ type Parts struct {
 	FTP           *ftp.Service
 	Databases     *databases.Service
 	Mail          *mail.Service
+	CronJobs      *cronjobs.Service
+	GitServers    *gitservers.Service
+	Deployments   *deployments.Service
+	Backups       *backups.Service
+	ServerBackups *serverbackups.Service
 	LostPassword  *lostpassword.Service
 	// SiteLogs is where the web server writes the logs of the sites, which the pages read.
 	SiteLogs sitelogs.Folder
@@ -86,6 +96,11 @@ type site struct {
 	ftp             *ftp.Service
 	databases       *databases.Service
 	mail            *mail.Service
+	cronJobs        *cronjobs.Service
+	gitServers      *gitservers.Service
+	deployments     *deployments.Service
+	backups         *backups.Service
+	serverBackups   *serverbackups.Service
 	lostPassword    *lostpassword.Service
 	siteLogs        sitelogs.Folder
 	perlModules     *perlmodules.List
@@ -104,7 +119,7 @@ func NewHandler(parts Parts) http.Handler {
 	site := &site{
 		accounts: parts.Accounts, sessions: parts.Sessions, firstRun: parts.FirstRun, settings: parts.Settings,
 		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity, tokens: parts.Tokens,
-		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, databases: parts.Databases, mail: parts.Mail, lostPassword: parts.LostPassword, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
+		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, databases: parts.Databases, mail: parts.Mail, cronJobs: parts.CronJobs, gitServers: parts.GitServers, deployments: parts.Deployments, backups: parts.Backups, serverBackups: parts.ServerBackups, lostPassword: parts.LostPassword, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
 		keepCertificate: parts.KeepCertificate, certificates: parts.Certificates, now: parts.Now, setupCodePath: parts.SetupCodePath,
 	}
 	mux := http.NewServeMux()

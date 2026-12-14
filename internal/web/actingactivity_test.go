@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"serverpanel/internal/backupfile"
 	"serverpanel/internal/ips"
+	"serverpanel/internal/rootapi"
 )
 
 // actingStep is one POST route as an acting session uses it.
@@ -24,6 +26,11 @@ type actingStep struct {
 	alsoWhat string
 	// uploaded are files the request carries, by name, after its fields; none: it is a form.
 	uploaded map[string]string
+	// number is what {number} stands for in an address that also names a domain in in.
+	number string
+	// afterwards is what the test waits for before it looks at the log, such as a job that ends
+	// in the background; nil: nothing.
+	afterwards func()
 }
 
 func (step actingStep) request() *http.Request {
@@ -35,6 +42,9 @@ func (step actingStep) request() *http.Request {
 
 func (step actingStep) path() string {
 	_, path, _ := strings.Cut(step.pattern, " ")
+	if step.number != "" {
+		path = strings.ReplaceAll(path, "{number}", step.number)
+	}
 	return strings.NewReplacer("{username}", step.in, "{name}", step.in, "{number}", step.in, "{domain}", step.in, "{code}", "404", "{local}", "web", "{database}", step.in, "{user}", "alice_report", "{mailbox}", "info", "{forwarder}", "sales", "{autoresponder}", "sales").Replace(path)
 }
 
@@ -103,6 +113,8 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/domains/{domain}/mime-types/delete", in: "alice.example.org", fields: url.Values{"ticked": {"text/x-example"}}, what: "Delete mime types of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/handlers/add", in: "alice.example.org", fields: url.Values{"handler": {"server-parsed"}, "extensions": {"shtml"}}, what: "Add handler server-parsed to alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/handlers/delete", in: "alice.example.org", fields: url.Values{"ticked": {"server-parsed"}}, what: "Delete handlers of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/cron-jobs/add", in: "alice.example.org", fields: cronJobFields("0", "date"), what: "Add a cron job", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/cron-jobs/delete", in: "alice.example.org", fields: url.Values{"ticked": {"1"}}, what: "Delete cron jobs", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/protected-directories/protect", in: "alice.example.org", fields: url.Values{"path": {"members"}, "protect": {"on"}, "prompt": {"Members only"}, "user": {"betauser"}, "password": {"a long password"}}, what: "Protect /domains/alice.example.org/public_html/members", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/protected-directories/users/delete", in: "alice.example.org", fields: url.Values{"path": {"members"}, "ticked": {"betauser"}}, what: "Delete users of /domains/alice.example.org/public_html/members", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/protected-directories/protect", in: "alice.example.org", fields: url.Values{"path": {"members"}}, what: "Remove the protection of /domains/alice.example.org/public_html/members", doneFor: "alice"},
@@ -144,6 +156,9 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/databases/{database}/users/create", in: "alice_shop", fields: databaseUserFields("report"), what: "Create database user alice_report", doneFor: "alice"},
 		{pattern: "POST /user/databases/{database}/users/{user}/password", in: "alice_shop", fields: url.Values{"password": {newDatabasePassword}}, what: "Change password of database user alice_report", doneFor: "alice"},
 		{pattern: "POST /user/databases/{database}/users/delete", in: "alice_shop", fields: url.Values{"ticked": {"alice_report"}}, what: "Delete database users of alice_shop", doneFor: "alice"},
+		// An export's and an import's own entries are the jobs', which end in the background.
+		{pattern: "POST /user/databases/{database}/export", in: "alice_shop", what: "Export database alice_shop", doneFor: "alice", afterwards: panel.backups.Wait},
+		{pattern: "POST /user/databases/{database}/import", in: "alice_shop", fields: url.Values{"path": {"site/dump.sql"}}, what: "Import into database alice_shop", doneFor: "alice", afterwards: panel.backups.Wait},
 		// Delete asks for the word first, which changes nothing and is not written down.
 		{pattern: "POST /user/databases/delete", fields: url.Values{"ticked": {"alice_shop"}}},
 		{pattern: "POST /user/databases/delete", fields: confirmedDelete("alice_shop"), what: "Delete database alice_shop", doneFor: "alice"},
@@ -161,6 +176,23 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/files/delete", fields: url.Values{"path": {"site"}, "ticked": {"index.html"}, "confirmation": {"index.html"}}, what: "Delete files", doneFor: "alice"},
 		{pattern: "POST /user/files/edit", fields: url.Values{"path": {"site/index.html"}, "name": {"index.html"}, "text": {"<p>hi</p>"}}, what: "Save a file", doneFor: "alice"},
 		{pattern: "POST /user/files/upload", fields: url.Values{"path": {"site"}}, uploaded: map[string]string{"secret-name.txt": "data"}, what: "Upload files", doneFor: "alice"},
+	}
+	// A deployment runs in the background; "again" needs the first to have ended with a commit.
+	deploying := []actingStep{
+		{pattern: "POST /user/domains/{domain}/deployments/edit", in: "alice.example.org", fields: repositoryFields(gitHubAddress), what: "Change a repository", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/deployments/key", in: "alice.example.org", what: "Make a deploy key", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/deployments/script", in: "alice.example.org", fields: url.Values{"script": {"npm ci"}}, what: "Save a deploy script", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/deployments/deploy", in: "alice.example.org", what: "Deploy a site", doneFor: "alice"},
+	}
+	afterDeploying := []actingStep{
+		{pattern: "POST /user/domains/{domain}/deployments/{number}/again", in: "alice.example.org", number: "1", what: "Deploy a site again from deployment 1", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/deployments/remove", in: "alice.example.org", what: "Remove a deployment", doneFor: "alice"},
+	}
+	// A backup's own entry is the job's, which ends in the background.
+	backingUp := []actingStep{
+		{pattern: "POST /user/backups/create", fields: allParts(), what: "Back up alice", doneFor: "alice", afterwards: panel.backups.Wait},
+		{pattern: "POST /user/backups/restore", fields: restoreForm(testBackup, backupfile.PartDomainsDirectory), what: "Restore alice from a backup", doneFor: "alice", afterwards: panel.backups.Wait},
+		{pattern: "POST /user/backups/delete", fields: url.Values{"file": {testBackup}}, what: "Delete a backup", doneFor: "alice"},
 	}
 	// What follows the zone pages, whose steps name records by the numbers they got with the domain.
 	asAliceAfterHerZone := []actingStep{
@@ -194,6 +226,9 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 			if answer := visitor.send(step.request()); answer.Code >= http.StatusBadRequest {
 				t.Fatalf("%s as %s: status %d: %s", step.path(), startedBy, answer.Code, answer.Body)
 			}
+			if step.afterwards != nil {
+				step.afterwards()
+			}
 			var want []logged
 			if step.what != "" {
 				want = []logged{did(step.what, step.doneFor, startedBy)}
@@ -225,6 +260,16 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 	inAlice := panel.visitorAs("hostco")
 	wantRedirect(t, inAlice.post("/reseller/users/alice/sign-in-as", nil), "/")
 	run(inAlice, "hostco as alice", asAlice)
+	panel.backupRoot.result = rootapi.BackupResult{File: testBackup}
+	panel.putBackups("alice", fileEntry(testBackup, 100, "600"))
+	panel.putBackupFile(testBackup, backupfile.Manifest{Username: "alice", Parts: []string{backupfile.PartDomainsDirectory}})
+	run(inAlice, "hostco as alice", backingUp)
+	panel.addGitHub()
+	panel.answerDeployments(rootapi.DeployResult{EndedWell: true, Commit: testCommit})
+	run(inAlice, "hostco as alice", deploying)
+	panel.deployments.Wait()
+	run(inAlice, "hostco as alice", afterDeploying)
+	panel.deployments.Wait()
 	run(inAlice, "hostco as alice", panel.zoneStepsOfAlice())
 	run(inAlice, "hostco as alice", asAliceAfterHerZone)
 

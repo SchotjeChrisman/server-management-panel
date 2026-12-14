@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"strconv"
+	"time"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/databases"
@@ -15,7 +16,7 @@ import (
 )
 
 // This file holds MySQL databases of User level (107) with its typed confirmation, and Create new
-// database (108). The databases are those of the session's account; a reseller or an admin works
+// database (108). The Last backup of each database is the backups' (databasejobs.go). The databases are those of the session's account; a reseller or an admin works
 // on a user's databases by signing in as it. The forms take only what follows the account's
 // prefix, which the panel puts in front.
 
@@ -70,7 +71,12 @@ func (site *site) showDatabasesWith(w http.ResponseWriter, r *http.Request, acto
 		fail(w, err)
 		return
 	}
-	list := databasesList(listing.HasSizes)
+	lastBackups, err := site.backups.LastBackups(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	list := databasesList(listing.HasSizes, lastBackups)
 	shown := list.show(list.query(r), listing.Databases)
 	table := Table{Label: databasesPage.Name, Form: tickedRowsForm, Columns: shown.Columns}
 	for _, database := range shown.Items {
@@ -97,7 +103,7 @@ func (site *site) showDatabasesWith(w http.ResponseWriter, r *http.Request, acto
 	})
 }
 
-func databasesList(hasSizes bool) list[databases.Listed] {
+func databasesList(hasSizes bool, lastBackups map[string]time.Time) list[databases.Listed] {
 	return list[databases.Listed]{
 		Path:     databasesPage.Path,
 		SearchIn: func(database databases.Listed) string { return database.Name },
@@ -117,6 +123,13 @@ func databasesList(hasSizes bool) list[databases.Listed] {
 				Key: "size", Title: "Size",
 				Cell:    func(database databases.Listed) Cell { return databaseSizeCell(database, hasSizes) },
 				Compare: func(a, b databases.Listed) int { return cmp.Compare(a.Bytes, b.Bytes) },
+			},
+			{
+				Key: "backup", Title: "Last backup",
+				Cell: func(database databases.Listed) Cell { return Cell{Text: lastBackupText(lastBackups, database.Name)} },
+				Compare: func(a, b databases.Listed) int {
+					return lastBackups[a.Name].Compare(lastBackups[b.Name])
+				},
 			},
 		},
 	}
