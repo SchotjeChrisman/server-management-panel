@@ -526,6 +526,54 @@ returned them, approved by Claude for this run on Chris's answer, awaiting his r
   Entry point: POST /reseller/users/create, the package change and limits forms of milestone 1, POST of a user package edit at Reseller level; 023's overselling setting
   Why: Source: "a reseller cannot hand out more than it has unless overselling is on"; "the sum of that limit over the users it created (an empty one counts as more than any number) may not be above the reseller's limit"; "saving a user package (which changes every user on it; refused whole)"; "of two requests at the limit the second sees the first". Input: sums at exactly the limit and one above, an empty limit on a user or package, a package edit that raises ten users at once, 20 parallel creates at the limit. Violation: any stored state whose sum exceeds the reseller's limit, or a partial package save.
 
+### Milestone 10, Panel updates (2026-12-12)
+
+Request: "For this app I want 3 types of releases. 1 version release that are tested and recieve no patches without a minor version bump. 1 for alpha's and beta's, they do get patches but are for testing. 1 rolling release for development, this builds on every push to main". Not approved by Chris: saved as the rule-writer returned them, approved by Claude for this run, awaiting his review. Breakers work only in the try-out against the stand-in on https://localhost:8443 with a throw-away key, never Chris's key or api.github.com.
+
+- Nothing is installed unless `SHA256SUMS` verifies with ed25519 over its exact bytes against the key built into the program that installs it, names the tarball of exactly the version asked, and carries that tarball's SHA-256. panel-web and the root service each check on their own, so a release that only one of them would accept is refused. After a refusal `/usr/local/bin` has the same bytes, `staged` and `incoming` are empty, and the unit has not started.
+  Entry point: stand-in release assets plus POST /admin/panel/check and /admin/panel/update; stage_panel_update sent by hand over root.sock as `panel` with files planted in /var/lib/server-panel/update
+  Why: Source: "Nothing is installed unless its `SHA256SUMS` verifies with ed25519 against the key built into the program that installs it ... Both programs check, each on its own." Input: a signature by another key; 63 or 65 bytes; one sums byte changed; a byte after the last line; `\r\n`; uppercase hex; sums naming another version; a tarball with one byte changed; a tarball whose size differs from the list. Violation: changed programs, a started unit, or an `ok` from stage_panel_update.
+
+- While the release key file is empty or the build has no repository, no connection reaches the releases address. Check and Update answer 422 with their sentence, and the automatic look does nothing.
+  Entry point: the container before /etc/server-panel/try-out/release-key.pem exists; the stand-in's request log; POST /admin/panel/check|update; the tick on with panel_update_looks set back 25 hours
+  Why: Source: "While the release key file is empty or the build has no repository, no connection to the releases address is opened". Input: an empty key file, a file with only a line feed, a key file holding an RSA key; a restart of panel-web. Violation: any line in the stand-in's log, or a 2xx.
+
+- Stable offers only a `vX.Y.0` release, Testing never offers `rolling`, and Rolling offers only `rolling`. The tag decides, never GitHub's `prerelease` mark. Drafts, malformed tags and releases missing one of the three files are never offered.
+  Entry point: the stand-in's release JSON (both pages); 023's release_channel; GET /admin/panel after Check now
+  Why: Source: "Stable never takes an alpha, a beta or `rolling`; Testing never takes `rolling`; Rolling takes only `rolling`"; "GitHub's `prerelease` mark is not read". Input: a beta not marked prerelease; a stable tag marked prerelease; a newer draft; `v0.12.1`, `v0.12.0-rc.1`, `v01.2.0`, `v0.12.0-beta.0`; a numbered release holding a rolling tarball; 150 alphas before the newest stable. Violation: an offer outside the channel, or something other than the newest the channel may take.
+
+- The root service never installs a release built before its own build moment, of its own version, before its own numbered version, with a deploy number above its own, or while it is itself `dev`, whatever panel-web asks. 024 never offers such a release either.
+  Entry point: stage_panel_update by hand with correctly signed files; Check now
+  Why: Source: "The root service never installs a release built before its own build moment ... or over a build by hand, whatever `panel-web` asks." Input: `0.10.0` while 0.11.0 runs; the running version re-signed; a rolling build one second older; deploy N+1; a numbered release older than the running rolling build. Violation: `ok`, a started unit, or an "is available" offer.
+
+- An update writes only to /var/lib/server-panel/update, /var/lib/server-panel-update, /usr/local/bin/panel-web and panel-root (by rename), and panel.db and its journal when it goes back. Nothing from a tarball lands outside `staged`. No link, device or FIFO is ever written. Nothing under /etc, no unit file and no install script is installed, changed or run.
+  Entry point: stage_panel_update and Update panel with signed hostile tarballs; `find / -newer <marker> -xdev`
+  Why: Source: plan's rule 4. Input: `../x`, `/x`, `a/../../x`, `x//`, a file named `x/`, a symlink `build/panel-web -> /bin/sh`, a hard link, a device, a FIFO, a name outside the top folder, a name twice, 1001 entries, one byte over 536870912 unpacked, a deploy folder with an install script and a .service file. Violation: any such file written, or anything run.
+
+- No file in /var/lib/server-panel/update can make the root service wait or follow a link. What gets installed is the root service's own checked copy, not what panel-web's folder holds later.
+  Entry point: stage_panel_update as `panel`, with the folder edited by the panel user
+  Why: Source: "No file in `/var/lib/server-panel/update` can make the root service wait or follow a link"; "so what is checked is the copy, which `panel-web` cannot change". Input: a FIFO, a symlink to /etc/shadow, or a folder in place of each file; the tarball swapped right after the answer. Violation: a hang, the next operation not served, or a swapped byte installed.
+
+- A new version that does not keep running is taken back: /usr/local/bin is byte for byte the old programs, panel.db is the copy taken at step 4 (any schema step is gone), and each program is whole, old or new, at every moment. A cut-off update is closed as failed at the next start and never blocks a later one as busy. Each update brings each admin exactly one message.
+  Entry point: signed `0.12.0` releases; `systemctl kill server-panel-update.service`; restarts of panel-web; read_panel_update
+  Why: Source: "If the new version does not start, the one running now is put back"; "each update is told once"; "nothing is refused for ever". Input: a panel-web that exits 1; one that upgrades the schema and then crashes; a panel-root answering the old version; a kill in the watch; three restarts in a row. Violation: new bytes kept, a higher schema number, a busy refusal after a cut-off, or zero or two messages.
+
+- Only an admin can check or update. Update installs only the version the last check offered. It is refused (422) while any Activity entry runs, refused (503) while an update runs, and an unknown channel value gets 422.
+  Entry point: the three routes as reseller, user and acting sessions; POST /admin/settings/administrator
+  Why: Source: "Routes, all at Admin level"; "a `version` that is not the one the last check offers"; "another value is 422". Input: each role; a version not offered, ` 0.11.0`, or the right one after a channel change; a running backup; a channel `Stable` or `rolling\n`. Violation: a 2xx or a started entry.
+
+- Every outgoing request is HTTPS, carries only `User-Agent` and `Accept`, with no cookie, token or `Accept-Encoding`, and reads within the bounds. Checks run at most once in 60 seconds.
+  Entry point: the stand-in's log and its answers; POST /admin/panel/check
+  Why: Source: "Every request to GitHub: HTTPS only ..."; "Bounds: ..."; "a check at most once in 60 seconds". Input: redirects to `http://`, a fourth redirect, a redirect to 127.0.0.1:9999; a `next` link to another host; an eleventh page; a page over 4194304 bytes; a 4097-byte sums file; two presses within 60 seconds. Violation: a request made against these limits, or an offer from an over-bound answer.
+
+- With RELEASE_SIGNING_KEY set, build.sh stops without signing unless GITHUB_REPOSITORY is `<owner>/<name>`, the key's public half is byte for byte the release key file, and no program holds try-out code.
+  Entry point: deploy/release/build.sh on the host, with a throw-away key
+  Why: Source: "so no release ships a key that does not verify its own successors". Input: no GITHUB_REPOSITORY; `owner`; `a/b/c`; another key; `-tags=tryout`. Violation: a `SHA256SUMS.sig` written.
+
+- (Added by Claude after the plan's second revision, not from the rule-writer.) Every update entry ends: an update that fails before panel-web is restarted (no room, the unit not starting, the answer not read) closes its entry as failed within 70 seconds and lifts the busy rule, and a done result is never rewritten as cut off. After `not_put_back`, stage_panel_update refuses until `result` is removed by hand, so `previous` is never overwritten. Short of room, stage_panel_update copies nothing.
+  Entry point: POST /admin/panel/update in the try-out with /var/lib filled (fallocate) to just short of the room; `systemctl mask --runtime server-panel-update.service`; a client that sends stage_panel_update and closes before reading; a forced `not_put_back` (stub panel-root that never answers its version, in both versions); read_panel_update
+  Why: Source: "As soon as `stage_panel_update` answers ok, the running panel-web asks `read_panel_update` every 5 seconds"; "`stage_panel_update` refuses with `busy` ... Put it back by hand as deploy/README.md says"; "checks the room before anything goes into `incoming` or `staged`". Violation: an entry still running after 70 seconds with no unit running, a done result shown as cut off, a changed `previous` after `not_put_back`, or a byte written to `incoming` or `staged` after a room refusal.
+
 ## Milestone 11: monitoring (2026-12-11)
 
 Request: "ultracode keep building until all screens are made". Not approved by Chris: saved as the rule-writer

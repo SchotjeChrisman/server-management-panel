@@ -9924,8 +9924,7 @@ address or a key that the root service parsed and wrote anew.
 - Left out of these pages (the number in brackets is the milestone that brings it; no number means not planned):
   - 021, 072, 087: the rows `php8.4-fpm` and `php8.2-fpm`. The archive has PHP 8.5 only (milestone 3).
   - 022, 069: the row "Mailing lists" (Chris's decision on Majordomo).
-  - 024: the line "Newest version" with "Check now", the button "Update panel" and the card "Move or back up the
-    panel". There is no update server and no signed release to check or fetch; see Panel updates and Needs Chris.
+  - 024: the card "Move or back up the panel" (see Needs Chris).
   - 028: blocks for failed mailbox and SSH sign-ins (11, see Blocked addresses for what stands in until then).
   - 030: the row "Server Panel". It is a leftover of the several-servers design: this panel logs in nowhere.
   - 080: "of 40 GB" behind a domain's bandwidth, and 081's Bandwidth and Disk space fields with their ticks. A
@@ -9935,8 +9934,8 @@ address or a key that the root service parsed and wrote anew.
   - 021, 072, 087: the rows are the units this server has, under their unit names (`exim4`, not `exim`), with
     three the drawing lacks (`spamd`, `cron`, `ssh`). "Version" is the package's version.
   - 022: the heading "Usage stats for eth0" names the interface the server really has.
-  - 024: the first card holds Version, Root service, Built with, Usage data and Licence, and under them the three
-    lines that say how a new version is put in place.
+  - 024: the first card holds Version, Root service, Built with, Channel, Newest version, Usage data and Licence,
+    and a card "Last update" follows it (see Panel updates).
   - 028: HTTPS is "TCP" (Apache serves no HTTP/3). The rows "This panel" and "Default rule" have no row menu: they
     cannot be removed. Reasons of blocks read as under Blocked addresses.
   - 149: "Port or range" takes up to 15 ports or ranges separated by commas, so that a drawn row such as "21, 25,
@@ -10287,27 +10286,529 @@ Match Group panel-accounts
   server", "<unit> is not running", with a link to 021. The next message for that unit comes only after it has
   run again. Units stopped from the page are kept in `stopped_services` until they are started.
 
-### Panel updates
+### Panel updates (planned 2026-12-12 by Claude, awaiting Chris's review)
 
-- Changed on 2026-12-11 by Chris's choice of releases (see Decided): the panel follows a channel an admin picks
-  (Stable, Testing or Rolling) and installs signed releases from GitHub Releases. The package `version` exists
-  already: `version.Number` is "dev" in a build by hand and the release's version in a release build
-  (`deploy/release/build.sh`). This section is planned again, with its rules, before milestone 10 is built; what
-  follows is the plan as it stood before.
-- What the page can truthfully do, and does: show the version of `panel-web` (one constant in the package
-  `version`, built into both programs, "0.10.0" with this milestone), the version the root service reports
-  (`read_root_version`; a second line "Root service" so that a half-done update shows), the Go version it was
-  built with, "Usage data: None is collected or sent anywhere", and the link to the licences.
+Planned again after Chris's decisions on releases of 2026-12-11 (Decided, from "Three kinds of release" to "The
+release pipeline is built now"). The routes below add to those under Routes.
+
+Names, numbers and places of this section, each standing here once:
+
+- The releases address is `https://api.github.com`. The repository is `releasesource.Repository`, which build.sh
+  stamps at build time from GitHub Actions' `GITHUB_REPOSITORY` (`<owner>/<name>`), as it stamps the version, so the
+  name stands in no file of the project. A build by hand has none.
+- A version is numbered or rolling. Numbered: `X.Y.0`, `X.Y.0-alpha.N` or `X.Y.0-beta.N`, with X and Y `0` or 1 to
+  9 digits without a leading zero and N 1 to 9 digits without a leading zero, from 1 (the forms of
+  `deploy/release/kind.sh`). Rolling: `rolling-`, 14 digits, `-` and 7 lowercase hexadecimal digits, as kind.sh
+  names a build of main by its commit's time and short commit. A tag is `v` and a numbered version, or `rolling`.
+  `dev`, the version of a build by hand, is neither.
+- Order of numbered versions: X, then Y, then the stage (alpha before beta before none), then N. So `0.9.0` comes
+  before `0.10.0`, `0.11.0-alpha.10` after `0.11.0-alpha.2`, and every `0.11.0-beta.N` before `0.11.0`. A rolling
+  version has no place in that order.
+- The build moment of a build is its commit's time in Unix seconds (`git log -1 --format=%ct`, the commit kind.sh
+  already reads), 1 to 11 digits without a leading zero. Both programs carry their own as `version.Built`, stamped
+  by build.sh as `version.Number` is; a build by hand has none.
+- The deploy number is the constant `version.DeployNumber`, a whole number from 1, raised by hand in the commit
+  that changes a unit file, the sysusers file or an install script in a way an installed server needs. It is 1
+  with this milestone. Both programs carry it, being compiled from the same source.
+- A release's files are the assets `SHA256SUMS`, `SHA256SUMS.sig` and `server-panel-<version>-linux-amd64.tar.gz`
+  (deploy/release/build.sh). `SHA256SUMS` is exactly three lines, each ending in a line feed: 64 lowercase
+  hexadecimal digits, two spaces and the tarball's name; `built <build moment>`; `deploy <deploy number>`.
+  `sha256sum --check` reads the first and warns about the other two. `SHA256SUMS.sig` is exactly 64 bytes, the
+  ed25519 signature over every byte of `SHA256SUMS` as `openssl pkeyutl -sign -rawin` makes it, checked with Go's
+  `crypto/ed25519`. So the build moment and the deploy number are signed with the tarball's sum.
+- The release key is the file `internal/releasesource/release-key.pem`, embedded in both programs at build time
+  with `go:embed`. It is empty or holds one PEM block `PUBLIC KEY` with an Ed25519 key, as `openssl pkey -pubout`
+  writes it, read with `x509.ParsePKIXPublicKey`. The file stays in the project empty until Chris makes the
+  signing key, because `go:embed` fails the build on a file that is not there; "the panel holds no release key"
+  means the file is empty. A test of the package fails when the file holds anything else.
+- Bounds: the list of releases is read with `per_page=100`, up to 10 pages, each up to 4194304 bytes, following the
+  `Link` header's `rel="next"` only to an address under the releases address; `SHA256SUMS` 4096 bytes at most; the
+  tarball 268435456 bytes at most and of the size the list gives for it; the tarball at most 1000 entries and
+  536870912 unpacked bytes. Waits: 10 seconds for each page and for each of the two small files, 600 seconds for
+  the tarball. At most 3 redirects.
+- Places: `/var/lib/server-panel/update` (owner `panel`, 0700, inside `panel-web`'s state folder), where `panel-web`
+  puts what it fetched; `/var/lib/server-panel-update` (root, 0700) with `incoming`, `staged`, `current`,
+  `previous`, `result` and `output`, the root service's and the update unit's alone; the unit
+  `server-panel-update.service`. "The unit runs" means its `ActiveState` is `activating` or `active`.
+- `result` is written only by a temporary file renamed over it. Its state is `staged` (written by
+  `stage_panel_update` before it answers), `running` (written by the unit at its start), `done`, `failed` or
+  `not_put_back`; the last three are ended. It always names the entry it belongs to.
+- Room for an update: free on the file system of `/var/lib` at least the database's size and four times the
+  tarball's, and on that of `/usr/local/bin` at least twice the tarball's.
+- Brakes: a check at most once in 60 seconds (a press within them shows the last outcome again); an automatic check
+  at most once in 24 hours.
+
+Channels and which release each takes:
+
+- Administrator settings (023) gains the choice "Release channel" with Stable, Testing and Rolling, stored as the
+  setting `release_channel` (`stable`, `testing` or `rolling`; `stable` on a fresh install and after the schema
+  step). The drawing has no place for it. It stands in the first card directly under "Update the panel
+  automatically", as a row like the drawn "Warn admins at ... checked every [Day]": the label, then a choice like
+  the drawn "Day" choice, with the helper line "Stable: tested versions only. Testing: alphas and betas too.
+  Rolling: every change to main, for development." It is saved with the rest of the card; another value is 422.
+  Changing it forgets the outcome of the last check.
+- A check reads the list of releases and drops drafts, releases whose tag is not a tag by the rule above, and
+  releases that lack one of the three files (for a numbered tag the tarball of that tag's version; for `rolling`
+  the one tarball whose name holds a rolling version). From what is left:
+  - Stable takes the newest release tagged `vX.Y.0`.
+  - Testing takes the newest of those tagged `vX.Y.0-alpha.N`, `vX.Y.0-beta.N` and `vX.Y.0`.
+  - Rolling takes the release tagged `rolling`; its version is the one its tarball's name holds.
+  GitHub's `prerelease` mark is not read: the tag decides. The check then fetches the release taken's
+  `SHA256SUMS` and `SHA256SUMS.sig`, checks the signature and reads its build moment and deploy number.
+- Whether the release taken is offered, against the running `panel-web`:
+  - Not when its version is the running one ("Up to date").
+  - Not when both are numbered and it comes before the running one in the order, and not when it was built before
+    the running build ("newer than the channel"). So a release is never installed over a newer version, and
+    Rolling, which has no order of versions, goes only forward in build moments: it is offered when its version
+    differs and it was built no earlier than the running build. This is how Rolling sees that main has moved.
+  - Not when its deploy number is higher than the running one: it needs its install steps run by hand. While the
+    automatic tick is on, every admin gets one message from "The server" per such release, "0.12.0 needs its
+    install steps run by hand: read its README.", with the release's address; the last version told is kept in
+    the row of `panel_update_looks`, so each release is told once.
+  - Never while the running version is `dev`.
+  Otherwise it is offered, and installed automatically while the tick is on.
+
+What 024 shows and does:
+
+- The card "This panel", as drawn, with these rows:
+  - Version: `version.Number` of `panel-web`.
+  - Root service: what `read_root_version` answers. When it is not the Version, the row adds "differs from the web
+    part: an update is half done", and the card "Last update" says what is known.
+  - Built with: the Go version of the build.
+  - Channel: the setting's name, with the link "Change" to 023.
+  - Newest version (drawn): the outcome of the last check with its moment and who checked ("by chris", "by the
+    panel"), or "Not checked yet"; the outcome lives in `panel-web`'s memory, so a restart forgets it. Beside it
+    "Check now" (drawn as a link; a form button that looks like one). The outcomes, each a fixed text:
+    - the label "Up to date";
+    - the label "0.11.0 is available";
+    - the label "Newer than Stable" and "This panel runs 0.11.0-beta.2, which is newer than 0.10.0, the newest of
+      Stable. It stays until Stable has a newer version." (for a rolling build: "This panel runs a build of
+      <moment>, newer than 0.10.0, the newest of Stable. ...");
+    - "0.12.0 needs its install steps run by hand: read its README." with the release's address,
+      `https://github.com/<repository>/releases/tag/<tag>`, made by the panel and not read from the list;
+    - "This panel was built by hand (version dev) and is not updated from releases.";
+    - "The Stable channel has no release yet.";
+    - "GitHub Releases could not be reached: <cause>.", the cause one of "no answer within 10 seconds", "status
+      <number>", "the answer was not a list of releases", "the answer was too large", "a redirect was refused";
+    - "The release 0.11.0 was not offered: its signature does not match the panel's release key." (and the other
+      refusals of the sums file below);
+    - while the panel holds no release key, in place of all of them: "Updates cannot be checked because the panel
+      holds no release key."; while it has no repository: "Updates cannot be checked because this panel was built
+      without the name of its repository." Then Check now is refused with 422 and that sentence, the automatic
+      check does not run, and nothing is fetched.
+  - Usage data: "None is collected or sent anywhere", with the helper line "The panel asks GitHub Releases for new
+    versions only when an admin presses Check now or Update panel, or once a day while it updates automatically.
+    GitHub sees the server's address and nothing else of it."
+  - Licence: the link to the licences page.
+  - "Update panel" (drawn, top right) is there only while the last check offers a release. It asks through a
+    plain confirm dialog: "Update the panel to 0.11.0? The panel restarts and is away for up to two minutes. If
+    the new version does not start, the one running now is put back."
+- A card "Last update" (not drawn), from `read_panel_update`, when an update has ever run:
+  - "Updated from 0.10.0 to 0.11.0 on <moment>."; "Updating to 0.12.0 failed on <moment>: the new version did not
+    start, so 0.11.0 was put back."; "Updating to 0.12.0 failed on <moment>: <reason>."; "The update to 0.12.0
+    was cut off before it ended."; "Updating to 0.12.0 failed on <moment>, and 0.11.0 could not be put back:
+    <reason>. The previous programs and the database copy are in /var/lib/server-panel-update/previous: put them
+    back by hand as deploy/README.md says." Each with "Show details", the Activity entry. While the result says
+    `not_put_back`, no update is staged (see `stage_panel_update`), so `previous` is never overwritten; the
+    README's steps by hand end with removing `/var/lib/server-panel-update/result`, which lifts that.
+  - After a done update: "The update replaced panel-web and panel-root and nothing else. It runs no install script
+    and installs no unit file. The release's deploy folder is in /var/lib/server-panel-update/current, with its
+    README.md." A release whose deploy number is higher is not installed by the panel at all (see above).
+  - When `previous` holds programs: "The programs from before the last update are kept in
+    /var/lib/server-panel-update/previous; deploy/README.md says how to put them back by hand."
+- While an update runs (its Activity entry is running): "The panel is being updated to 0.11.0. It restarts and is
+  away for up to two minutes.", the page reloads every 5 seconds as 029 does, and both buttons are refused with
+  503 and `Retry-After: 10`.
+- The card "Move or back up the panel" stays left out, as Needs Chris says.
+
+Routes, all at Admin level: `/admin/panel`, POST `/admin/panel/check`, POST `/admin/panel/update` (field `version`),
+`/admin/panel/licences`. Notices `panel-checked` and `panel-update-started`. Refused with 422 and the reason:
+
+- Check now and Update panel while the panel holds no release key or no repository: the sentences above.
+- Update panel with a `version` that is not the one the last check offers: "Check again: this is not the version
+  the last check found."
+- Update panel while another Activity entry runs: "The panel is busy: <N> jobs are running. Update when they have
+  ended." Every job of the panel is an Activity entry (milestones 3 to 10), and a restart would cut a running one
+  off.
+- Update panel on a server where the root service answers `unreachable`: "Updates cannot be installed on this
+  server: run deploy/install-server-care.sh first."
+- What the checks of a sums file or an update find, each as the failed step of the entry (or the outcome of a
+  check) and on the page: "The release 0.11.0 was not installed: its signature does not match the panel's release
+  key.", "... its tarball does not match its SHA-256 sum.", "... its sums file names another version.", "... its
+  files are larger than a release may be.", "... its tarball holds something other than plain files and folders
+  under one folder.", "... it is not newer than the version running here.", "... it needs its install steps run
+  by hand.", "... there is not enough room for it: <n> MB more are needed." (the room for an update, above), and
+  "The last update could not put the previous version back. Put it back by hand as deploy/README.md says."
+
+Updating automatically:
+
+- "Update the panel automatically" (023) acts. Its helper line reads "Once a day the panel checks GitHub Releases
+  for a newer version of its channel and installs it.", and while the panel holds no release key "Does nothing while
+  the panel holds no release key."
+- The look every hour (this plan's) runs it, and once one minute after `panel-web` starts: when the tick is on, the
+  panel holds a release key and a repository, and the moment of the last automatic check (the row of
+  `panel_update_looks`) is 24 hours or more ago, it stores the moment and checks as Check now does, by "the panel".
+  When that offers a release, it updates as Update panel does, started by "Panel". When another entry runs, the
+  update waits for the next look, without a new check.
+- A check by itself writes no Activity entry; its outcome stands on 024 and a failed one in the server's log. An
+  update always writes its entry.
+
+How an update runs:
+
+- `panel-web`, in the Activity entry "Update the panel to <version>" for Server, a long job in milestone 9's sense
+  (the form is answered at once):
+  - "Fetch the release": empties `/var/lib/server-panel/update`, then fetches `SHA256SUMS`, `SHA256SUMS.sig` and
+    the tarball through the asset address of the API (`/repos/<repository>/releases/assets/<id>` with `Accept:
+    application/octet-stream`), each to a `.part` file renamed once it is whole and of the size the list gave.
+  - "Check the signature and the sum": the signature over `SHA256SUMS` with the release key; the three lines; the
+    name is the tarball of the version asked; the build moment and the deploy number still let it be offered; the
+    tarball's SHA-256 is the sum. The same functions the root service uses.
+  - "Hand the release to the root service": `stage_panel_update` with the version and the entry's number.
+  - "Restart on the new version": from the moment `stage_panel_update` answers ok, this `panel-web` sends
+    `read_panel_update` every 5 seconds and closes the entry from the first ended result that names it, as below.
+    When the unit stops it, the `panel-web` that runs next carries on the same polling. So an update that never
+    stops `panel-web` (too little room at step 1, a unit that did not start) is closed by the `panel-web` that
+    asked for it.
+  - When a step fails, the entry fails at it, nothing more is done, and `/var/lib/server-panel/update` is emptied.
+- Every request to GitHub: HTTPS only, `User-Agent: server-panel` and `Accept: application/vnd.github+json` (the
+  tarball: `application/octet-stream`), no header of its own beyond these two, no cookie and no token; the
+  transport has `DisableCompression` set, so no `Accept-Encoding` goes out and every size read is the real one; a
+  redirect only to `https://`, 3 at most (GitHub answers an asset with a redirect to its storage); no proxy; every
+  address actually dialled must be public by milestone 2's lists for webhooks, checked in
+  `net.Dialer.ControlContext`. The integrity of a release rests on the signature, not on the host that served it.
+- The root service, in `stage_panel_update`, trusts nothing `panel-web` did: it checks the room, copies the three
+  files into `incoming`, checks them all again on its own copies with its own embedded key, and refuses a release
+  that its own
+  `version.Number`, `version.Built` and `version.DeployNumber` do not allow. It unpacks the tarball into `staged`
+  and starts the unit after its answer is written.
+- The unit `server-panel-update.service` runs `panel-root apply-update`, a mode of the program as it is installed
+  when the unit starts (milestone 9's `deploy-work` is the other). It does nothing as another uid than 0. Its steps:
+  1. Writes `result` as running, with the entry's number, the version it replaces (its own) and the new one.
+     Checks the room for an update again; without it `result` is failed with the room reason, and nothing else is
+     done.
+  2. Copies `/usr/local/bin/panel-web` and `/usr/local/bin/panel-root` into `previous`, replacing what was there.
+  3. `systemctl stop panel-web.service panel-root.service`.
+  4. Copies `/var/lib/server-panel/panel.db`, and `panel.db-journal` when there is one, into `previous` with their
+     owner and mode, so that going back also takes back a schema step the new `panel-web` made.
+  5. Writes each new program as `/usr/local/bin/<name>.new` (root, 0755), syncs it, and renames it over the old
+     one, so each program is at every moment whole, old or new.
+  6. `systemctl reset-failed panel-web.service panel-root.service` (a unit that crashed in a loop is held by
+     systemd's start limit), then `systemctl start panel-root.service panel-web.service`, then the watch: it runs
+     the full 120 seconds and holds when `NRestarts` of neither unit (`systemctl show
+     --property=ActiveState,NRestarts`, read every second) grew at any point in it, both units are active at its
+     end, the root service answers `read_root_version` over its socket with the version expected, and the root
+     service has recorded a `read_panel_update` from a `panel-web` of that version since the start (the start-up
+     call below is `panel-web`'s proof of life: the root service writes its moment and version to
+     `/var/lib/server-panel-update/alive` by temporary file and rename).
+  7. Held: writes `result` as done, moves `staged` to `current` (replacing the old `current`), empties `incoming`.
+  8. Not held: stops both units, renames the programs of `previous` back, puts the database copy back by writing it
+     as a temporary file in `/var/lib/server-panel` and renaming it over `panel.db` (and removes a
+     `panel.db-journal` the copy did not have), runs `systemctl reset-failed`, starts both units and watches them
+     as in step 6 with the old version expected, writes the last 20 lines of `journalctl --unit=panel-web.service
+     --unit=panel-root.service --since=@<moment of step 6>` to `output` (4096 bytes at most), and empties
+     `staged`. When that watch holds, `result` is failed with the reason "the new version did not keep running
+     within 120 seconds"; only then does the old version count as running again.
+  A step 2 to 5 that fails goes to step 8 with the reason "the programs could not be put in place". When step 8
+  itself fails, or its watch does not hold, `result` says `not_put_back` with the step that failed, and nothing
+  more is tried.
+- The root service takes, from this unit alone, `read_root_version` from uid 0 beside requests from `panel`. It
+  reads the peer's uid first, as now: any uid but `panel`'s and 0 is refused before a byte is read. From uid 0 it
+  reads the one request line (bounded and under the read deadline, as every request) and refuses it unless its
+  operation is `read_root_version`, before any check or lock of an operation runs. The unit's sandbox needs nothing
+  more to reach the socket: `AF_UNIX` is allowed, `ProtectSystem=strict` does not stop a connect (`panel-web`
+  connects under the same line), and `CAP_DAC_OVERRIDE` passes the folder's 0750.
+- The schema step at start: `panel-web` refuses to run on a database whose number is higher than its own. It exits
+  with "The database is of schema <n>, newer than this panel's <m>: the panel that wrote it is newer than this one."
+  An older `panel-web` started on a newer file therefore never runs (today `UpgradeSchemaTo` skips such a file in
+  silence), and the update unit's watch sees it fail and goes back. A step that fails takes nothing back by itself,
+  as the steps are one transaction each (milestones 2 to 9).
+- A result that says `running` while the unit does not run, or `staged` for more than 60 seconds while the unit
+  does not run, is stale: the unit was cut off or never started. `read_panel_update` then writes it as failed
+  with the reason "The update was cut off before it ended." or "The update unit did not start." before it
+  answers, so the polling and `stage_panel_update` (which reads it the same way) see an ended update and nothing
+  is refused for ever. It reads the unit's state first and `result` second. Only `stage_panel_update` starts the
+  unit, and both hold the one-operation lock, so between the two reads the unit can end but not start: a unit
+  that writes done and ends in between leaves a done result, which is never rewritten.
+  Changed after the breakers: a running result whose unit was cut off after it swapped the programs (the unit
+  keeps the file `swapped` from then until its result) is not closed but taken back: `read_panel_update` starts
+  the unit again, which puts the old pair and the database copy back from `previous` under the same watch and
+  only then writes failed, "cut off"; a unit that does not start makes it `not_put_back`.
+- At start, after the schema step, `panel-web` sends `read_panel_update` with its own version (its proof of life
+  for the watch). Milestone 2's rule that sets every running entry to failed at start leaves out the entry the
+  result names while the result is not ended: the `panel-web` that starts in step 6 or step 8 is started by the
+  unit, which has not written its result yet. The polling goes on every 5 seconds until the result is ended, and
+  closes the entry: done when the result is done and its own version is the new one; failed with the reason and
+  `output` otherwise. A result that never ends is made stale by the rule above once the unit stops running (its
+  limit is 600 seconds). Then every admin gets one message from "The server" (milestone 10's messages): "The panel
+  was updated to 0.11.0.", "The panel could not be updated to 0.12.0. 0.11.0 runs again." (sent only for a failed
+  result, which step 8 writes only after its watch held) or "The panel could not be updated to 0.12.0, and 0.11.0
+  could not be put back.", with a link to 024. The message is sent by whoever closes the entry and only then, so
+  each update is told once. The message system fits; 037 has no tick for panel updates, so nothing goes to the
+  webhook or by e-mail.
+- `panel-web` empties `/var/lib/server-panel/update` after the root service's answer and at start.
+- What a half-done update looks like: the unit was killed between steps 3 and 7 (a power cut). At boot both units
+  start from what is in `/usr/local/bin`, each program old or new; the Version and Root service lines show which;
+  the card "Last update" says it was cut off and where the previous programs are.
+
+The operations the root service adds (its forms, checks and codes as above under The root service):
+
+- `stage_panel_update` (`version`, `entry`, a number from 1 to 9007199254740991). Checks before anything is read:
+  the version by its rule; the root service's own version is not `dev`; the root service holds a release key, the
+  unit's file is there and `/var/lib/server-panel-update` is a folder of root's (`unreachable` otherwise); the unit
+  does not run and `result`, read as `read_panel_update` reads it, is ended (`busy`), and is not `not_put_back`
+  (`busy`, with the sentence "The last update could not put the previous version back. ..."); the room for an
+  update, from the sizes of the files and of the database (`too_many`, with the room reason), before anything is
+  copied. Then: opens
+  `SHA256SUMS`, `SHA256SUMS.sig` and the version's tarball through an `os.Root` of `/var/lib/server-panel/update`
+  with `O_NONBLOCK` and `O_NOFOLLOW` and then `fstat`s each: a regular file within its bound, or refused, as
+  milestones 5 and 9 open a file without waiting, so a FIFO or a link holds nothing; copies each into `incoming`
+  while reading it (so what is checked is the copy, which `panel-web` cannot change); checks the signature, the
+  three lines and the name and sum (`invalid` with which); refuses (`invalid`) a release whose version is the root
+  service's own, a numbered version before its own numbered version, a build moment before its own
+  `version.Built`, whatever the kinds, and a deploy number above its own; unpacks into an emptied `staged` through
+  an `os.Root`: every entry is a regular file or a folder (typeflag `0` or `5`); its name, for a folder without its
+  one trailing `/` (GNU tar writes folders as `x/`), has as its first path element exactly
+  `server-panel-<version>-linux-amd64`, and is the same after `path.Clean`, without `..` or a leading `/`, and a
+  file's name has no trailing `/`; no name twice; within the bounds; a file is written 0755 when its mode in the
+  tarball has an execute bit and 0644 otherwise, a folder 0755, all owned by root; `build/panel-web` and
+  `build/panel-root` must be there. One entry that breaks a rule refuses the whole release (`invalid`) and
+  empties `staged` and `incoming`. The unpacking counts the bytes as `gzip` yields them and stops at the bound, so
+  a small gzip that unpacks past it is refused without being unpacked whole. Writes the version and the entry's
+  number into `staged`, writes `result` as `staged` for that entry, and answers ok. The log line names the version
+  and the outcome.
+  - It holds the one-operation lock from start to end, limit 290 seconds; `rootapi` waits 300 seconds for its
+    answer, against the usual 60. A tarball of tens of megabytes takes seconds; at the bounds every other
+    operation waits behind it as behind any operation, and a page may pass its own wait. An update is refused while
+    any entry runs, so the wait falls on pages only.
+  - The after-answer step changes the root service's framework in `internal/rootservice/server.go`:
+    `serveRequest` returns the answer and an after-answer function, nil for every other operation;
+    `operateOneAtATime` for this operation returns with the one-operation lock still held, and the function
+    releases it; `handle` writes the answer line and then calls the function with whether the write succeeded.
+    So the lock is held from the checks through the write to the unit's start. Written: the function runs
+    `/usr/bin/systemctl start --no-block server-panel-update.service` (10 seconds) through the `System` interface
+    the tests stand in, and a failure there writes `result` as failed with "The update unit did not start." Not
+    written: the unit is not started, `staged` is emptied and `result` is failed with "The panel did not receive
+    the answer.", so `panel-web`, whose call failed, and the result agree.
+- `read_panel_update` (`version`, the asker's own, by the version rule or `dev`). Records the proof of life in
+  `alive`. Answers `result` (state, entry, from, to, started, ended, reason; read as a regular file of at most 4096
+  bytes and taken only in its form), after writing a stale one as failed (above); whether the unit runs; the last
+  lines of `output`; and the version kept in `previous` (the result's `from`) when there is one. No program.
+- `read_root_version` stays as it is, and is the one operation the update unit may send as uid 0.
+- What of these reaches a command line: nothing; the unit's name is fixed. What becomes a path: the version, inside
+  the tarball's name, after its rule.
+
+The units:
+
+- `server-panel-update.service`, new, without an `[Install]` section, so only the root service starts it:
+  `Type=oneshot`, `TimeoutStartSec=600`, `StandardInput=null`, `ExecStart=/usr/local/bin/panel-root apply-update`,
+  `Restart=on-abnormal`, `RestartSec=2s` and, in `[Unit]`, `StartLimitIntervalSec=300`, `StartLimitBurst=3` (round 3),
+  and the sandbox `ProtectSystem=strict`, `ReadWritePaths=/usr/local/bin /var/lib/server-panel
+  /var/lib/server-panel-update`, `ProtectHome=yes`, `PrivateTmp=yes`, `PrivateDevices=yes`, `PrivateNetwork=yes`,
+  `PrivateIPC=yes`, `ProtectHostname=yes`, `ProtectClock=yes`, `ProtectKernelTunables=yes`,
+  `ProtectKernelModules=yes`, `ProtectKernelLogs=yes`, `ProtectControlGroups=yes`, `ProtectProc=invisible`,
+  `ProcSubset=pid`, `NoExecPaths=/`, `ExecPaths=/usr`, `CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE
+  CAP_FOWNER` (the database copy keeps `panel` as its owner, inside a folder of `panel`'s), `NoNewPrivileges=yes`,
+  `RestrictAddressFamilies=AF_UNIX`, `RestrictNamespaces=yes`, `RestrictRealtime=yes`, `RestrictSUIDSGID=yes`,
+  `LockPersonality=yes`, `MemoryDenyWriteExecute=yes`, `SystemCallArchitectures=native`,
+  `SystemCallFilter=@system-service`, `SystemCallFilter=~@privileged @resources`, `SystemCallFilter=@chown`. A unit
+  of its own because the root service can neither write `/usr/local/bin` nor restart itself and wait for the
+  answer. It needs no network: everything was fetched and checked before it starts. Not tried yet: that
+  `systemctl stop`, `start`, `reset-failed` and `show` and the connect to the socket work from it, and its score in
+  `systemd-analyze security`; all are stage 1's.
+- `panel-root.service` gains `ReadWritePaths=-/var/lib/server-panel-update`. It reads
+  `/var/lib/server-panel/update` with the `CAP_DAC_OVERRIDE` it has. `PrivateNetwork=yes` stays: the root service
+  fetches nothing.
+- `panel-web.service` does not change: the downloads go into its state folder, and it has the network for webhooks
+  already.
+- The install step (`deploy/install-server-care.sh`) also makes `/var/lib/server-panel-update` (root, 0700) and
+  writes the unit's file before its `daemon-reload`.
+
+Code:
+
+- New packages: `internal/releaserules` (pure, used by both programs: the version rule and order, which release a
+  channel takes and whether it may be offered or installed, the sums file, the signature check, the rules for a
+  tarball's entries); `internal/releasesource` (the embedded key, the releases address and the stamped
+  repository); `internal/panelupdate` (the check, the fetch, the entry, the automatic look, the closing at start,
+  the messages, over an interface to the root service and an HTTP client handed in by `cmd`).
+- Grown: `internal/version` (`Built`, `DeployNumber`); `internal/rootapi` and `internal/rootservice` (the two
+  operations, the after-answer step, uid 0 for `read_root_version`, `apply-update`), `cmd/panel-root` (the mode),
+  `cmd/panel-web` (the schema guard, wiring, the start-up closing), `internal/settings` (`release_channel`),
+  `internal/web` (024, 023's choice), `deploy/` (the unit, the install step's lines, the README's "Releases" with
+  how the panel updates itself, what the deploy number means, and how to put the previous programs and the
+  database copy back by hand). The clock comes in from `cmd`.
+- `deploy/release/build.sh` changes:
+  - It reads the commit's time once into a variable and stamps, beside `version.Number`, `version.Built` with it
+    in both programs and `releasesource.Repository` with `GITHUB_REPOSITORY` (empty when that is not set) in
+    `panel-web` only. It checks with `go tool nm` that `version.Number` and `version.Built` exist in both programs
+    and `releasesource.Repository` in `panel-web`; `panel-root` never reads the repository, and the linker drops it
+    there.
+  - It writes `SHA256SUMS` as the three lines, the deploy number read from `internal/version` (it stops when it
+    finds none).
+  - Both programs gain the argument `version` (`cmd/panel-web/main.go` beside `set-password`, and
+    `cmd/panel-root/main.go` beside `deploy-work`), which prints one line `<version> built <seconds> deploy <n>`
+    and exits. build.sh runs each built program so and stops unless its three values are those of the sums file.
+  - When `RELEASE_SIGNING_KEY` is set it also stops unless `GITHUB_REPOSITORY` is `<owner>/<name>`, unless the
+    public key of the signing key (`openssl pkey -pubout`) is byte for byte the release key file, so no release
+    ships a key that does not verify its own successors, and when either program holds the symbol of the try-out
+    code.
+- `deploy/release/kind.sh` cuts the short commit of a rolling version to exactly 7 characters (`git rev-parse HEAD`
+  and the first 7), since `--short=7` gives more where 7 would be ambiguous and the version rule wants 7.
+- Database, in this milestone's schema step: `release_channel` in the settings, and `panel_update_looks` (one row,
+  the moment of the last automatic check and the last version told as needing its install steps).
+- The try-out code: a file of `releasesource` built only with the tag `tryout` sets the releases address to
+  `https://localhost:8443` and the repository to `try-out/server-panel`, reads the release key from
+  `/etc/server-panel/try-out/release-key.pem` instead of the embedded file (no such file is no key), and lets
+  `panel-web` dial that one address without the public-address check. A build without the tag holds none of it,
+  and build.sh refuses to sign a build that does.
+
+Tests:
+
+- `releaserules`, table tests: versions (`0.10.0`, `0.11.0-alpha.1`, `0.11.0-beta.12`, a rolling version, and the
+  refused `0.10.1`, `01.2.0`, `0.10.0-rc.1`, `0.10.0-beta.0`, `0.10.0-beta.01`, a 10-digit number, uppercase hex in
+  a rolling version, a trailing line feed, `dev`); the order over every pair of a table; the choice of each channel
+  over a list with drafts, a release without its signature, a tag twice, a stable tag marked pre-release, a beta
+  newer than the newest stable, and `rolling`; offered or not for a table of running and taken versions, build
+  moments and deploy numbers (an old rolling build after a numbered one, an old numbered release after a rolling
+  build, equal build moments, a higher deploy number); the sums file (one line, four lines, a missing `built` or
+  `deploy`, `\r\n`, one space, uppercase hex, another version's name, a name with `/` or `..`, a build moment with a
+  leading zero or 12 digits); the signature (right; another key; 63 and 65 bytes; one byte of the sums changed; a
+  byte added after the last line); the tarball's entries (a folder `x/` taken; `x//`, a file `x/`, a link, a hard
+  link, a device, a FIFO, `../x`, `/x`, `a/../../x`, a name outside the top folder,
+  `server-panel-<v>-linux-amd64evil/x`, a name twice, a missing
+  `build/panel-root`, 1001 entries, one byte over the unpacked bound refused, a gzip of a few kilobytes that
+  unpacks past the bound refused after reading no more than the bound), and a tarball made by build.sh's own `tar`
+  line taken.
+- `releasesource`: the key file is empty or one Ed25519 public key, and nothing else.
+- `panelupdate` against an HTTPS stand-in (`httptest`) and a stand-in root service, with a set clock: no key or no
+  repository means no request reaches the stand-in, for Check, Update and the look; an answer over the bound; a
+  list of 150 alphas before the newest stable over two pages; an eleventh page not read; a `next` link to another
+  host not followed; no `Accept-Encoding` in any request; status 403; a redirect to `http://`, a fourth redirect, a
+  redirect to 127.0.0.1; an asset of another size than listed; the 60 seconds; a `version` that is not the offered
+  one; busy; the look with the tick off, at 23 and at 24 hours, and waiting for a running entry; each step failing
+  (the entry fails there and the folder is emptied); the polling from the stage's answer, closing a failed entry
+  and lifting the busy rule in each case in which `panel-web` is never stopped: too little room at step 1, "The
+  update unit did not start." from the after-answer step, and a unit that `systemctl` queued but that never ran
+  (stale after 60 seconds); the closing at start with the result turning done, failed and `not_put_back` while it
+  polls, with the result stale, and with an entry already closed (one message, then none); the message about a
+  release that needs its install steps, once per release; a channel change forgets the outcome.
+- The root service against a temporary folder and a stand-in `systemctl`: `stage_panel_update` with each check
+  failing (nothing in `staged` or `incoming` afterwards, no unit started); a file swapped for a link, a folder and a
+  FIFO (refused at once, and the next operation is served); a file changed in `/var/lib/server-panel/update` after
+  it was copied (the copy is what is installed); a version not newer than its own, a release built a second before
+  its own build moment, a deploy number above its own, and its own `dev`; too little room (nothing copied); a
+  `not_put_back` result (refused until the file is removed); a stale running result (taken as cut off, the stage
+  goes on); `read_panel_update` with a stand-in that flips the unit from running to ended and writes done between
+  its two reads (the done result stays); the unit started only after the client read the answer (the stand-in
+  `System` records the order), and with the answer's write failing (no unit started, `staged` empty, the result
+  failed with "The panel did not receive the answer."); `read_root_version` from uid 0 answered, every other
+  operation from uid 0 refused, and a third uid refused before its request is read.
+- `apply-update` against a temporary root and a stand-in `systemctl`: held; `NRestarts` of either unit growing at
+  any second of the watch, no proof of life from the new `panel-web`, and the root service answering the old
+  version (the programs and the database are back, a journal the
+  copy lacked is gone, `reset-failed` ran before each start); too little room (nothing changed); a failing step 5;
+  a failing step 8 and an old pair whose watch does not hold (`not_put_back`); programs and the database replaced
+  by rename (inodes); a run cut off after step 3, read as cut off.
+- `panel-web` refuses a database of a higher schema number and changes nothing in it.
+- Pages: the three new routes answer 403 for a reseller and a user; no Update panel without an offer; the no-key
+  and no-repository sentences and the refused Check; the install-steps outcome with its address; the Root service
+  line when the two versions differ; 023's choice saved, and a fourth value refused.
+- In the container, with a stand-in for GitHub: a small HTTPS server, `deploy/try-out/releases` (a Go program as
+  `try-out/sql` is, `net/http` serving a folder; a real install has no copy of it), started in the container on
+  `localhost:8443` with a certificate made there and added to the container's trusted certificates, serving
+  `/repos/<repository>/releases` as JSON files in GitHub's shape (with a second page behind a `Link` header) and
+  each asset by its number, and writing every request to a log. The walk `deploy/try-out/walk-updates.sh` makes a
+  signing key for this run only with `openssl genpkey -algorithm ed25519` in a temporary folder on this machine,
+  puts its public half into the container as `/etc/server-panel/try-out/release-key.pem`, builds each release
+  unsigned with `GOFLAGS=-tags=tryout deploy/release/build.sh` (build.sh refuses to sign a try-out build, and the
+  key is not the release key), signs each `SHA256SUMS` by hand with build.sh's own `openssl pkeyutl -sign -rawin`
+  line and that key, and removes the key at the end. A release that must look older is built in a throw-away clone
+  from a commit made with an older `GIT_COMMITTER_DATE`. No service outside the machine is reached: the try-out
+  build knows only the stand-in. It checks:
+  - before the key file is there: 024's sentence, Check refused, and no request in the stand-in's log;
+  - `0.10.0` installed by the README's steps by hand; with `0.11.0-alpha.1`, `0.11.0-beta.1`, `0.11.0` and a
+    `rolling` published, Stable offers `0.11.0`; with `0.12.0-alpha.1` added, Testing offers it and Stable still
+    `0.11.0`; Rolling offers the rolling one;
+  - Update panel to `0.11.0`: the panel comes back with Version and Root service `0.11.0`, the entry done with its
+    four steps (closed by the new `panel-web` after the unit's result), one message per admin, `previous` holding
+    the `0.10.0` programs;
+  - a `0.12.0` whose `build/panel-web` is a small Go stub, `deploy/try-out/stub-panel-web`, built static in two
+    variants (a script would not run: `panel-web.service` lets nothing but its own program run): one exits 1 a few
+    seconds after it starts, one raises the database's schema number and adds a table, then exits 1. Each signed:
+    the panel comes back on `0.11.0`, the database the same bytes as before, the entry failed with the journal
+    lines, the message;
+  - a `0.12.0` with a higher deploy number: offered as needing its install steps, and refused by Update panel and
+    by `stage_panel_update` sent by hand;
+  - each refused, with its sentence, `/usr/local/bin` the same bytes and `staged` empty: a release signed with
+    another key; a signature of 63 bytes; a sums file naming another version; a tarball with one byte changed; a
+    tarball holding `../x`, a link `build/panel-web -> /bin/sh`, a hard link, or no `build/panel-root`; a FIFO in
+    place of the tarball; and, sent by hand over the socket as `panel` with the right files in place,
+    `stage_panel_update` of `0.10.0` and of a rolling build older than the running one;
+  - the unit killed with `systemctl kill` during its watch: the old pair is put back and the entry closes as cut
+    off (changed after the breakers), and a new update is not refused as busy;
+  - the automatic look: the tick on, the row of `panel_update_looks` put back 25 hours with `try-sql`, `panel-web`
+    restarted, and a newer release published: it is installed, started by "Panel";
+  - build.sh with `RELEASE_SIGNING_KEY` of a key that is not the release key, without `GITHUB_REPOSITORY`, and
+    with the try-out tag: each stops.
+
+Rules for Panel updates (for the rule-writer and the breakers):
+
+- Nothing is installed unless its `SHA256SUMS` verifies with ed25519 against the key built into the program that
+  installs it, over its exact bytes, and its three lines name the tarball of exactly the version asked, with that
+  tarball's SHA-256. Both programs check, each on its own.
+- While the release key file is empty or the build has no repository, no connection to the releases address is
+  opened, Check and Update are refused with their sentence, and the automatic look does nothing.
+- The root service never installs a release built before its own build moment, of its own version, before its own
+  numbered version, with a deploy number above its own, or over a build by hand, whatever `panel-web` asks. Stable
+  never takes an alpha, a beta or `rolling`; Testing never takes `rolling`; Rolling takes only `rolling`.
+- An update writes only `/var/lib/server-panel/update` (`panel-web`), `/var/lib/server-panel-update` (the root
+  service and the unit), `/usr/local/bin/panel-web` and `/usr/local/bin/panel-root` (by rename), and the database
+  file and its journal when it goes back (by rename). Nothing from a tarball is written outside `staged`, and no
+  link, device or FIFO is written at all. No unit file, sysusers file, install script or other file under `/etc` is
+  installed, changed or run.
+- No file in `/var/lib/server-panel/update` can make the root service wait or follow a link. After a
+  `not_put_back`, nothing overwrites `previous` until the result file is removed by hand.
+- When the new programs do not keep running, or the root service does not answer with the new version, the previous
+  two programs and the database as it was are put back and started. A `panel-web` never runs on a database of a
+  higher schema number than its own. A cut-off update never keeps the next one refused.
+- The page never shows "Up to date" or offers Update panel without a check of the chosen channel in this run of
+  `panel-web`; never says an update succeeded unless the result says done and the running version is the new one;
+  and its two version lines are what the two programs report. Every update's entry ends done or failed, also when
+  `panel-web` was never stopped, and its message goes out once. "runs again" is said only after the old pair held
+  its watch.
+- Only an admin reaches the routes, and Update panel installs only the version the last check offered.
+- The panel asks GitHub nothing but on Check now, Update panel, or the automatic look with the tick on, at most once
+  in 24 hours. A request to GitHub carries `User-Agent: server-panel`, the `Accept` header and nothing else of the
+  server. Every address dialled is public, and every redirect is HTTPS, at most 3.
+- A release build holds no try-out code, and its release key verifies its own signature.
+
+Left out: release notes (the list's `body` is not read), choosing an older version, an update by an uploaded file,
+installing a release that needs its install steps, and the card "Move or back up the panel". Known limits:
+
+- A job started in the seconds between the hand-over and the stop is cut off and its entry set to failed at start.
+- Going back puts back the database copy, so what the new `panel-web` wrote in its up to 120 seconds is gone, while
+  the changes it asked the root service to make (files it had written, its start-up runs) stay.
+- A `panel-web` that was taken over can install any signed release the root service allows, which is never older
+  than what runs, as it can already give root a key (Left out).
+- The build moment is the commit's time: a release from a commit with an older time than the running build (a
+  rebased or back-dated commit) is refused until a newer build exists, and a running build from a commit with a
+  time in the future refuses every release until a build with a later commit time comes.
+- GitHub allows 60 requests an hour from one address without a token; a check takes 3 to 12 and an update 4.
+- The deploy number is raised by hand; a change that needs the install steps but does not raise it is caught by the
+  go-back only when the new programs fail within 120 seconds.
+
+The version lines, the licences and the sentence about outside connections, as before:
+
+- 024 shows the version of `panel-web` and, as "Root service", the version `read_root_version` reports, so that a
+  half-done update shows; "Built with" the Go version; "Usage data: None is collected or sent anywhere"; and the
+  link to the licences.
 - That sentence is true: the panel opens outside connections only to the webhook addresses admins gave, to Let's
-  Encrypt, to the git servers and storages accounts and admins gave, and, through apt, to Ubuntu's archive.
-- How a new version is put in place, written on the page as three lines: copy the new `panel-web` and
-  `panel-root` to `/usr/local/bin`, run `systemctl restart panel-root panel-web`, and see `deploy/README.md`. The
-  database follows by its schema step at the start.
+  Encrypt, to the git servers and storages accounts and admins gave, through apt to Ubuntu's archive, and to GitHub
+  Releases (`api.github.com` and the storage it redirects a download to) when an admin presses Check now or Update
+  panel, or once a day while "Update the panel automatically" is on. What it sends GitHub is the fixed request
+  above.
 - Licences: one page with the licence text of Go, of every Go module in the build (read from the program's build
   information), of PatternFly's stylesheet and of its fonts. The texts are files in the project, embedded; a
   test of `cmd/panel-web` fails when a module of its build information has no text, or a text no module.
-- "Update the panel automatically" (023) stays stored and does nothing; its helper line reads "The panel has no
-  update server yet." See Needs Chris.
 
 ### Logs
 
@@ -10774,6 +11275,9 @@ root service's operations with their golden files; (4) `services` with 021, 072,
 `osupdates` with 029 and the restart; (8) `serverlogs` with 033; (9) the count with 022, 069, 082 and the columns
 and figures; (10) the limits, overselling, the messages and the partitions; (11) 024 and the licences; (12) the
 run in the container.
+Panel updates is built in stage (11) with 024 and the licences: `releaserules` and `releasesource`, the two
+operations and `apply-update`, `panelupdate`, 023's choice, 024, and build.sh's changes; stage (1) adds the
+update unit and tries its sandbox by hand, and the run in the container (12), still last, adds `walk-updates.sh`.
 
 ### Rules of earlier milestones that change
 
@@ -10782,8 +11286,9 @@ run in the container.
   that do not exist yet (bandwidth, disk)" are there. Its count of failed sign-ins also blocks at the firewall,
   and both the count and its refusal take an IPv6 visitor by its /64.
 - Milestone 2: the settings marked "10" on 023 act (service down, overselling, suspension over bandwidth, the
-  partition warning); "update the panel automatically" stays without effect and says so; 037's tick for security
-  updates sends; messages from "The server" begin; the table of notices and the table of Activity phrases grow.
+  partition warning) and "update the panel automatically", which gains the release channel (Panel updates);
+  037's tick for security updates sends; messages from "The server" begin; the table of notices and the table of
+  Activity phrases grow.
   "Apache log backups to keep" is 1 to 99, no longer 0 to 99, and the schema step makes a stored 0 a 1. With 0,
   logrotate throws a log away when it rotates it (tried: `rotate 0` left an empty `access.log` and nothing
   else), and its timer fires at some moment between 00:00 and 01:00 (`OnCalendar=daily`, `RandomizedDelaySec=1h`,
@@ -10800,6 +11305,12 @@ run in the container.
   the arrival line (tried on Exim 4.99.1).
 - Milestone 9: the backup threshold reads root's figure; the copy's own measuring and the field
   `max_home_bytes` go.
+- Panel updates changes four rules. Milestone 2's "an entry still running when the panel starts is set to failed"
+  leaves out the update entry that `result` names while it is not ended. The schema step exits on a database whose
+  number is higher than the program's, where it skipped it. Milestone 1's "the root service takes requests from
+  `panel` alone" now also takes `read_root_version` from uid 0: `server.go` still reads the peer's uid first and
+  refuses any other uid before reading, and reads a uid-0 request line only to refuse every operation but that one
+  before anything else runs. Rule 1's list of operations grows by `stage_panel_update` and `read_panel_update`.
 - The rule-writer gets this list with the plan. The rules it should come back with, in Claude's words until
   then: nothing typed reaches the firewall file, a key file, the SSH file or a command line except as a value of
   Names that the root service parsed and wrote anew; while the firewall is on the panel's own port is open; an
@@ -10843,7 +11354,8 @@ run in the container.
 - Updates: choosing single packages, removing unused ones, an upgrade to the next Ubuntu release.
 - Services: switching a unit off for good, the panel's own two units, a restart by the panel when one goes down
   (11). Logs: downloading, older rotated files, a site's logs (144 has them).
-- 024's "Check now", "Update panel", export and import. The API of milestone 2 gets nothing of this milestone.
+- 024's export and import (the card "Move or back up the panel"). The API of milestone 2 gets nothing of this
+  milestone.
 - Known limits:
   - The limits act once a night. An account passes its bandwidth limit by up to a day's traffic before it is
     suspended, and a suspension or a mark is lifted at a count, not at the moment the cause is gone.
@@ -10883,11 +11395,13 @@ run in the container.
   login as root. The plan asks for the admin's current password on "Add key" (milestone 2's brake), which stops
   a stolen session and not a taken-over program. The other way: root's keys are listed and deleted on 030 and
   added only on the server.
-- How the panel is updated. Without an update server the page shows versions and the three lines. An "Update
-  panel" button that takes an uploaded release needs a signing key and a release Chris publishes; "Update the
-  panel automatically" needs a place to fetch from. The card "Move or back up the panel" is left out with it:
-  the database holds password hashes and two-step keys, and its accounts mean nothing without their system
-  users (milestone 9 asks the same about the panel's database in a server backup).
+- Moving or backing up the panel. The card "Move or back up the panel" (024) is left out: the database holds
+  password hashes and two-step keys, and its accounts mean nothing without their system users (milestone 9 asks
+  the same about the panel's database in a server backup).
+- The release key. The panel installs nothing until Chris makes the ed25519 signing key, puts its private half
+  into the repository secret `RELEASE_SIGNING_KEY` and its public half (`openssl pkey -pubout`) into
+  `internal/releasesource/release-key.pem`. Until then 024 says "Updates cannot be checked because the panel
+  holds no release key." and nothing is fetched (see Panel updates).
 - Whether the firewall should be on from the install. This plan leaves it off until an admin turns it on.
 - Whether an account may add its own SSH keys at User level. Not drawn; here only admins give keys.
 - The limit per domain of 081, should Chris want it.
@@ -10896,6 +11410,10 @@ run in the container.
 - No new Go dependency and no program from outside Ubuntu 26.04's archive is planned with. The install step
   adds `nftables` and `unattended-upgrades`. `fail2ban` (1.1.0-9, universe) is not used: the panel reads the
   one log itself.
+- Found in stage 1: an upgrade that re-executes systemd cuts `systemctl start` of the upgrade unit off, so the
+  root service reads the unit's own `Result` until it has ended (see "Breaks the plan" at the end of this
+  milestone). Chris says whether that is the way, or whether "Install all" should only start the unit and the
+  page follow its state.
 
 ### Checked for this plan (2026-12-11)
 
@@ -10983,6 +11501,273 @@ Turned down:
   it. It reads the first lease and the rebinding from a packet socket, which the firewall does not filter
   ("Received message from RAW socket"), and the renewal is an answer to what the server itself began ("Received
   message from UDP socket"). Another DHCP client than Ubuntu's was not tried.
+
+### Seen in stage 1 (2026-12-12)
+
+Each program of this plan ran in the try-out container from `panel-root.service` as installed, through a runtime
+drop-in that swapped only `ExecStart` for a script, since `panel-root` has none of the operations before stage 3;
+the update unit's steps ran the same way from `server-panel-update.service`. All exited as the plan expects, with
+what follows. `ssh-keygen -l -f` on a file of six keys printed one line per key in the file's order (`256
+SHA256:... no comment (ED25519)`, `2048 ... (RSA)`, `256`, `384` and `521 ... (ECDSA)`), but a line it cannot read
+is skipped and the exit stays 0, so `write_root_keys` and `write_account_ssh` take the run as passed only when it
+printed exactly one line per key written, each with that key's fingerprint and, for `ssh-rsa`, 2048 bits or more.
+A file of one bad key alone exits 255. `nft` from inside `panel-root` fails ("Unable to initialize Netlink
+socket"), and `systemctl start server-panel-firewall.service` from there loads the rules into the server's network;
+a file with `587; flush ruleset` in a rule fails with exit 1 and the loaded rules stay; the two-line file takes the
+panel's table away and leaves another table. After `systemctl reboot` from `panel-root` (exit 0) the container
+stopped and, started again, came up with the panel's table loaded by the unit at boot and the panel reachable on
+its port. From the update unit, as uid 0 with its three rights: `systemctl show`, `stop`, `reset-failed` and
+`start` of both units, the copies with owner and mode kept, the renames in `/usr/local/bin` and
+`/var/lib/server-panel`, `journalctl` of both units, and a connect to `/run/server-panel/root.sock`, which today's
+`panel-root` answers with "caller not allowed" and the log line "refused a caller with uid 0". Its score in
+`systemd-analyze security` is 1.4 ("OK"), beside 2.5 for `panel-root.service` and 1.1 for `panel-web.service`.
+
+Breaks the plan: `install_updates` cannot take the exit of `systemctl start server-panel-apt-upgrade.service` as
+the unit's outcome. Tried: an upgrade of `libc6` in the container, started from `panel-root`; the package's
+trigger re-executes systemd, and `systemctl start` printed "D-Bus connection terminated while waiting for jobs."
+and exited 1, while the unit went on and ended `Result=success`. With a unit that re-executed systemd after 3
+seconds and failed after 13, `systemctl start` returned with exit 1 after 3 seconds while the unit was still
+`activating`. So the root service would answer `failed` for an upgrade that worked, and answer at all while apt
+still runs, so the apt units' lock would be let go and a second upgrade could be asked for. The simplest change,
+taken for both apt units (stage 3 builds it in the root service): after `systemctl start` returns, whatever its
+exit, the root service reads `/usr/bin/systemctl show <unit> --property=ActiveState,Result` once a second within
+the operation's same limit, a `show` that fails being tried again the next second, until `ActiveState` is no
+longer `activating`; the outcome is ok when `Result` is `success` and `failed` otherwise, and only then is the
+output file read and the lock let go. No unit file changes for it.
+
+### Seen in stage 12 (2026-12-13)
+
+The walks `deploy/try-out/walk-server-care.sh` and `deploy/try-out/walk-updates.sh` ran each on a fresh try-out
+container. They found two faults, both fixed: the update unit wrote into `/var/lib/server-panel-update/previous`
+without making it, so the first update of a server failed at step 2 and went back; and Exim's `log_selector`
+lacked `+received_recipients` (this plan's change to milestone 7 had not been made), so a message from outside
+counted for nobody's bandwidth. Where the walks differ from the container checks above: the container shares the
+machine's clock and cannot move it, so "the clock moved past midnight" is today's log lines rewritten to
+yesterday and the count of yesterday forgotten (`try-sql`) before `panel-web` restarts, and "the first count of
+the next month" is the suspension's month put back one month the same way; the second machine of the firewall
+checks is a network namespace inside the container with two addresses; this machine's own requests reach the
+container from the server's address through podman, so the walk shows "an address the server carries" with the
+namespace's gateway; `systemctl reboot` is not sent; and the signing key is made inside the container, not on
+this machine. A check within 60 seconds of the one before shows the earlier outcome again, so the update walk
+waits that out before each Check now.
+
+### As built (2026-12-12, awaiting Chris's review)
+
+Built by agents in the twelve stages of Build order. New packages: `carerules`, `logparse`, `services`, `firewall`,
+`sshkeys`, `osupdates`, `serverlogs`, `usage`, `releaserules`, `releasesource` and `panelupdate`; the root service
+gained this milestone's operations, `stage_panel_update`, `read_panel_update` and `panel-root apply-update`; schema
+step 10 holds the tables of `services`, `firewall`, `sshkeys`, `usage` and `panelupdate` (`milestoneTenStatements`).
+`deploy/` gained `install-server-care.sh`, the firewall, apt and update units and `release/build.sh`; the try-out
+gained about 20 checks in `check-install.sh`, the release stand-in, the stub `panel-web`, `walk-server-care.sh`
+(last run on a fresh container: 110 held, 0 broken) and `walk-updates.sh` (66 held, 0 broken). What the container
+showed is in "Seen in stage 1" and "Seen in stage 12" above. Nothing is committed.
+
+Choices the agents made where the plan was silent:
+
+- Root service: `read_bandwidth` answers `{"ok":true}` after its checks, then lines of at most 500 entries, then
+  `{"ok":true,"end":true,"result":{"skipped_lines","dropped_bytes"}}`; `dropped_bytes` counts the bytes of a name
+  that fails its rule and of keys past the cap. `logparse` hands names on as the line has them and the root
+  service applies the username and domain rules; an FTP path whose domain fails the rule counts for the account
+  with an empty domain. Mail recipients' domains are lower-cased before doubles go, and a message from outside
+  without `for` counts for nobody. An `Inst` line may end in ` [pkg ...]` or `[]`, taken from memory of apt's
+  output, not seen. `read_log` asks `systemctl show --property=LoadState` first, so a missing unit answers
+  `missing`; `mail-rejected` uses Exim's leading moment. `read_ssh` ignores journalctl's exit status, since
+  `--grep` without a match may exit non-zero (not confirmed). `count_disk_usage` also marks the count partial past
+  a folder it cannot read. `write_account_ssh` with keys on a server without sshd sets the shell, leaves the key
+  file out and says so. The apt file and the SSH file begin with a "Written by the server panel" line.
+  `read_ftp_sign_in_failures` counts moments strictly after `since`, in whole seconds, with mapped IPv4 addresses
+  unmapped. Durations say "1 minute", "0 minutes" under a minute, and an uptime leaves out a second unit of 0.
+- Services (021, 072, 087): Stop asks in a dialog the server sends back open, as the typed confirm does; a POST
+  without `confirmed=yes` stops nothing. The down message is plain text and names `/admin/services` as its link.
+  Labels take the panel's colours by their text (Running blue, Stopped yellow, Starting and Stopping grey), not
+  the drawing's green and red. The bar of Load and Memory stands under the value only: spanning term and value
+  needs `display: contents`, which a test forbids, or HTML that is not valid in a `dl`.
+- Firewall (028, 149): the switch is a form with Save, as no script posts it. A change is sent to the root service
+  first and stored only once accepted. Turning the firewall off deletes every block row; the sign-in form's own
+  brake goes on. A second automatic block of an address already blocked is skipped, not extended. FTP failures
+  are stored while the firewall is off; only the blocks wait for it. Activity: "Add a firewall rule for 8080",
+  "Delete the firewall rule(s) for ..." (several joined by "; "), "Turn the firewall on/off", "Block X", "Unblock
+  X". The rule and block menus post at once. The sign-in hook runs `NotePanelFailure` on a goroutine, since the
+  brake calls it holding `signInLock`, which `Unblock` takes.
+- SSH keys (030): "Write SSH access of X" and "Lock/Unlock the system user of X" run as jobs nobody watches inside
+  the follow function, as FTP and cron do; shells and key files are one job and locks another and both always
+  run, so a kept-out account is locked even when its key file fails. At start, `unreachable` from
+  `write_ssh_server` or `write_root_keys` passes with a line saying so, and accounts not finished are skipped. A
+  delete takes exactly one key (the drawn table has no ticks). The lock is a plain mutex with no 503. Every key
+  and switch entry is about the server. A refusal reads "The SSH server's files did not take the change. Nothing
+  was changed." or "There is no SSH server on this server, so nothing was written." "Last used" reads like
+  "Today 11:02", with no "Just now"; the drawn "1 - 4 of 4" is left out, as on 028.
+- Updates (029): Restart now and 005's Reboot post to `/admin/restart`; without the word the answer is 029 with
+  milestone 3's typed dialog open, and Cancel leads to 029. A restart is refused with 503 while a check or install
+  runs, so it cannot cut apt off. A running check reads "Updates are being checked for." Install all reuses the
+  confirm dialog (red button) and is hidden when nothing waits. Without apt's units 029 says "The panel's units for
+  operating system updates are not installed on this server." with no list or form, and 005 leaves its Updates
+  line out. A file apt refuses shows "apt did not take the change. Nothing was changed." with 500.
+- Logs (033): with no `since` the page shows Everything, not the drawn "Last hour", since an empty choice means
+  Everything; the choices go with a Show button, as on 144. An unknown or empty `log=` answers 404; no `log` shows
+  the first log. A search text that `CheckLogSearch` refuses answers 422 at its field, where 144 drops it.
+- Usage (022, 069, 082, the lists, the homes): 022's and 069's counts are summed in web from the per-account
+  figures. The list columns read "Bandwidth" and "Disk" everywhere and stand before Status. Disk on 005 is all
+  file systems together; 022 answers 500 when the root service cannot read them, 005 leaves its Disk line out.
+  069 shows "-" for name servers that are not fixed. The first network reading only sets the start; a counter
+  that fell counts from zero. The disk step is `GoesOnWhenFailed` (new in `steps`), so an "at least" figure still
+  lets the limits apply; the day is still not marked counted.
+- Limits: only the highest mark reached is sent; the creator's message has its own subject, "The <noun> limit of X
+  is reached". Messages from "The server" mail no copies; the mail goes to the account's own address, and a mail
+  that fails is noted in the step's output without failing it. The overselling refusal is a field error on the
+  limit ("Your users would have 11 domains together, more than your 10 domains, and overselling is off.").
+  Database export counts as adding no data. The route table lives in `web` and `cmd` hands `web.RouteAddsData` to
+  the API, which checks the disk limit inside the deploy handler after the token and permission checks, so a
+  caller without rights cannot learn whether an account is over. 037's security-update notice goes out after
+  every count, the start-up catch-up included.
+- Panel updates (024): the install-steps message goes out from any check while automatic updates are on, not
+  only the automatic one. Three more reach causes: "an address that is not public was refused", "no connection
+  could be made", "the answer was not of the size the list gives". A dev build checks without a request.
+  `OwnBuild` lives in `releasesource`, the two reason sentences in `rootapi`. A save of the administrator card
+  without `release_channel` is refused. PatternFly and the fonts ship no licence file, so `patternfly.txt` and
+  `fonts.txt` open with a header naming their source, and the MIT copyright line was written by hand.
+
+Deviations from the plan, each with its reason:
+
+- `carerules` imports `plaintext` for the note, the key name and the log search, though the plan says it uses
+  nothing of the panel: `mailrules` and `certrules` do the same, and `plaintext` is pure.
+- The apt units are polled while `ActiveState` is `activating` or `deactivating`, not only `activating`, the same
+  states the deploy and certbot units are waited through: a unit that is stopping has not ended.
+- `KeptEntry` keeps the update's entry for any result, not only one that has not ended: a result that is stale at
+  start reads as ended but still has to be closed with its message.
+- An update that ended done while `panel-web` still runs the old version closes as failed, with no message.
+- `build.sh` skips its `Repository` symbol check when `panel-web` holds `tryOutKeyFile`: the linker drops
+  `Repository` from a try-out build, which would stop the walk's unsigned build.
+
+Known limits, not built:
+
+- Held in memory only: the down watch (a unit still down after a panel restart is reported once more), the
+  running update check or install (milestone 2's rule marks its entry failed after a restart), the last partition
+  check (the first look after a start checks), and the firewall's "not installed", which is known only after a
+  write; once the page says so it offers nothing to try again until a restart.
+- The FTP failure look reads from the newest stored moment in whole seconds, so a failure in that same second
+  written after the read is missed.
+- Creating an account calls no follow hook, so its shell is set at the first key added, the next limits change or
+  the next start.
+- A failed count is not tried again in the same run of the panel; it waits for the next night or start.
+- 029 and 033 do not show HasMore (over 1000 updates, over 300 lines). Addresses, fingerprints and package names
+  are not in a fixed-width font, as `Cell` has no such option.
+- `release-key.pem` is empty (Needs Chris). `build.sh` signing with a matching key was never run; its refusals
+  were, and the walk signs by hand.
+- No rule check (breakers) and no fresh verifier ran on this milestone.
+
+#### Changed after the breakers (round 1, 2026-12-13)
+
+Each fault is pinned by a test that failed before the change.
+
+- Firewall, rule 2: deleting rules while the firewall is on is refused with 422 and the switch's own sentence when
+  it leaves a port the SSH server listens on in no rule without a source, unless the form carries the tick
+  `ssh_closed`; 028 then shows the tick in the switch's place ("Delete although SSH is closed to some or all
+  addresses"), posting the same delete. Before, such a delete closed SSH with no tick.
+- Firewall, rule 2: an automatic block (panel or FTP failures) is never made for an address the server carries, an
+  address in the /64 of one, or a loopback address, by the hand form's own check. The brake had blocked the
+  server's own 10.0.0.146. A visitor that fails often enough is still blocked, itself included: rule 3's design.
+- SSH, rule 5: the system users an account's suspension keeps out (it and the users it created) are locked before
+  its mark is stored, through a new hook `CallBeforeKeepingOut` that every suspension passes (by a person, the API
+  and the count); a lock that fails changes nothing. Before, the lock came last in the follow, and a `panel-web`
+  restart between the mark and the lock left the account marked but able to log in over SSH for about 15 seconds.
+  The start of the panel unlocks an account whose mark was never stored. Moving the start's reconcile before
+  serving was not taken: SSH does not wait for `panel-web`, so it would not have closed the gap.
+- Usage, rule 9: Exim arrival lines whose sender has a quoted local part (spaces and escaped quotes inside the
+  quotes too) are read; nothing inside the quotes is read, so the bytes count for the recipients' domains as for
+  any mail from outside. Before, such lines were dropped and their bytes counted for nobody.
+- Usage, rule 10: saving 023's "Suspend a reseller ..." off lets in at once every reseller the count suspended
+  (rows not lifted), and each count while it is off does the same before it applies the limits. A reseller a
+  person suspended has no row and stays; a user the count suspended stays.
+- Disk guard, rule 11: these routes now add data, so they are refused with 422 while the account is marked:
+  database export (its dump lands in the home; "Database export counts as adding no data" above no longer holds),
+  domain add (folders and an index page), subdomain create, deploy key (written in the home), error page save, FTP
+  account create (its folder), anonymous FTP save (folders and the welcome file), database create (an empty
+  database, as a new folder is). Rename, move, permissions, deploy script and repository (rows of the panel),
+  FTP account change and the main FTP password, mail, protected folders (password files outside the home),
+  messages and the rest stay open.
+- Panel updates, rule 19: the update unit keeps the file `swapped` in the update folder from the moment it swaps
+  the programs (the database already kept) until it writes its result. A running result whose unit is gone while
+  that file is there is taken back: `read_panel_update` starts the unit again, which puts the old pair and the
+  database copy back from `previous` under the same watch (of the result's From version) and only then writes
+  failed, "cut off"; when the unit does not start, the result is `not_put_back`. A cut-off before the swap is read
+  as before. Before, a kill in the watch left the new programs in place while every admin read "0.10.0 runs again".
+
+Breaker reports judged not to be faults:
+
+- Rule 5: `lock_system_user` sent by hand as the panel user unlocks a suspended account: the socket trusts
+  `panel-web` by design; the web path locks again.
+- Rule 8: a malformed query string (`log=%`) gets 400 site-wide from query parsing before any page runs; no key
+  reaches the page.
+- Rule 9 (state): two files with identical content (a copy made by hand) are both read. The panel's rotation
+  renames (no copytruncate), and a log reached under two names is read once.
+- Rule 11 (state): rename while marked: moving stays open, as the rule says.
+- Rule 14 (both): truncating the try-out key file while `panel-web` runs: the key is read at start; a real build
+  embeds its key in the program.
+- Rule 17: the release lands in `/var/lib/server-panel-update/current`: the plan's own folder (step 7), so the
+  rule's "outside staged" wording is at fault, not the code.
+- Rule 22 (`build.sh`) was not tried: the sheet did not say how to run it safely.
+
+#### Changed after the breakers (round 2, 2026-12-13)
+
+- Release build, rule 22: `build.sh` reads GITHUB_REPOSITORY as one value (`grep -z`), so `owner/name` followed or
+  preceded by a line feed, or two names on two lines, is refused before anything is signed. Before, grep matched
+  line by line and signed `owner/name\n`. It is the only value from outside that `build.sh` checks by line; the
+  version comes from `kind.sh`, which refuses any character outside a tag's. Pinned by
+  `TestBuildScriptSignsOnlyForOwnerSlashName` (releasesource), which runs `build.sh` up to its first check.
+- Panel updates, rule 19: the update unit syncs the update folder after it writes `swapped`, so the mark is on the
+  disk before the first program is renamed, and a machine that goes down after that point takes the swap back too.
+  `TestApplyUpdateKilledAtEachStepIsTakenBack` kills the unit at every step boundary of the swap (at the stop, after
+  the mark, between the two programs, after both, at the start of the new pair, in its watch) and checks that the
+  next read of the result leaves the old pair and database and a failed, "cut off" result. The breaker's kill is
+  not reproduced by the code: its panel ran the breakers' cached releases, built at 14:59, before round 1's
+  `swapped` and take-back existed (the cached 0.10.0 `panel-root` holds neither), and `releases.sh setup` installs
+  that 0.10.0 over the image's programs. A cache built before a fix must be rebuilt for the next round.
+
+Breaker reports judged not to be faults:
+
+- Rule 11 (shape): `POST /user/two-step/start` answers 303 for an account over its disk limit: the table names it
+  as adding no data (since round 1), so it stays open, as the rule's "everything else stays open" says. The breaker
+  could not see the table and took it for an unnamed route. Every POST route with a session passes `at`, which
+  sends each at User level through the guard, and `TestTheDiskTableNamesEveryPostRouteAtUserLevel` finds no route
+  missing; the API checks every POST against the table, and it has no PUT, PATCH or DELETE route. The 403 a deploy
+  token gets on another path comes from its own catch-all, before any handler.
+- Rule 22 (shape): `owner/..` and `-owner/name` are signed: both have the form `<owner>/<name>` the rule asks for;
+  GitHub Actions sets the value from the repository the workflow runs in, and `build.sh` checks its form, not
+  whether such a repository can exist.
+
+#### Changed after the breakers (round 3, 2026-12-13)
+
+- Panel updates, going back: whether the old version was put back is decided by what holds after the go-back (the
+  old programs in place, then the same watch: both units active, no `NRestarts` growth, `read_root_version`
+  answering the old version, the proof of life), not by the exit status of one `systemctl` call. The stop and the
+  start (with `reset-failed` before it) of the way back are tried again for up to one watch's length, so a call
+  that collides with an admin's `systemctl restart panel-web` no longer ends the go-back at once. Before, such a
+  collision wrote `not_put_back` and told both admins the old version could not be put back while it ran.
+  `not_put_back` stays for a copy that fails, for a stop or start that keeps failing, and for a watch that does not
+  hold. Pinned by `TestApplyUpdateGoBackSurvivesFailingSystemctlCalls`.
+- A kill of the unit during the go-back left both programs stopped until someone started the unit by hand.
+  `server-panel-update.service` now has `Restart=on-abnormal`, `RestartSec=2s`, `StartLimitIntervalSec=300` and
+  `StartLimitBurst=3`: a unit killed by a signal or by its timeout runs `apply-update` again, which finds `swapped`
+  and finishes the way back. A normal end and a refusal (`log.Fatalf`, exit status 1) are not restarted, nor is
+  `systemctl stop`; `on-failure` would have restarted the refusal, which is why `on-abnormal` is used (systemd.service(5)
+  of systemd 259 on Ubuntu 26.04: it restarts on a signal, a timeout or the watchdog only). While it waits to restart
+  its state is `activating`, which `read_panel_update` counts as running, so the entry is still closed once, by the
+  result the second run writes.
+
+#### Changed after the verifier (2026-12-13)
+
+`TransferLog` moved into `<Global>` of `proftpd.conf.tmpl` (golden files and fixed-lines test follow), so transfers over an anonymous domain's address reach the bandwidth count. `read_services` shows ssh as running while `ssh.socket` is active, for every page and the row menu. Tests added for the panel port's exemption in `checkSSHOpen`, `watch()`'s root-restart and stale-proof checks, `RunApplyUpdate` as another uid, the usage limit and 75/100 % boundaries. `kind.sh` caps its numbers at 9 digits, the deploy README says a release is refused only above the running deploy number, and the walk's 072 check requires 405.
+
+Open after the verifier, for Chris:
+- The Panel updates plan (sections, rules and the release key) awaits Chris's review; the rule-writer's two questions: whether a published patch tag such as `v0.12.1` should be reported on 024 instead of ignored without a word, and whether Testing should also take newer stable releases, as the plan has it.
+- The go-back fixes made after the third breaker round (systemctl calls retried within the watch, `Restart=on-abnormal` on the update unit) were checked by tests and the unit file's load only, not by a breaker against a live panel. While a go-back runs its 120-second watch, a new update is refused as busy.
+- refresh_updates and install_updates answer ok, with the previous run's output, when `systemctl start` of a masked or broken apt unit fails while its last Result is still success.
+- An account a person suspended for another reason and then lets in while it is over its bandwidth limit is suspended again by the next count; only an unsuspend of the count's own suspension keeps it in for the month.
+- Six firewall changes within about a minute hit the firewall unit's start limit: the sixth answers 500 and the old file is put back.
+- panel-web's proof of life at start is one request with no retry; if panel-root has not bound its socket yet, a healthy update is taken back (safe, not seen).
+- kind.sh and the panel agree on versions only up to 9 digits; a deploy number raised in a commit by mistake is caught only by the go-back (Known limits).
+- Page details: the admin home's "This server" values wrap; row menus without CSS anchor positioning; 030's helper line says only keys can log in while password logins are on; 024 writes today's check as a date and keeps its Update button while an update runs; at 400 px status labels stretch and 028's rows without a menu shift; 033's search field has no icon, 028 and 030's helper lines are not indented, 069 has a gap above its list and 082's Apache links are indented.
 
 ## Milestone 11: monitoring (build plan, 2026-12-10, Claude's proposal within Chris's decisions)
 
