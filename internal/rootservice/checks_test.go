@@ -5,6 +5,7 @@ import (
 	"maps"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -43,6 +44,14 @@ var acceptedFields = map[rootapi.Operation]fields{
 	rootapi.RemoveErrorPage:      {"username": alice, "domain": aliceDomain, "code": 404},
 	rootapi.ListFolders:          {"username": alice, "domain": aliceDomain, "path": "members/area"},
 	rootapi.WriteLogRotation:     {"keep": 3},
+	rootapi.WriteZones: {
+		"username": alice, "domain": aliceDomain, "pointers": []string{"example.net"}, "serial": 1765400000,
+		"records": []fields{
+			{"name": "", "type": "NS", "value": "ns1.elsewhere.example", "priority": 0},
+			{"name": "www", "type": "A", "value": address, "priority": 0},
+		},
+	},
+	rootapi.RemoveZones: {"username": alice, "domain": aliceDomain},
 }
 
 // prepareMachine returns a machine with alice's home folder, bob's site and the password file
@@ -87,10 +96,10 @@ func TestEveryOperationIsDoneWithItsAcceptedFields(t *testing.T) {
 }
 
 // isOperationWithoutDomainFields names the operations tested elsewhere: the two on users
-// (operations_test.go) and the two reloads, which have no fields.
+// (operations_test.go) and the three reloads, which have no fields.
 func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 	switch operation {
-	case rootapi.CreateUser, rootapi.DeleteUser, rootapi.ReloadPHP, rootapi.ReloadWebServer:
+	case rootapi.CreateUser, rootapi.DeleteUser, rootapi.ReloadPHP, rootapi.ReloadWebServer, rootapi.ReloadNameServer:
 		return true
 	}
 	return false
@@ -133,10 +142,19 @@ func TestOperationsRefuseFieldsThatBreakARule(t *testing.T) {
 	letters := func(number int) string {
 		return string(rune('a'+number/26)) + string(rune('a'+number%26))
 	}
+	// zoneRecords are the records of the accepted write_zones request with more after them.
+	zoneRecords := func(more ...any) []any {
+		var records []any
+		for _, record := range acceptedFields[rootapi.WriteZones]["records"].([]fields) {
+			records = append(records, record)
+		}
+		return append(records, more...)
+	}
 	withDomain := []rootapi.Operation{
 		rootapi.MakeSiteFolders, rootapi.RemoveSiteFolders, rootapi.MakeSubdomainFolder, rootapi.RemoveSubdomainFolder,
 		rootapi.WritePHPPool, rootapi.WriteSite, rootapi.RemoveSite, rootapi.SetDirectoryUser, rootapi.RemoveDirectoryUsers,
 		rootapi.ReadErrorPages, rootapi.ReadErrorPage, rootapi.WriteErrorPage, rootapi.RemoveErrorPage, rootapi.ListFolders,
+		rootapi.WriteZones, rootapi.RemoveZones,
 	}
 	type refusal struct {
 		operation rootapi.Operation
@@ -299,6 +317,48 @@ func TestOperationsRefuseFieldsThatBreakARule(t *testing.T) {
 		{rootapi.WriteLogRotation, "keep", -1, "from 0 to 99"},
 		{rootapi.WriteLogRotation, "keep", 100, "from 0 to 99"},
 		{rootapi.WriteLogRotation, "keep", "3\n}", "not valid"},
+
+		{rootapi.WriteZones, "pointers", []string{"www.example.net"}, "Leave out www."},
+		{rootapi.WriteZones, "pointers", []string{"example.net\n"}, "Give a name such as"},
+		{rootapi.WriteZones, "pointers", []string{"example.net", "example.net"}, "The zone example.net is given twice."},
+		{rootapi.WriteZones, "pointers", []string{aliceDomain}, "The zone example.org is given twice."},
+		{rootapi.WriteZones, "pointers", numbered(51, func(number int) any { return letters(number) + ".example" }), "at most 50 pointers"},
+		{rootapi.WriteZones, "pointers", "example.net", "not valid"},
+		{rootapi.WriteZones, "serial", 0, "A serial is a number from 1 to 4294967295."},
+		{rootapi.WriteZones, "serial", 4294967296, "A serial is a number from 1 to 4294967295."},
+		{rootapi.WriteZones, "serial", "1765400000", "not valid"},
+		{rootapi.WriteZones, "records", nil, "A zone needs at least one NS record."},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "PTR", "value": "example.org", "priority": 0}), "Choose A, AAAA"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "a", "value": address, "priority": 0}), "Choose A, AAAA"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "Www", "type": "A", "value": address, "priority": 0}), "Give labels"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "$INCLUDE /etc/passwd", "type": "A", "value": address, "priority": 0}), "Give labels"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "@", "type": "TXT", "value": "x", "priority": 0}), "Give labels"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "a.*", "type": "A", "value": address, "priority": 0}), "Give labels"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "_x", "type": "A", "value": address, "priority": 0}), "Give labels"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "www", "type": "A", "value": "203.0.113.011", "priority": 0}), "IPv4 address"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "www", "type": "AAAA", "value": "2001:DB8::1", "priority": 0}), "IPv6 address"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "www", "type": "CNAME", "value": "example.net.\n@ A 1.2.3.4", "priority": 0}), "Give the part before the domain"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "CNAME", "value": "example.net", "priority": 0}), "The domain itself cannot be a CNAME"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "www", "type": "NS", "value": "ns.example.net", "priority": 0}), "NS records stand at the domain itself only."},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "NS", "value": "_x.example.net", "priority": 0}), "Give the part before the domain"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "MX", "value": "mail.example.net", "priority": 65536}), "Give a priority"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "MX", "value": "mail.example.net", "priority": -1}), "Give a priority"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "www", "type": "A", "value": address, "priority": 10}), "Only an MX record has a priority."},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "TXT", "value": "a\"\n@ A 1.2.3.4", "priority": 0}), "without \" or \\"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "TXT", "value": "a\\", "priority": 0}), "without \" or \\"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "TXT", "value": strings.Repeat("x", 1001), "priority": 0}), "Give 1 to 1000"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "TXT", "value": "caf\u00e9", "priority": 0}), "Give 1 to 1000"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "A", "value": address, "priority": 0, "ttl": 60}), "unknown"},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "www", "type": "CNAME", "value": "example.net", "priority": 0}), "www is a CNAME and can hold nothing else."},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "www", "type": "A", "value": address, "priority": 0}), "www already has this A record."},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "NS", "value": "ns2." + aliceDomain, "priority": 0}), "ns2.example.org is a name server of this zone and needs an address."},
+		{rootapi.WriteZones, "records", zoneRecords(fields{"name": "", "type": "NS", "value": "ns2.example.net", "priority": 0}), "In the zone of the pointer example.net: ns2.example.net is a name server of this zone and needs an address."},
+		{rootapi.WriteZones, "records", zoneRecords(numbered(20, func(number int) any {
+			return fields{"name": "www", "type": "A", "value": "203.0.113." + strconv.Itoa(100+number), "priority": 0}
+		})...), "www can hold at most 20 A records."},
+		{rootapi.WriteZones, "records", zoneRecords(numbered(299, func(number int) any {
+			return fields{"name": "r" + strconv.Itoa(number), "type": "A", "value": address, "priority": 0}
+		})...), "A zone holds at most 300 records."},
 	}...)
 
 	for _, test := range tests {
@@ -333,7 +393,7 @@ func TestOperationsRefuseAMemberOfAnotherOperation(t *testing.T) {
 			checkNothingWasDone(t, job, filesBefore)
 		})
 	}
-	for _, operation := range []rootapi.Operation{rootapi.ReloadPHP, rootapi.ReloadWebServer} {
+	for _, operation := range []rootapi.Operation{rootapi.ReloadPHP, rootapi.ReloadWebServer, rootapi.ReloadNameServer} {
 		t.Run(string(operation), func(t *testing.T) {
 			job := prepareMachine(t, twoAccounts())
 			err := refused(t, job, operation, fields{"domain": aliceDomain})
@@ -351,6 +411,7 @@ func TestOperationsRefuseAUserThatIsNoAccountOfThePanel(t *testing.T) {
 		rootapi.MakeSiteFolders, rootapi.RemoveSiteFolders, rootapi.MakeSubdomainFolder, rootapi.RemoveSubdomainFolder,
 		rootapi.WritePHPPool, rootapi.WriteSite, rootapi.RemoveSite, rootapi.SetDirectoryUser, rootapi.RemoveDirectoryUsers,
 		rootapi.ReadErrorPages, rootapi.ReadErrorPage, rootapi.WriteErrorPage, rootapi.RemoveErrorPage, rootapi.ListFolders,
+		rootapi.WriteZones,
 	}
 	asCreated := Account{Uid: uidOfFakeAccounts, Gid: uidOfFakeAccounts, Home: "/home/" + alice}
 	systems := map[string]func() *fakeSystem{

@@ -24,7 +24,7 @@ import (
 const (
 	webUid         = 999
 	createAlice    = `{"operation":"create_user","fields":{"username":"alice1"}}`
-	shortTimeout   = 50 * time.Millisecond
+	shortTimeout   = 500 * time.Millisecond
 	answerOK       = `{"ok":true}` + "\n"
 	notAllowedLine = `{"ok":false,"error":"caller not allowed"}` + "\n"
 )

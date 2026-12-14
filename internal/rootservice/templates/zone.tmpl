@@ -1,0 +1,9 @@
+{{- /*
+A zone file. Every owner name is written in full with its period, so no line begins with $, @ or
+a space and $ORIGIN plays no part.
+*/ -}}
+; Written by the server panel for account {{.Username}}, domain {{.Domain}}. A change made by hand is overwritten.
+$TTL 3600
+{{.Zone}}. 3600 IN SOA {{.FirstNameServer}}. hostmaster.{{.Zone}}. {{.Serial}} 3600 900 1209600 3600
+{{range .Records}}{{.Owner}} {{.TTL}} IN {{.Type}} {{.Data}}
+{{end -}}

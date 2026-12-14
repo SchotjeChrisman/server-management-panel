@@ -9,11 +9,12 @@ import (
 	"strings"
 )
 
-// Staged files: the site files, the default-sites file and the pool files are never loaded
-// untested. Before such a file F is changed or removed, what it was is kept beside it: the old
-// content as F.previous, or an empty F.absent when there was none. Neither name ends in .conf,
-// so Apache and PHP-FPM skip them. The reload operations test the configuration and then either
-// drop what was kept or put it all back.
+// Staged files: the site files, the default-sites file, the pool files, the zone files and the
+// list of zones are never loaded untested. Before such a file F is changed or removed, what it
+// was is kept beside it: the old content as F.previous, or an empty F.absent when there was none.
+// Neither name ends in .conf, so Apache and PHP-FPM skip them, and the name server reads only the
+// files its list names. The reload operations test the configuration and then either drop what
+// was kept or put it all back.
 const (
 	keptPreviousSuffix = ".previous"
 	keptAbsentSuffix   = ".absent"
@@ -90,12 +91,8 @@ func replaceFile(path string, content []byte, mode fs.FileMode) error {
 	return os.Rename(newPath, path)
 }
 
-// dropKept forgets what was kept in a folder: its files passed their test.
-func (job *job) dropKept(folder string) error {
-	kept, err := job.keptFiles(folder)
-	if err != nil {
-		return err
-	}
+// dropKept forgets what was kept: the staged files passed their test.
+func (job *job) dropKept(kept []string) error {
 	for _, keptFile := range kept {
 		if err := os.Remove(job.path(keptFile)); err != nil {
 			return err
@@ -104,12 +101,8 @@ func (job *job) dropKept(folder string) error {
 	return nil
 }
 
-// putBackKept makes every staged file of a folder what it was at the last reload.
-func (job *job) putBackKept(folder string) error {
-	kept, err := job.keptFiles(folder)
-	if err != nil {
-		return err
-	}
+// putBackKept makes every staged file that has something kept what it was at the last reload.
+func (job *job) putBackKept(kept []string) error {
 	for _, keptFile := range kept {
 		if previous, wasThere := strings.CutSuffix(keptFile, keptPreviousSuffix); wasThere {
 			if err := os.Rename(job.path(keptFile), job.path(previous)); err != nil {
@@ -130,9 +123,9 @@ func (job *job) putBackKept(folder string) error {
 	return nil
 }
 
-// keptFiles lists what is kept beside the panel's own files in a folder. The folder holds files
-// of others too (Ubuntu's own site and pool), which are never touched.
-func (job *job) keptFiles(folder string) ([]string, error) {
+// keptFiles lists what is kept beside the staged files of a folder, the files isStaged takes. A
+// folder can hold files of others too (Ubuntu's own site and pool), which are never touched.
+func (job *job) keptFiles(folder string, isStaged func(fileName string) bool) ([]string, error) {
 	entries, err := os.ReadDir(job.path(folder))
 	if err != nil {
 		return nil, err
@@ -140,7 +133,7 @@ func (job *job) keptFiles(folder string) ([]string, error) {
 	var kept []string
 	for _, entry := range entries {
 		for _, suffix := range []string{keptPreviousSuffix, keptAbsentSuffix} {
-			if staged, isKept := strings.CutSuffix(entry.Name(), suffix); isKept && isPanelConfiguration(staged) {
+			if staged, isKept := strings.CutSuffix(entry.Name(), suffix); isKept && isStaged(staged) {
 				kept = append(kept, filepath.Join(folder, entry.Name()))
 			}
 		}

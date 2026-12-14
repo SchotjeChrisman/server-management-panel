@@ -1,0 +1,13 @@
+; Written by the server panel for account alice1, domain example.org. A change made by hand is overwritten.
+$TTL 3600
+example.org. 3600 IN SOA ns1.example.org. hostmaster.example.org. 1765400000 3600 900 1209600 3600
+example.org. 3600 IN A 203.0.113.10
+www.example.org. 3600 IN CNAME example.org.
+ftp.example.org. 3600 IN A 203.0.113.10
+mail.example.org. 3600 IN A 203.0.113.10
+example.org. 86400 IN NS ns1.example.org.
+example.org. 86400 IN NS ns2.example.org.
+example.org. 3600 IN MX 10 mail.example.org.
+example.org. 3600 IN TXT "v=spf1 a mx -all"
+ns1.example.org. 3600 IN A 203.0.113.10
+ns2.example.org. 3600 IN A 203.0.113.10

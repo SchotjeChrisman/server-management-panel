@@ -56,6 +56,9 @@ var operations = map[rootapi.Operation]operation{
 	rootapi.RemoveErrorPage:       changing((*job).removeErrorPage),
 	rootapi.ListFolders:           reading((*job).listFolders),
 	rootapi.WriteLogRotation:      changing((*job).writeLogRotation),
+	rootapi.WriteZones:            changing((*job).writeZones),
+	rootapi.RemoveZones:           changing((*job).removeZones),
+	rootapi.ReloadNameServer:      changing((*job).reloadNameServer),
 }
 
 // operate runs one request.

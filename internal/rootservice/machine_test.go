@@ -35,7 +35,7 @@ func newFileRoot(t *testing.T) string {
 	fileRoot := t.TempDir()
 	folders := []string{
 		sitesAvailableFolder, sitesEnabledFolder, poolsFolder, recordsFolder, passwordsFolder, siteLogsFolder,
-		filepath.Dir(logRotationFile), homeFolders,
+		filepath.Dir(logRotationFile), homeFolders, zonesFolder,
 	}
 	for _, folder := range folders {
 		if err := os.MkdirAll(fileRoot+folder, 0o755); err != nil {

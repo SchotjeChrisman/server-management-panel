@@ -18,6 +18,13 @@ const (
 	passwordsFolder = "/etc/server-panel/htpasswd"
 	siteLogsFolder  = rootapi.SiteLogsFolder
 	logRotationFile = "/etc/logrotate.d/server-panel-sites"
+	// The name server's part, which the install step makes: a folder per domain with a zone file
+	// per zone name, and the list of zones that named.conf.local includes.
+	nameServerFolder = "/etc/bind/server-panel"
+	zonesFolder      = nameServerFolder + "/zones"
+	zoneListFileName = "zones.conf"
+	zoneListFile     = nameServerFolder + "/" + zoneListFileName
+	zoneFileSuffix   = ".db"
 
 	panelFilePrefix      = "panel-"
 	configurationSuffix  = ".conf"
@@ -53,6 +60,15 @@ func passwordsFolderOf(domain string) string {
 
 func siteLogsFolderOf(domain string) string {
 	return siteLogsFolder + "/" + domain
+}
+
+func zonesFolderOf(domain string) string {
+	return zonesFolder + "/" + domain
+}
+
+// zoneFile is the file of one zone of a domain: the domain's own or a pointer's.
+func zoneFile(domain, zone string) string {
+	return zonesFolderOf(domain) + "/" + zone + zoneFileSuffix
 }
 
 // isPanelConfiguration says whether a file in a folder the panel shares with others (Ubuntu's own

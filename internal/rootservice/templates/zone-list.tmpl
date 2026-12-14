@@ -1,0 +1,5 @@
+{{- /*
+The zones the name server loads, one line per zone file. named.conf.local includes this file.
+*/ -}}
+{{range .}}zone "{{.Zone}}" { type primary; file "{{.File}}"; };
+{{end -}}
