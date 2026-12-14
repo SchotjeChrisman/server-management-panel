@@ -149,3 +149,30 @@ func TestParseKeptOut(t *testing.T) {
 		}
 	}
 }
+
+// Rule: the held file names each account by its username and by uid<uid>, and reads back only
+// as HeldFile wrote it.
+func TestParseHeld(t *testing.T) {
+	accounts := []HeldAccount{{Uid: 1001, Username: "alice1"}, {Uid: 1002, Username: "bob12"}}
+	if parsed, err := ParseHeld(HeldFile(accounts)); err != nil || !reflect.DeepEqual(parsed, accounts) {
+		t.Errorf("ParseHeld = %+v, %v; want %+v", parsed, err, accounts)
+	}
+	if parsed, err := ParseHeld(nil); err != nil || len(parsed) != 0 {
+		t.Errorf("the empty file: %+v, %v", parsed, err)
+	}
+	refused := []string{
+		"alice1: held\n",
+		"alice1: held\nuid1001: held",
+		"alice1: held\n1001: held\n",
+		"alice1: held\nuid01001: held\n",
+		"Alice: held\nuid1001: held\n",
+		"alice1: yes\nuid1001: held\n",
+		"alice1: held\nuid1001: held\nalice1: held\nuid1002: held\n",
+		"alice1: held\nuid1001: held\nbob12: held\nuid1001: held\n",
+	}
+	for _, content := range refused {
+		if parsed, err := ParseHeld([]byte(content)); err == nil {
+			t.Errorf("ParseHeld(%q) = %+v, want it refused", content, parsed)
+		}
+	}
+}

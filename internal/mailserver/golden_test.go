@@ -130,5 +130,6 @@ func TestNamesPasswdLockedKeptOutAndTextAgainstGoldenFiles(t *testing.T) {
 	}))
 	checkGolden(t, "locked", LockedFile([]string{"bob12", "info@bob.example"}))
 	checkGolden(t, "kept_out", KeptOutFile([]KeptOutLine{{Uid: 1002, Username: "bob12"}, {Uid: 1005, Username: "carol1"}}))
+	checkGolden(t, "held", HeldFile([]HeldAccount{{Uid: 1002, Username: "bob12"}, {Uid: 1005, Username: "carol1"}}))
 	checkGolden(t, "autoresponder.txt", TextFile("Thank you for your message.\nWe answer within a day.\n\nThe team"))
 }

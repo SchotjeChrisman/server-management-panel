@@ -10,6 +10,7 @@
 //	blocked.go        the pattern of blocked words
 //	passwd.go         Dovecot's passwd and locked files
 //	keptout.go        Exim's kept_out file
+//	held.go           Exim's held file of the accounts held from sending
 //	message.go        the message of send_mail
 //
 // A value that passed its rule holds no line break and none of the signs that mean something to
