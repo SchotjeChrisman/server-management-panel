@@ -225,22 +225,11 @@ func (site *site) refuseForeignHost(next http.Handler) http.Handler {
 // hostname, the previous hostname while that is kept, or a loopback name on a connection that
 // arrived at a loopback address of the server.
 func (site *site) isOwnName(r *http.Request) bool {
-	name := nameAsked(r.Host)
+	name := settings.NameAsked(r.Host)
 	if slices.Contains(site.settings.Current().Hostnames(), name) {
 		return true
 	}
 	return slices.Contains(loopbackNames, name) && arrivedAtLoopback(r)
-}
-
-// nameAsked returns a Host header without its port, its ASCII letters in lower case.
-// Other letters stay as they are: no hostname holds one, so such a name is nobody's.
-func nameAsked(host string) string {
-	name := host
-	// An IPv6 address in brackets holds colons of its own; a port follows the bracket.
-	if colon := strings.LastIndexByte(host, ':'); colon >= 0 && !strings.HasSuffix(host, "]") {
-		name = host[:colon]
-	}
-	return lowerASCII(name)
 }
 
 // lowerASCII returns a text with its ASCII letters in lower case and every other character as it is.

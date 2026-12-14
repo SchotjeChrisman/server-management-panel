@@ -56,3 +56,19 @@ func isLowerCaseLetter(character rune) bool {
 func isDigit(character rune) bool {
 	return character >= '0' && character <= '9'
 }
+
+// NameAsked returns the name a Host header asks for: without its port, its ASCII letters in lower
+// case. Other letters stay as they are: no hostname holds one, so such a name is nobody's.
+func NameAsked(host string) string {
+	name := host
+	// An IPv6 address in brackets holds colons of its own; a port follows the bracket.
+	if colon := strings.LastIndexByte(host, ':'); colon >= 0 && !strings.HasSuffix(host, "]") {
+		name = host[:colon]
+	}
+	return strings.Map(func(character rune) rune {
+		if character >= 'A' && character <= 'Z' {
+			return character + ('a' - 'A')
+		}
+		return character
+	}, name)
+}

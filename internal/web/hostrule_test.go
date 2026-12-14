@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"serverpanel/internal/settings"
 )
 
 const (
@@ -122,8 +124,8 @@ func TestNameAsked(t *testing.T) {
 		"":                   "",
 	}
 	for host, want := range tests {
-		if got := nameAsked(host); got != want {
-			t.Errorf("nameAsked(%q) = %q, want %q", host, got, want)
+		if got := settings.NameAsked(host); got != want {
+			t.Errorf("settings.NameAsked(%q) = %q, want %q", host, got, want)
 		}
 	}
 }

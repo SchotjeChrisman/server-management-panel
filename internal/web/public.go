@@ -6,6 +6,7 @@ import (
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
+	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 )
 
@@ -173,7 +174,7 @@ func (site *site) noteHostnameReached(r *http.Request, account accounts.Account)
 	if account.Role != accounts.RoleAdmin {
 		return nil
 	}
-	return site.settings.HostnameReached(r.Context(), nameAsked(r.Host))
+	return site.settings.HostnameReached(r.Context(), settings.NameAsked(r.Host))
 }
 
 func (site *site) signOut(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
