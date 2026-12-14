@@ -16,6 +16,8 @@ type mailboxRow struct {
 	isNotFinished bool
 	// created is when the row was written, in Unix seconds.
 	created int64
+	// lastSignIn is when Dovecot last logged its sign-in, in Unix seconds; 0: never.
+	lastSignIn int64
 }
 
 type forwarderRow struct {
@@ -60,9 +62,9 @@ type domainSettings struct {
 func (service *Service) mailboxesOf(ctx context.Context, domain string) ([]mailboxRow, error) {
 	return read(ctx, service.database, func(rows *sql.Rows) (mailboxRow, error) {
 		var mailbox mailboxRow
-		err := rows.Scan(&mailbox.name, &mailbox.sizeMB, &mailbox.isNotFinished, &mailbox.created)
+		err := rows.Scan(&mailbox.name, &mailbox.sizeMB, &mailbox.isNotFinished, &mailbox.created, &mailbox.lastSignIn)
 		return mailbox, err
-	}, "SELECT name, size_mb, not_finished, created FROM mailboxes WHERE domain = ? ORDER BY name", domain)
+	}, "SELECT name, size_mb, not_finished, created, last_sign_in FROM mailboxes WHERE domain = ? ORDER BY name", domain)
 }
 
 func (service *Service) forwardersOf(ctx context.Context, domain string) ([]forwarderRow, error) {

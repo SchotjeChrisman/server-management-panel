@@ -176,7 +176,7 @@ func newFixtureWithHostname(t *testing.T, hostname string) *fixture {
 	if err := accounts.UpgradeSchema(ctx, database, settings.Schema); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, sites.CertificateSchema, dns.Schema, Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, sites.CertificateSchema, dns.Schema, Schema, SignInSchema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)

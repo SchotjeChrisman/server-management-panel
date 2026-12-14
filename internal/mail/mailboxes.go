@@ -48,6 +48,8 @@ type Mailbox struct {
 	// UsedBytes is what the mailbox holds by the mail server's count, while IsUsageKnown.
 	UsedBytes    int64
 	IsUsageKnown bool
+	// LastSignIn is when Dovecot last logged its sign-in; the zero time: never.
+	LastSignIn time.Time
 }
 
 // Listing is the mailboxes of a domain with what they hold.
@@ -64,7 +66,11 @@ func (service *Service) Mailboxes(ctx context.Context, domain sites.Domain) (Lis
 	if err != nil {
 		return Listing{}, err
 	}
-	listed := []Mailbox{{Name: domain.Username, Address: mailrules.SignInName(domain.Username, domain.Name), IsAccountsOwn: true}}
+	mainLastSignIn, err := service.mainLastSignIn(ctx, domain.Username)
+	if err != nil {
+		return Listing{}, err
+	}
+	listed := []Mailbox{{Name: domain.Username, Address: mailrules.SignInName(domain.Username, domain.Name), IsAccountsOwn: true, LastSignIn: mainLastSignIn}}
 	for _, row := range rows {
 		listed = append(listed, mailboxOf(domain.Name, row))
 	}
@@ -76,7 +82,10 @@ func (service *Service) Mailboxes(ctx context.Context, domain sites.Domain) (Lis
 }
 
 func mailboxOf(domain string, row mailboxRow) Mailbox {
-	return Mailbox{Name: row.name, Address: mailrules.SignInName(row.name, domain), SizeMB: row.sizeMB, IsNotFinished: row.isNotFinished}
+	return Mailbox{
+		Name: row.name, Address: mailrules.SignInName(row.name, domain), SizeMB: row.sizeMB, IsNotFinished: row.isNotFinished,
+		LastSignIn: momentOrNever(row.lastSignIn),
+	}
 }
 
 // usageOf asks the root service what the mailboxes of a domain hold, by name, and waits for the
