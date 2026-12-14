@@ -94,12 +94,13 @@ func TestListShowsTheStateOfAnAccount(t *testing.T) {
 		}
 	}
 
+	asked := panel.rootService.requests()
 	wantRedirect(t, asBoss.post("/admin/users/delete", confirmedDelete("bobby")), "/admin/users?notice=accounts-deleted")
 	if panel.hasAccount("bobby") {
 		t.Error("the account that was not finished is still there")
 	}
-	if asked := panel.rootService.requests(); asked != "delete bobby" {
-		t.Errorf("the root service was asked %q, want the system user of bobby removed", asked)
+	if since := panel.askedSince(asked); since != "remove all ftp of bobby, delete bobby" {
+		t.Errorf("the root service was asked %q, want the FTP accounts and then the system user of bobby removed", since)
 	}
 }
 
@@ -143,8 +144,16 @@ func TestSuspendTurnsTheMarkAround(t *testing.T) {
 	if panel.state() != before {
 		t.Error("a request without ticked rows changed what is stored")
 	}
-	if asked := panel.rootService.requests(); asked != "" {
-		t.Errorf("suspending reached the root service: %s", asked)
+	// Accounts without domains have no sites to write, but every account has FTP: each one kept
+	// out has its FTP accounts locked and then its processes ended, the users of a suspended
+	// reseller with it, and each that is let in again has them unlocked. alice stays locked.
+	want := "lock ftp of alice locked=true, end processes of alice, " +
+		"lock ftp of hostco locked=true, lock ftp of alice locked=true, end processes of hostco, end processes of alice, " +
+		"lock ftp of webhaus locked=true, lock ftp of bobby locked=true, end processes of webhaus, end processes of bobby, " +
+		"lock ftp of hostco locked=false, lock ftp of alice locked=true, end processes of alice, " +
+		"lock ftp of carol locked=true, end processes of carol"
+	if asked := panel.rootService.requests(); asked != want {
+		t.Errorf("suspending asked the root service\n%s, want\n%s", asked, want)
 	}
 }
 
@@ -158,8 +167,8 @@ func TestDeleteAccounts(t *testing.T) {
 	if panel.hasAccount("hostco") || panel.hasAccount("alice") {
 		t.Error("deleting hostco left hostco or its user alice")
 	}
-	if asked := panel.rootService.requests(); asked != "delete alice, delete hostco" {
-		t.Errorf("the root service was asked %q, want alice removed and then hostco", asked)
+	if asked := panel.rootService.requests(); asked != "remove all ftp of alice, delete alice, remove all ftp of hostco, delete hostco" {
+		t.Errorf("the root service was asked %q, want alice removed and then hostco, each after its FTP accounts", asked)
 	}
 	wantRedirect(t, asAlice.get("/user"), "/sign-in")
 	if strings.Contains(panel.rowsOf("packages"), "hostco") {
@@ -177,7 +186,8 @@ func TestDeleteAccounts(t *testing.T) {
 	if !panel.hasAccount("boss") || !panel.hasAccount("webhaus") {
 		t.Error("an account nobody ticked is gone")
 	}
-	if asked := panel.rootService.requests(); asked != "delete alice, delete hostco, delete bobby, delete second, delete carol" {
+	if asked := panel.rootService.requests(); asked != "remove all ftp of alice, delete alice, remove all ftp of hostco, delete hostco, "+
+		"remove all ftp of bobby, delete bobby, remove all ftp of second, delete second, remove all ftp of carol, delete carol" {
 		t.Errorf("the root service was asked %q", asked)
 	}
 }

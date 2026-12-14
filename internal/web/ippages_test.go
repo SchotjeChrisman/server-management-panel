@@ -37,6 +37,9 @@ func (panel *testPanel) giveHostcoThreeIPs(mayShareServerIP bool) {
 		limits.Set("share_server_ip", "on")
 	}
 	wantRedirect(panel.t, panel.visitorAs("boss").post("/admin/resellers/hostco/modify", limits), "/admin/resellers/hostco?notice=account-modified")
+	// New limits have the FTP accounts of hostco and its users follow, which the tests of the
+	// addresses do not look at.
+	panel.rootService.forgetRequests()
 }
 
 // The IP manager as drawn on 018, with the "Delete" button the plan adds.

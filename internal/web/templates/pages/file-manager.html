@@ -1,0 +1,60 @@
+{{/* The file manager: the folder shown as a trail from the account's home folder, its rows, and
+     under them the forms. The boxes and buttons of the first line belong to the form of the
+     tick boxes, so they post the ticked rows; each posts the folder shown along. Takes a Page
+     whose Content is a FileManager. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{template "folder-trail" .Content.Trail}}
+  <div class="pf-v6-l-stack__item">
+    {{template "toolbar" .Content.Toolbar}}
+    {{template "table" .Content.Table}}
+  </div>
+  {{range .Content.Notes}}<p class="pf-v6-l-stack__item panel-description">{{.}}</p>{{end}}
+  <div class="pf-v6-l-stack__item panel-inline-form panel-file-rows">
+    <input type="hidden" name="path" value="{{.Content.Path}}" form="{{.Content.Table.Form}}">
+    <span class="pf-v6-c-form-control panel-permission-box">
+      <input type="text" name="mode" value="{{.Content.Mode}}" maxlength="3" inputmode="numeric" aria-label="Permission, such as 755" form="{{.Content.Table.Form}}">
+    </span>
+    <button class="pf-v6-c-button pf-m-secondary" type="submit" form="{{.Content.Table.Form}}" formaction="{{.Content.PermissionPath}}">
+      <span class="pf-v6-c-button__text">Set permission</span>
+    </button>
+    <span class="pf-v6-c-form-control panel-destination-box">
+      <input type="text" name="to" value="{{.Content.Destination}}" list="destinations" placeholder="/" aria-label="Destination folder" form="{{.Content.Table.Form}}">
+    </span>
+    <datalist id="destinations">{{range .Content.Destinations}}<option value="{{.}}"></option>{{end}}</datalist>
+    <button class="pf-v6-c-button pf-m-secondary" type="submit" form="{{.Content.Table.Form}}" formaction="{{.Content.MovePath}}">
+      <span class="pf-v6-c-button__text">Move to</span>
+    </button>
+    <button class="pf-v6-c-button pf-m-secondary" type="submit" form="{{.Content.Table.Form}}" formaction="{{.Content.CopyPath}}">
+      <span class="pf-v6-c-button__text">Copy to</span>
+    </button>
+    <button class="pf-v6-c-button pf-m-danger pf-m-secondary panel-file-rows__delete" type="submit" form="{{.Content.Table.Form}}" formaction="{{.Content.DeletePath}}">
+      <span class="pf-v6-c-button__text">Delete</span>
+    </button>
+  </div>
+  <form class="pf-v6-l-stack__item panel-inline-form panel-file-rows" method="post" action="{{.Content.MakeFolderPath}}">
+    <input type="hidden" name="path" value="{{.Content.Path}}">
+    <span class="pf-v6-c-form-control panel-name-box">
+      <input type="text" name="name" value="{{.Content.FolderName}}" placeholder="Folder name" aria-label="Folder name" required>
+    </span>
+    <button class="pf-v6-c-button pf-m-secondary" type="submit">
+      <span class="pf-v6-c-button__text">Create folder</span>
+    </button>
+  </form>
+  <form class="pf-v6-l-stack__item panel-inline-form panel-file-rows" method="post" action="{{.Content.MakeFilePath}}">
+    <input type="hidden" name="path" value="{{.Content.Path}}">
+    <span class="pf-v6-c-form-control panel-name-box">
+      <input type="text" name="name" value="{{.Content.FileName}}" placeholder="File name" aria-label="File name" required>
+    </span>
+    <button class="pf-v6-c-button pf-m-secondary" type="submit">
+      <span class="pf-v6-c-button__text">Create file</span>
+    </button>
+    <div class="pf-v6-c-check">
+      <input class="pf-v6-c-check__input" type="checkbox" id="field-template" name="template"{{if .Content.WithTemplate}} checked{{end}}>
+      <label class="pf-v6-c-check__label" for="field-template">HTML template</label>
+    </div>
+  </form>
+</div>
+{{if .Content.Asking.Title}}{{template "typed-confirm-dialog" .Content.Asking}}{{end}}
+{{end}}

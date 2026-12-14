@@ -23,6 +23,8 @@ import (
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/dns"
+	"serverpanel/internal/files"
+	"serverpanel/internal/ftp"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
@@ -65,6 +67,10 @@ type fakeRootService struct {
 	failLogRotation error
 	// failNameServerReload is what reload_name_server answers; nil: done.
 	failNameServerReload error
+	// failFTP is what set_ftp_account and remove_ftp_accounts answer, and failFTPServer what
+	// write_ftp_server does; nil: done.
+	failFTP       error
+	failFTPServer error
 	// pools are the PHP pools as they were last written, by domain: "256/64/60 opcache=true
 	// errors=false", and behind it " extra=name:value+name:value" for a pool with extra lines.
 	pools map[string]string
@@ -313,10 +319,69 @@ func (fake *fakeRootService) ReloadNameServer(ctx context.Context) ([]string, er
 	return nil, fake.failNameServerReload
 }
 
+func (fake *fakeRootService) SetFTPAccount(ctx context.Context, fields rootapi.FTPAccountFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("ftp account %s %s@%s of %s locked=%t", fields.Access, fields.Local, fields.Domain, fields.Username, fields.Locked))
+	return nil, fake.failFTP
+}
+
+func (fake *fakeRootService) RemoveFTPAccounts(ctx context.Context, fields rootapi.FTPAccountsFields) ([]string, error) {
+	fake.noteDown("remove ftp accounts " + strings.Join(fields.Locals, " ") + " of " + fields.Domain)
+	return nil, fake.failFTP
+}
+
+func (fake *fakeRootService) RemoveEmptyFolder(ctx context.Context, fields rootapi.PathFields) error {
+	fake.noteDown("remove empty folder " + fields.Path + " of " + fields.Username)
+	return nil
+}
+
+func (fake *fakeRootService) MakeAnonymousFolders(ctx context.Context, fields rootapi.AnonymousFoldersFields) error {
+	fake.noteDown(fmt.Sprintf("anonymous folders of %s of %s upload=%t", fields.Domain, fields.Username, fields.Upload))
+	return nil
+}
+
+func (fake *fakeRootService) WriteFTPServer(ctx context.Context, fields rootapi.FTPServerFields) ([]string, error) {
+	request := fmt.Sprintf("ftp server stall=%d upload=%d", fields.StallSeconds, fields.AnonymousUploadBytes)
+	for _, anonymous := range fields.Anonymous {
+		request += fmt.Sprintf(" %s@%s of %s upload=%t", anonymous.Domain, anonymous.Address, anonymous.Username, anonymous.Upload)
+	}
+	fake.noteDown(request)
+	return []string{"the test said: line 3 of another account"}, fake.failFTPServer
+}
+
+func (fake *fakeRootService) RemoveAllFTP(ctx context.Context, fields rootapi.DomainFields) ([]string, error) {
+	fake.noteDown(strings.TrimSpace("remove all ftp of " + fields.Username + " " + fields.Domain))
+	return nil, fake.failFTP
+}
+
+func (fake *fakeRootService) LockFTP(ctx context.Context, fields rootapi.LockFTPFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("lock ftp of %s locked=%t", fields.Username, fields.Locked))
+	return nil, fake.failFTP
+}
+
+func (fake *fakeRootService) EndAccountProcesses(ctx context.Context, fields rootapi.UserFields) ([]string, error) {
+	fake.noteDown("end processes of " + fields.Username)
+	return nil, nil
+}
+
+// ftpRootService is the root service as the FTP accounts reach it: milestone 3's operations of
+// the stand-in, and the home folders for the welcome message.
+type ftpRootService struct {
+	*fakeRootService
+	*fakeHome
+}
+
 func (fake *fakeRootService) noteDown(request string) {
 	fake.lock.Lock()
 	defer fake.lock.Unlock()
 	fake.asked = append(fake.asked, request)
+}
+
+// forgetRequests forgets what the root service was asked, for a test that looks at what it is
+// asked after its setup only.
+func (fake *fakeRootService) forgetRequests() {
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	fake.asked = nil
 }
 
 // requests returns what the root service was asked since the panel started, as one text.
@@ -352,9 +417,11 @@ type testPanel struct {
 	ips           *ips.Service
 	sites         *sites.Service
 	// webhooks is where the panel's webhooks go: nowhere, until a test gives it a receiver.
-	webhooks      *testWebhooks
-	certificates  *fakeCertificates
-	rootService   *fakeRootService
+	webhooks     *testWebhooks
+	certificates *fakeCertificates
+	rootService  *fakeRootService
+	// home stands in for the root service's home operations, which the file manager asks.
+	home          *fakeHome
 	setupCodePath string
 	// siteLogs is where the panel reads the logs of the sites, and perlFolder the one library
 	// folder its Perl has; a test puts into them what it wants shown.
@@ -407,7 +474,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -420,13 +487,21 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	domains := sites.New(database, store, addresses, settingsStore, rootService, addressesInTestDNS, now)
 	zones := dns.New(database, store, addresses, settingsStore, domains, rootService, now)
 	domains.UseZones(zones)
+	home := &fakeHome{folders: map[string][]rootapi.Entry{}}
+	ftpAccounts := ftp.New(database, store, domains, addresses, settingsStore, ftpRootService{rootService, home})
+	domains.UseFTP(ftpAccounts)
 	service.CallBeforeDelete(func(ctx context.Context, username string) error {
+		if err := ftpAccounts.RemoveAllOf(ctx, username); err != nil {
+			return err
+		}
 		if err := domains.RemoveSitesOf(ctx, username); err != nil {
 			return err
 		}
 		return addresses.Release(ctx, username)
 	})
-	service.CallAfterChange(domains.WriteSitesOf)
+	service.CallAfterChange(func(ctx context.Context, username string) error {
+		return errors.Join(domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username))
+	})
 	if hostname != "" {
 		if err := settingsStore.SetHostname(ctx, hostname); err != nil {
 			t.Fatal(err)
@@ -460,6 +535,8 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		IPs:             addresses,
 		Sites:           domains,
 		DNS:             zones,
+		Files:           files.New(home),
+		FTP:             ftpAccounts,
 		SiteLogs:        siteLogs,
 		PerlModules:     perlmodules.New([]string{perlFolder}, now),
 		API:             api.NewHandler(service, tokens, sessions, activityLog, now),
@@ -484,6 +561,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		webhooks:      webhooks,
 		certificates:  certificates,
 		rootService:   rootService,
+		home:          home,
 		setupCodePath: setupCodePath,
 		siteLogs:      siteLogs,
 		perlFolder:    perlFolder,

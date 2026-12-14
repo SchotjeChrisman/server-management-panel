@@ -22,6 +22,13 @@
             </button>
           </div>
           {{end}}
+          {{if .Reset}}
+          <div class="pf-v6-c-action-list__item">
+            <button class="pf-v6-c-button pf-m-secondary" type="reset">
+              <span class="pf-v6-c-button__text">{{.Reset}}</span>
+            </button>
+          </div>
+          {{end}}
           {{if .CancelPath}}
           <div class="pf-v6-c-action-list__item">
             <a class="pf-v6-c-button pf-m-link" href="{{.CancelPath}}">
@@ -90,12 +97,30 @@
     {{template "field-help" .}}
   </div>
 </div>
+{{else if eq .Kind "radios"}}
+<div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}" role="radiogroup" aria-labelledby="field-{{.Name}}-label">
+  <div class="pf-v6-c-form__group-label" id="field-{{.Name}}-label">
+    <span class="pf-v6-c-form__label">
+      <span class="pf-v6-c-form__label-text">{{.Label}}</span>
+    </span>
+  </div>
+  <div class="pf-v6-c-form__group-control pf-m-stack">
+    {{range .Options}}
+    <div class="pf-v6-c-radio">
+      <input class="pf-v6-c-radio__input" type="radio" id="field-{{$.Name}}-{{.Value}}" name="{{$.Name}}" value="{{.Value}}"{{if eq .Value $.Value}} checked{{end}}{{if .Help}} aria-describedby="field-{{$.Name}}-{{.Value}}-help"{{end}}>
+      <label class="pf-v6-c-radio__label" for="field-{{$.Name}}-{{.Value}}">{{.Label}}</label>
+      {{if .Help}}<span class="pf-v6-c-radio__description" id="field-{{$.Name}}-{{.Value}}-help">{{.Help}}</span>{{end}}
+    </div>
+    {{end}}
+    {{template "field-help" .}}
+  </div>
+</div>
 {{else if eq .Kind "checkbox"}}
 <div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}">
   <div class="pf-v6-c-form__group-control">
     <div class="pf-v6-c-check">
-      <input class="pf-v6-c-check__input" type="checkbox" id="field-{{.Name}}" name="{{.Name}}"{{if .Checked}} checked{{end}}{{if or .Error .Help}} aria-describedby="field-{{.Name}}-help"{{end}}>
-      <label class="pf-v6-c-check__label" for="field-{{.Name}}">{{.Label}}</label>
+      <input class="pf-v6-c-check__input" type="checkbox" id="field-{{.Name}}" name="{{.Name}}"{{if .Checked}} checked{{end}}{{if or .Error .Help}} aria-describedby="field-{{.Name}}-help"{{end}}{{if .Disabled}} disabled{{end}}>
+      <label class="pf-v6-c-check__label{{if .Disabled}} pf-m-disabled{{end}}" for="field-{{.Name}}">{{.Label}}</label>
     </div>
     {{template "field-help" .}}
   </div>
@@ -147,6 +172,7 @@
     </label>
   </div>
   <div class="pf-v6-c-form__group-control">
+    {{if .After}}<div class="panel-control-with-after">{{end}}
     <span class="pf-v6-c-form-control{{if .Required}} pf-m-required{{end}}{{if .Error}} pf-m-error{{end}}{{if eq .Kind "textarea"}} pf-m-textarea pf-m-resize-vertical{{end}}{{if .Disabled}} pf-m-disabled{{end}}">
       {{if eq .Kind "select"}}
       <select id="field-{{.Name}}" name="{{.Name}}"{{template "field-attributes" .}}>
@@ -167,6 +193,7 @@
       </span>
       {{end}}
     </span>
+    {{if .After}}<span>{{.After}}</span></div>{{end}}
     {{template "field-help" .}}
   </div>
 </div>

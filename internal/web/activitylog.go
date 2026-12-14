@@ -35,6 +35,9 @@ const (
 	// step a watcher from watchJobs, which writes the entry of each job while it runs. The
 	// guard writes only that the request failed, and only when no job has an entry that says so.
 	asNoted
+	// asNotedWhenActing is asNoted for acting sessions only: what the file manager does is
+	// written for nobody else, and its Delete first only asks for the word.
+	asNotedWhenActing
 	// never is a POST that changes nothing: it shows the form of what is to be done.
 	never
 )
@@ -165,6 +168,23 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /user/domains/{domain}/php/reset":                          {what: "Reset PHP settings", when: asNoted},
 	"POST /user/domains/{domain}/statistics/email":                   {what: "Change the own e-mail address", when: fromActingSession},
 
+	"POST /user/files/folder":     {what: "Create a folder", when: fromActingSession},
+	"POST /user/files/file":       {what: "Create a file", when: fromActingSession},
+	"POST /user/files/rename":     {what: "Rename a file or folder", when: fromActingSession},
+	"POST /user/files/duplicate":  {what: "Copy files", when: fromActingSession},
+	"POST /user/files/permission": {what: "Set permissions", when: fromActingSession},
+	"POST /user/files/move":       {what: "Move files", when: fromActingSession},
+	"POST /user/files/copy":       {what: "Copy files", when: fromActingSession},
+	"POST /user/files/delete":     {what: deleteFilesPhrase, when: asNotedWhenActing},
+	"POST /user/files/edit":       {what: "Save a file", when: fromActingSession},
+	"POST /user/files/upload":     {what: "Upload files", when: fromActingSession},
+
+	"POST /user/domains/{domain}/ftp/create":           {what: "Create an FTP account", when: asNoted},
+	"POST /user/domains/{domain}/ftp/accounts/{local}": {what: "Modify an FTP account", when: asNoted},
+	"POST /user/domains/{domain}/ftp/delete":           {what: "Delete FTP accounts", when: asNoted},
+	"POST /user/domains/{domain}/ftp/anonymous":        {what: "Save anonymous FTP settings", when: asNoted},
+	"POST /user/ftp/main":                              {what: "Modify an FTP account", when: asNoted},
+
 	"POST /user/messages/create":         {what: "Create a ticket", when: fromActingSession},
 	"POST /user/messages/delete":         {what: "Delete messages", when: fromActingSession},
 	"POST /user/messages/copy-address":   {what: "Save the copy address", when: fromActingSession},
@@ -190,7 +210,7 @@ func (phrase activityPhrase) isWrittenFor(session signin.Session) bool {
 	switch phrase.when {
 	case never:
 		return false
-	case fromActingSession:
+	case fromActingSession, asNotedWhenActing:
 		return session.IsActing()
 	}
 	return true
@@ -260,6 +280,11 @@ func (recorder *statusRecorder) Write(body []byte) (int, error) {
 	return recorder.ResponseWriter.Write(body)
 }
 
+// Unwrap lets http.ResponseController reach the connection: a transfer moves its deadlines.
+func (recorder *statusRecorder) Unwrap() http.ResponseWriter {
+	return recorder.ResponseWriter
+}
+
 // hasFailed says the panel could not do what was asked.
 func (recorder *statusRecorder) hasFailed() bool {
 	return recorder.status >= http.StatusInternalServerError
@@ -298,7 +323,7 @@ func (site *site) recorded(w http.ResponseWriter, r *http.Request, session signi
 		site.recordActivity(r.Context(), entry)
 	}
 	hasNothingToAdd := recorder.wasRefused() || recorder.wasBusy() || notes.hasEntriesOfJobs() ||
-		(!recorder.hasFailed() && (phrase.when == asNoted || len(notes.done) > 0))
+		(!recorder.hasFailed() && (phrase.when == asNoted || phrase.when == asNotedWhenActing || len(notes.done) > 0))
 	if hasNothingToAdd {
 		return
 	}

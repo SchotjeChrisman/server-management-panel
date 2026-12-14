@@ -65,3 +65,18 @@
   </div>
 </div>
 {{end}}
+
+{{/* "folder-trail" takes a list of Link: a folder named from the account's home folder down.
+     A part without a Path is text. It is an item of the page's stack. */}}
+{{define "folder-trail"}}
+<nav class="pf-v6-l-stack__item pf-v6-c-breadcrumb" aria-label="Folder">
+  <ol class="pf-v6-c-breadcrumb__list" role="list">
+    {{range $position, $part := .}}
+    <li class="pf-v6-c-breadcrumb__item">
+      {{if $position}}<span class="pf-v6-c-breadcrumb__item-divider">{{template "icon-angle-right"}}</span>{{end}}
+      {{if $part.Path}}<a href="{{$part.Path}}" class="pf-v6-c-breadcrumb__link">{{$part.Name}}</a>{{else}}<span class="pf-v6-c-breadcrumb__link pf-m-current">{{$part.Name}}</span>{{end}}
+    </li>
+    {{end}}
+  </ol>
+</nav>
+{{end}}

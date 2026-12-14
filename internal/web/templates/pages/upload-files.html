@@ -1,0 +1,37 @@
+{{/* Upload files: the folder as a trail from the account's home folder, the box with the
+     browser's own file field, which takes dropped files by itself, the list of the chosen files
+     that panel.js fills, and the buttons. The folder is posted before the files, so the server
+     knows where they go as they come. Takes a Page whose Content is a FileUpload. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{template "folder-trail" .Content.Trail}}
+  <form class="pf-v6-l-stack__item pf-v6-c-form" method="post" action="{{.Content.Action}}" enctype="multipart/form-data">
+    <input type="hidden" name="path" value="{{.Content.Path}}">
+    <div class="panel-drop-area">
+      <label for="field-files">Drop files here</label>
+      <span class="panel-description">or</span>
+      <input type="file" id="field-files" name="files" multiple required data-chosen-files="chosen-files" data-max-bytes="{{.Content.MaxBytes}}" data-max-text="{{.Content.MaxText}}">
+    </div>
+    <ul class="panel-chosen-files" id="chosen-files" role="list" aria-live="polite"></ul>
+    <div class="pf-v6-c-form__group pf-m-action">
+      <div class="pf-v6-c-form__group-control">
+        <div class="pf-v6-c-action-list">
+          <div class="pf-v6-c-action-list__group">
+            <div class="pf-v6-c-action-list__item">
+              <button class="pf-v6-c-button pf-m-primary" type="submit">
+                <span class="pf-v6-c-button__text">Upload files</span>
+              </button>
+            </div>
+            <div class="pf-v6-c-action-list__item">
+              <a class="pf-v6-c-button pf-m-link" href="{{.Content.CancelPath}}">
+                <span class="pf-v6-c-button__text">Cancel</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </form>
+</div>
+{{end}}

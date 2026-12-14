@@ -11,6 +11,8 @@ type TickedList struct {
 	// Asking is the question of a list that deletes for a typed word, while it is asked;
 	// no Title: it is not.
 	Asking TypedConfirm
+	// Below is a sentence under the table; empty: none.
+	Below string
 }
 
 // PlainList is the data of the page "plain-list": a table without tick boxes and what stands

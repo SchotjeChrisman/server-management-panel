@@ -26,6 +26,8 @@ func (site *site) addUserRoutes(mux *http.ServeMux) {
 		site.addRowsPageRoutes(mux, page)
 	}
 	site.addProtectedDirectoryRoutes(mux)
+	site.addFileRoutes(mux)
+	site.addFTPRoutes(mux)
 	site.addErrorPageRoutes(mux)
 	site.addPHPSettingsRoutes(mux)
 	site.addStatisticsRoutes(mux)
@@ -47,7 +49,11 @@ func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []
 	isZoneOpen := domain != "" && hasDNSControl(actor, chosen)
 	own := []Link{domainSetupPage}
 	if domain != "" {
-		own = append(own, statisticsPage.link(domain), subdomainsPage.link(domain))
+		own = append(own, statisticsPage.link(domain))
+	}
+	own = append(own, Link{Name: fileManagerTitle, Path: folderPath(siteFolder(domain))}, ftpAccountsLink(chosen))
+	if domain != "" {
+		own = append(own, subdomainsPage.link(domain))
 	}
 	if isZoneOpen {
 		own = append(own, dnsRecordsPage.link(domain))
@@ -75,6 +81,15 @@ func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []
 	return append(groups, LinkGroup{Title: "Advanced tools", Links: advanced})
 }
 
+// ftpAccountsLink leads to the chosen domain's FTP accounts or, for an account without a finished
+// domain chosen, to the FTP account named after the user.
+func ftpAccountsLink(chosen sites.Domain) Link {
+	if chosen.Name == "" || chosen.NotFinished {
+		return Link{Name: ftpAccountsPage.name, Path: mainFTPAccountPath}
+	}
+	return ftpAccountsPage.link(chosen.Name)
+}
+
 // userHome is the home page of User level. Its address may name the domain the account works
 // on; a domain of another account is refused like a page of another account.
 func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
@@ -89,6 +104,11 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 		return
 	}
 	subdomainCounts, err := site.sites.SubdomainCounts(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	ftpCounts, err := site.ftp.CountsOf(r.Context(), actor.Username)
 	if err != nil {
 		fail(w, err)
 		return
@@ -110,7 +130,7 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 				figure("Disk space", megabytesText(limits.DiskSpaceMB)),
 				figure("Bandwidth", megabytesText(limits.BandwidthMB)),
 				figure("E-mail accounts", limitText(limits.EmailAccounts)),
-				figure("FTP accounts", limitText(limits.FTPAccounts)),
+				figure("FTP accounts", usedOfLimit(ftpCounts.Whole(), limits.FTPAccounts)),
 				figure("Databases", limitText(limits.MySQLDatabases)),
 				figure("Subdomains", usedOfLimit(total(subdomainCounts), limits.Subdomains)),
 				figure("Domains", usedOfLimit(len(own), limits.Domains)),

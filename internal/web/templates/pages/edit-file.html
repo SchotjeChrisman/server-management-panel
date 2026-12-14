@@ -1,0 +1,39 @@
+{{/* Edit a file: the file as a trail from the account's home folder, its text in a box as wide as
+     the page, and under it "Save as" with the name, "Preview HTML" for a file of a site, and
+     Cancel. A file the editor does not take shows why, with its download, and no form. Takes a
+     Page whose Content is a FileEditor. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{template "folder-trail" .Content.Trail}}
+  {{if .Content.CannotEdit.Title}}
+  <div class="pf-v6-l-stack__item">{{template "alert" .Content.CannotEdit}}</div>
+  <div class="pf-v6-l-stack__item">
+    <a class="pf-v6-c-button pf-m-secondary" href="{{.Content.DownloadPath}}">
+      <span class="pf-v6-c-button__text">Download</span>
+    </a>
+  </div>
+  {{else}}
+  <form class="pf-v6-l-stack__item pf-v6-c-form panel-code-form" method="post" action="{{.Content.Action}}">
+    <input type="hidden" name="path" value="{{.Content.Path}}">
+    {{template "field" .Content.Text}}
+    <div class="panel-inline-form panel-file-rows">
+      <button class="pf-v6-c-button pf-m-primary" type="submit">
+        <span class="pf-v6-c-button__text">Save as</span>
+      </button>
+      <span class="pf-v6-c-form-control panel-name-box">
+        <input type="text" name="name" value="{{.Content.SaveAs}}" aria-label="Save as" autocomplete="off" required>
+      </span>
+      {{if .Content.PreviewPath}}
+      <a class="pf-v6-c-button pf-m-secondary" href="{{.Content.PreviewPath}}" target="_blank" rel="noopener noreferrer">
+        <span class="pf-v6-c-button__text">Preview HTML</span>
+      </a>
+      {{end}}
+      <a class="pf-v6-c-button pf-m-link" href="{{.Content.CancelPath}}">
+        <span class="pf-v6-c-button__text">Cancel</span>
+      </a>
+    </div>
+  </form>
+  {{end}}
+</div>
+{{end}}

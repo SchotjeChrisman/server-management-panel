@@ -1,9 +1,9 @@
-{{/* Takes a Problem. */}}
+{{/* Takes a Problem. Without a Back it leads back to the panel. */}}
 {{template "bare" .}}
 {{define "title"}}{{.Title}}{{end}}
 {{define "description"}}{{.Text}}{{end}}
 {{define "content"}}
-<a class="pf-v6-c-button pf-m-primary" href="/">
-  <span class="pf-v6-c-button__text">Back to the panel</span>
+<a class="pf-v6-c-button pf-m-primary" href="{{or .Back.Path "/"}}">
+  <span class="pf-v6-c-button__text">{{or .Back.Name "Back to the panel"}}</span>
 </a>
 {{end}}

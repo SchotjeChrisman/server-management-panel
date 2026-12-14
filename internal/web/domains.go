@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -312,10 +313,15 @@ func answerBusy(w http.ResponseWriter) {
 // empty for an account without domains. isOwn is false when the address names a domain that is
 // not the account's, or names more than one.
 func chosenDomain(r *http.Request, own []sites.Domain) (name string, isOwn bool) {
-	if len(r.URL.Query()[paramDomain]) > 1 {
+	return chosenDomainIn(r.URL.Query(), own)
+}
+
+// chosenDomainIn is chosenDomain for the domain as an address or a form names it.
+func chosenDomainIn(values url.Values, own []sites.Domain) (name string, isOwn bool) {
+	if len(values[paramDomain]) > 1 {
 		return "", false
 	}
-	asked := r.URL.Query().Get(paramDomain)
+	asked := values.Get(paramDomain)
 	if asked == "" {
 		if len(own) == 0 {
 			return "", true

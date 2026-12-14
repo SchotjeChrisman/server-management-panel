@@ -56,6 +56,12 @@
 //	messageallusers.go Message all users of Reseller level
 //	number.go          the number of a message or ticket, in an address and on a page
 //	waiting.go         the count in the top bar
+//
+// The file manager of User level:
+//
+//	filemanager.go     the folder shown with its rows (094), and the routes
+//	filerows.go        what the forms under the rows do: create, copy, move, permission, delete
+//	renamefile.go      Rename (097)
 package web
 
 import (

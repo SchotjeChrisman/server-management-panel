@@ -27,6 +27,7 @@ func TestStatisticsPage(t *testing.T) {
 		{"/user/domains/alice.example.org/subdomains/create", url.Values{"subdomain": {"docs"}}},
 		{"/user/domains/shop.example.org/subdomains/create", url.Values{"subdomain": {"docs"}}},
 		{"/user/domains/shop.example.org/pointers/add", url.Values{"pointer": {"shop.example.net"}}},
+		{"/user/domains/alice.example.org/ftp/create", ftpFields("web", "domain")},
 	} {
 		wantStatus(t, alice.post(row.path, row.fields), http.StatusSeeOther)
 	}
@@ -53,6 +54,7 @@ func TestStatisticsPage(t *testing.T) {
 		cellOf("Setting", "Domains"), cellOf("alice.example.org", "-"), cellOf("Whole account", "2"), cellOf("Maximum usage", "3"),
 		cellOf("Setting", "Subdomains"), cellOf("alice.example.org", "2"), cellOf("Whole account", "3"), cellOf("Maximum usage", "10"),
 		cellOf("Setting", "Domain pointers"), cellOf("alice.example.org", "0"), cellOf("Whole account", "1"), cellOf("Maximum usage", "Unlimited"),
+		cellOf("Setting", "FTP accounts"), cellOf("alice.example.org", "2"), cellOf("Whole account", "2"), cellOf("Maximum usage", "Unlimited"),
 		cellOf("Setting", "Shell access (SSH)"), cellOf("alice.example.org", "-"), cellOf("Whole account", off), cellOf("Maximum usage", "-"),
 		cellOf("Setting", "Secure socket layer (SSL)"), cellOf("Whole account", on),
 		cellOf("Setting", "CGI-bin"), cellOf("Whole account", on),
@@ -72,13 +74,14 @@ func TestStatisticsPage(t *testing.T) {
 	)
 	// What the plan leaves out until its milestone, and Webalizer for good.
 	wantNone(t, page, "Webalizer", "Disk space", "Bandwidth", "E-mail accounts", "E-mail forwarders", "Mailing lists", "Autoresponders",
-		"MySQL databases", "FTP accounts", "Over the bandwidth limit", "Where warnings about this account")
+		"MySQL databases", "Over the bandwidth limit", "Where warnings about this account")
 
 	// The columns of the other domain count that domain; the account's are the same.
 	wantInOrder(t, alice.get("/user/domains/shop.example.org/statistics").Body.String(),
 		`scope="col">shop.example.org</th>`,
 		cellOf("Setting", "Subdomains"), cellOf("shop.example.org", "1"), cellOf("Whole account", "3"),
 		cellOf("Setting", "Domain pointers"), cellOf("shop.example.org", "1"), cellOf("Whole account", "1"),
+		cellOf("Setting", "FTP accounts"), cellOf("shop.example.org", "1"), cellOf("Whole account", "2"),
 	)
 }
 
@@ -133,6 +136,9 @@ func TestUserHomeLeadsToPagesThatExist(t *testing.T) {
 			wantStatus(t, visitor.get(link[1]), http.StatusOK)
 		}
 	}
-	follow(panel.visitorAs("alice"), 4)
-	follow(panel.aliceWithDomains("alice.example.org"), 13)
+	follow(panel.visitorAs("alice"), 6)
+	withDomain := panel.aliceWithDomains("alice.example.org")
+	// The folder of the site is there once the domain is made.
+	panel.home.put("alice", "domains/alice.example.org/public_html")
+	follow(withDomain, 15)
 }

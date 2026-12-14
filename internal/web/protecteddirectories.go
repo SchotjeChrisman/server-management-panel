@@ -129,14 +129,17 @@ func (site *site) findDirectory(w http.ResponseWriter, r *http.Request, actor ac
 	})
 }
 
-// folderRow is the row of one folder inside the folder at path: its name leads deeper, and
-// "Protect" to Protect a directory for it. A folder that lies deeper than a path can name is
-// listed without either.
+// folderRow is the row of one folder inside the folder at path: its name leads deeper, "Protect"
+// to Protect a directory for it and "Rename" to the file manager's Rename. A folder that lies
+// deeper than a path can name is listed without any of them.
 func folderRow(domain, path string, folder sites.Folder) Row {
 	name, action := Cell{Text: folder.Name}, Cell{Text: "-"}
 	if inside := childFolder(path, folder.Name); sites.CanBeProtected(inside) {
 		name.Path = findDirectoryPath(domain, inside)
-		action = Cell{Text: "Protect", Path: protectPath(domain, inside)}
+		action = Cell{Links: []CellLink{
+			{Name: "Protect", Path: protectPath(domain, inside)},
+			{Name: "Rename", Path: renameFormPath(siteFolder(domain) + "/" + inside)},
+		}}
 	}
 	modified := time.Unix(folder.ModifiedUnix, 0).In(time.Local).Format(dateLayout)
 	return Row{Cells: []Cell{name, {Text: fmt.Sprintf("%o", folder.Mode)}, {Text: modified}, action}}

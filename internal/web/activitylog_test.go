@@ -95,6 +95,9 @@ func tokenFields(name, can, password string) url.Values {
 	return url.Values{"name": {name}, "can": {can}, "lasts": {"90"}, "current_password": {password}}
 }
 
+// routerNotFound is what the router answers an address no route has.
+const routerNotFound = "404 page not found\n"
+
 // A phrase that names no route would be one nobody keeps up; a route without a phrase answers
 // with a failure, which the tests of the routes themselves would meet.
 func TestEveryActivityPhraseBelongsToARoute(t *testing.T) {
@@ -112,7 +115,10 @@ func TestEveryActivityPhraseBelongsToARoute(t *testing.T) {
 		// Each route gets a panel and a session of its own: several of them end the session.
 		panel := newPopulatedPanel(t)
 		answer := panel.visitorAs("boss").post(inAddress.Replace(path), nil)
-		if answer.Code == http.StatusNotFound || answer.Code == http.StatusMethodNotAllowed || answer.Code >= http.StatusInternalServerError {
+		// A route may answer 404 itself, as the file manager does for a file that is not there;
+		// the router's own answer is its plain text.
+		isNoRoute := answer.Code == http.StatusNotFound && answer.Body.String() == routerNotFound
+		if isNoRoute || answer.Code == http.StatusMethodNotAllowed || answer.Code >= http.StatusInternalServerError {
 			t.Errorf("%q: status %d, want the answer of a route", pattern, answer.Code)
 		}
 	}

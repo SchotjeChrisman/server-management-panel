@@ -22,11 +22,20 @@ type actingStep struct {
 	doneFor string
 	// alsoWhat is a second entry the request leaves for the same account: that of a job it runs.
 	alsoWhat string
+	// uploaded are files the request carries, by name, after its fields; none: it is a form.
+	uploaded map[string]string
+}
+
+func (step actingStep) request() *http.Request {
+	if step.uploaded != nil {
+		return uploadRequest(step.path(), step.fields, step.uploaded)
+	}
+	return formRequest(step.path(), step.fields)
 }
 
 func (step actingStep) path() string {
 	_, path, _ := strings.Cut(step.pattern, " ")
-	return strings.NewReplacer("{username}", step.in, "{name}", step.in, "{number}", step.in, "{domain}", step.in, "{code}", "404").Replace(path)
+	return strings.NewReplacer("{username}", step.in, "{name}", step.in, "{number}", step.in, "{domain}", step.in, "{code}", "404", "{local}", "web").Replace(path)
 }
 
 // Rule: every POST route done from an acting session leaves an Activity entry started by
@@ -77,6 +86,8 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 	// alice needs an address before it can have a domain, and DNS control for its zone.
 	panel.putAddress(fourthIP, ips.Owned, "hostco", "alice")
 	panel.giveAliceDNSControl()
+	panel.home.put("alice", "site", fileEntry("index.html", 405, "644"))
+	panel.home.putFile("alice", "site/index.html", "<p>hi</p>")
 	asAlice := []actingStep{
 		{pattern: "POST /user/domains/add", fields: url.Values{"domain": {"alice.example.org"}, "php_version": {"8.5"}}, what: "Add domain alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/suspend", fields: url.Values{"ticked": {"alice.example.org"}}, what: "Suspend domain alice.example.org", doneFor: "alice"},
@@ -98,7 +109,25 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/domains/{domain}/error-pages/{code}/reset", in: "alice.example.org", what: "Reset error page 404 of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/php", in: "alice.example.org", fields: phpFields(), what: "Save PHP settings of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/php/reset", in: "alice.example.org", what: "Reset PHP settings of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/ftp/create", in: "alice.example.org", fields: ftpFields("web", "domain"), what: "Create FTP account web@alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/ftp/accounts/{local}", in: "alice.example.org", fields: ftpFields("", "ftp"), what: "Modify FTP account web@alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/ftp/delete", in: "alice.example.org", fields: url.Values{"ticked": {"web"}}, what: "Delete FTP accounts of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/ftp/anonymous", in: "alice.example.org", fields: url.Values{"welcome": {""}}, what: "Save anonymous FTP settings of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/ftp/main", fields: url.Values{"password": {ftpPassword}}, what: "Modify FTP account alice", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/statistics/email", in: "alice.example.org", fields: url.Values{"email": {"alice@example.net"}}, what: "Change the own e-mail address", doneFor: "alice"},
+		// The file manager's entries name no file: a file name is text someone typed.
+		{pattern: "POST /user/files/folder", fields: url.Values{"path": {"site"}, "name": {"new"}}, what: "Create a folder", doneFor: "alice"},
+		{pattern: "POST /user/files/file", fields: url.Values{"path": {"site"}, "name": {"new.html"}}, what: "Create a file", doneFor: "alice"},
+		{pattern: "POST /user/files/rename", fields: url.Values{"path": {"site/index.html"}, "new_name": {"main.html"}}, what: "Rename a file or folder", doneFor: "alice"},
+		{pattern: "POST /user/files/duplicate", fields: url.Values{"path": {"site"}, "name": {"index.html"}}, what: "Copy files", doneFor: "alice"},
+		{pattern: "POST /user/files/permission", fields: url.Values{"path": {"site"}, "ticked": {"index.html"}, "mode": {"600"}}, what: "Set permissions", doneFor: "alice"},
+		{pattern: "POST /user/files/move", fields: url.Values{"path": {"site"}, "ticked": {"index.html"}, "to": {"/"}}, what: "Move files", doneFor: "alice"},
+		{pattern: "POST /user/files/copy", fields: url.Values{"path": {"site"}, "ticked": {"index.html"}, "to": {"/"}}, what: "Copy files", doneFor: "alice"},
+		// Delete asks for the word first, which changes nothing and is not written down.
+		{pattern: "POST /user/files/delete", fields: url.Values{"path": {"site"}, "ticked": {"index.html"}}},
+		{pattern: "POST /user/files/delete", fields: url.Values{"path": {"site"}, "ticked": {"index.html"}, "confirmation": {"index.html"}}, what: "Delete files", doneFor: "alice"},
+		{pattern: "POST /user/files/edit", fields: url.Values{"path": {"site/index.html"}, "name": {"index.html"}, "text": {"<p>hi</p>"}}, what: "Save a file", doneFor: "alice"},
+		{pattern: "POST /user/files/upload", fields: url.Values{"path": {"site"}}, uploaded: map[string]string{"secret-name.txt": "data"}, what: "Upload files", doneFor: "alice"},
 	}
 	// What follows the zone pages, whose steps name records by the numbers they got with the domain.
 	asAliceAfterHerZone := []actingStep{
@@ -129,7 +158,7 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		count := len(panel.logged())
 		for _, step := range steps {
 			covered[step.pattern] = true
-			if answer := visitor.post(step.path(), step.fields); answer.Code >= http.StatusBadRequest {
+			if answer := visitor.send(step.request()); answer.Code >= http.StatusBadRequest {
 				t.Fatalf("%s as %s: status %d: %s", step.path(), startedBy, answer.Code, answer.Body)
 			}
 			var want []logged

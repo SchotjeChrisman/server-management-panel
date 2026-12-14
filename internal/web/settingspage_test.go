@@ -4,10 +4,12 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
 	"serverpanel/internal/activity"
+	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
 )
 
@@ -127,6 +129,39 @@ func TestSavingTheServerCardWritesTheLogRotation(t *testing.T) {
 	if last := entries[len(entries)-1]; last != (logged{What: "Save Server settings", For: activity.ForServer, StartedBy: "boss", Result: activity.Failed}) {
 		t.Errorf("the failed save is in Activity as %+v", last)
 	}
+}
+
+// Rule: saving the server card with another Timeout or Max file upload size sends the FTP server
+// both, as the save's one Activity entry with its step; a save that changes neither does not.
+// When the FTP server does not take them the settings stay saved and the page says so.
+func TestSavingTimeoutOrUploadSizeWritesTheFTPServer(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	boss := panel.visitorAs("boss")
+
+	wantRedirect(t, boss.post("/admin/settings/server", serverCardFields(panelHostname)), "/admin/settings?notice=settings-saved")
+	wantRedirect(t, boss.post("/admin/settings/server", with(serverCardFields(panelHostname), "timeout_seconds", "61")), "/admin/settings?notice=settings-saved")
+	wantRedirect(t, boss.post("/admin/settings/server", with(with(serverCardFields(panelHostname), "timeout_seconds", "61"), "max_upload_bytes", "1000")),
+		"/admin/settings?notice=settings-saved")
+	if asked, want := panel.rootService.requests(), "log rotation keeping 3, log rotation keeping 3, ftp server stall=61 upload=10485760, "+
+		"log rotation keeping 3, ftp server stall=61 upload=1000"; asked != want {
+		t.Errorf("the root service was asked\n%s, want\n%s", asked, want)
+	}
+	saved := did("Save Server settings", activity.ForServer, "boss")
+	if entries := panel.logged(); !slices.Equal(entries[len(entries)-3:], []logged{saved, saved, saved}) {
+		t.Errorf("the three saves are in Activity as %+v, want one entry each", entries[len(entries)-3:])
+	}
+
+	panel.rootService.failFTPServer = &rootapi.RefusedError{Reason: "the FTP server did not accept its configuration"}
+	wantRedirect(t, boss.post("/admin/settings/server", with(serverCardFields(panelHostname), "timeout_seconds", "3600")),
+		"/admin/settings?notice=settings-saved-ftp-not")
+	if got := settingsOf(panel, settings.TimeoutSeconds, settings.MaxUploadBytes); got != "3600 10485760" {
+		t.Errorf("after the FTP server did not take them the settings are %q, want them saved", got)
+	}
+	if entries := panel.logged(); entries[len(entries)-1] != (logged{What: "Save Server settings", For: activity.ForServer, StartedBy: "boss", Result: activity.Failed}) {
+		t.Errorf("the save the FTP server did not take is in Activity as %+v", entries[len(entries)-1])
+	}
+	wantAll(t, boss.get("/admin/settings?notice=settings-saved-ftp-not").Body.String(), "Saved. The FTP server did not take the change; see Activity.")
 }
 
 // Rule: a card with one field outside its rule is shown again with the reason under that field,

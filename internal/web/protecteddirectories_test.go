@@ -147,9 +147,10 @@ func TestFindADirectoryPage(t *testing.T) {
 		`<a href="`+findDirectory+`?path=_private">_private</a>`, cellOf("Perm.", "700"), cellOf("Date", "14 May 2026"), `<a href="`+protectFolder+`?path=_private">Protect</a>`,
 		`<a href="`+findDirectory+`?path=admin">admin</a>`, cellOf("Perm.", "755"),
 		`<a href="`+findDirectory+`?path=beta">beta</a>`, cellOf("Date", "2 December 2026"), `<a href="`+protectFolder+`?path=beta">Protect</a>`,
+		`<a href="/user/files/rename?path=domains%2Falice.example.org%2Fpublic_html%2Fbeta">Rename</a>`,
 		"and 2 folders with names the panel cannot protect", "This folder holds more than is listed here.",
 	)
-	wantNone(t, top, "Up a level", "Rename")
+	wantNone(t, top, "Up a level")
 
 	wantInOrder(t, alice.get(findDirectory+"?path=beta%2Farea").Body.String(),
 		`<a class="pf-v6-c-button pf-m-primary" href="`+protectFolder+`?path=beta%2Farea">`, "Protect this directory",

@@ -18,12 +18,15 @@ type TypedConfirm struct {
 	Title string
 	Text  string // what goes, and that it cannot be undone
 	// Word is what has to be typed: accounts.ConfirmationWord of the ticked names.
-	Word     string
-	Error    string   // why the word that was typed is not taken; empty: none was typed yet
-	Confirm  string   // the text on the red button
-	PostsTo  string   // the delete route
-	Ticked   []string // the names the question is about, posted along
-	ListPath string   // the list without the question, where Close and Cancel lead
+	Word    string
+	Error   string   // why the word that was typed is not taken; empty: none was typed yet
+	Confirm string   // the text on the red button
+	PostsTo string   // the delete route
+	Ticked  []string // the names the question is about, posted along
+	// Kept are the other fields of the list's form, such as the folder a file list shows,
+	// posted along.
+	Kept     []HiddenField
+	ListPath string // the list without the question, where Close and Cancel lead
 }
 
 // WordField is the box the word is typed into.

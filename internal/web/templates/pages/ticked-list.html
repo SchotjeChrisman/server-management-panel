@@ -5,6 +5,7 @@
 {{define "content"}}
 {{template "toolbar" .Content.Toolbar}}
 {{template "table" .Content.Table}}
+{{if .Content.Below}}<p class="panel-description panel-below">{{.Content.Below}}</p>{{end}}
 {{if .Content.Confirm.ID}}{{template "confirm-dialog" .Content.Confirm}}{{end}}
 {{if .Content.Asking.Title}}{{template "typed-confirm-dialog" .Content.Asking}}{{end}}
 {{end}}

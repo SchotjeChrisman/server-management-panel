@@ -3,9 +3,11 @@ package web
 import (
 	"context"
 	"errors"
+	"log"
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/activity"
 	"serverpanel/internal/settings"
 )
 
@@ -248,6 +250,7 @@ func (site *site) saveSettings(card settings.Card) levelHandler {
 				return
 			}
 		}
+		before := site.settings.Current()
 		err := site.settings.Save(r.Context(), card, typed)
 		var fieldError *settings.FieldError
 		if errors.As(err, &fieldError) {
@@ -270,9 +273,33 @@ func (site *site) saveSettings(card settings.Card) levelHandler {
 				fail(w, err)
 				return
 			}
+			if changesFTPServer(before, site.settings.Current()) && !site.writeFTPServer(r) {
+				sendOnWithNotice(w, r, adminSettingsPage.Path, noticeSettingsSavedFTPNot)
+				return
+			}
 		}
 		sendOnWithNotice(w, r, adminSettingsPage.Path, noticeSettingsSaved)
 	}
+}
+
+// changesFTPServer says whether a save changed a setting the FTP server takes: Timeout, its
+// TimeoutStalled, and Max file upload size, the most an anonymous visitor may store.
+func changesFTPServer(before, after settings.Values) bool {
+	return before.Number(settings.TimeoutSeconds) != after.Number(settings.TimeoutSeconds) ||
+		before.Number(settings.MaxUploadBytes) != after.Number(settings.MaxUploadBytes)
+}
+
+// writeFTPServer has the FTP server follow the saved settings, as the save's Activity entry with
+// its steps, and says whether it did. The settings stay saved when it did not, and the next
+// change of the FTP server or start of the panel sends them again.
+func (site *site) writeFTPServer(r *http.Request) bool {
+	phrase := activityPhrases[r.Pattern].what
+	watcher := site.watchJobs(r, activity.ForServer, func(string) string { return phrase })
+	if err := site.ftp.WriteServer(r.Context(), watcher); err != nil {
+		log.Printf("the FTP server did not take the saved settings: %v", err)
+		return false
+	}
+	return true
 }
 
 // refuseServerNames is the refusal of a server card whose hostname a site answers on, which

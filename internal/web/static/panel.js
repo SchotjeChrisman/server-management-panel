@@ -28,3 +28,68 @@ for (const dialog of document.querySelectorAll('dialog[open][data-modal]')) {
   dialog.close();
   dialog.showModal();
 }
+
+// Upload files lists the files chosen in its file field, each with its size and "Remove", and
+// marks a file over the limit before anything is sent. Without script the field alone works.
+const sizeUnits = ['KB', 'MB', 'GB'];
+const unitStep = 1024;
+
+// sizeText writes a size as the file manager does: "405 B", "3.4 KB", "212 KB", "10 MB".
+function sizeText(bytes) {
+  if (bytes < unitStep) {
+    return `${bytes} B`;
+  }
+  let number = bytes / unitStep;
+  let unit = 0;
+  while (unit < sizeUnits.length - 1 && Math.round(number) >= unitStep) {
+    number /= unitStep;
+    unit += 1;
+  }
+  const shown = number >= 10 ? Math.round(number).toString() : number.toFixed(1).replace(/\.0$/, '');
+  return `${shown} ${sizeUnits[unit]}`;
+}
+
+function textElement(tag, className, text) {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+
+// withoutFile takes one chosen file out of the field: a FileList cannot be changed, so the field
+// gets a new one with the others.
+function withoutFile(field, removed) {
+  const kept = new DataTransfer();
+  for (const file of field.files) {
+    if (file !== removed) {
+      kept.items.add(file);
+    }
+  }
+  field.files = kept.files;
+  field.dispatchEvent(new Event('change', { bubbles: true }));
+}
+
+function chosenFileLine(field, file) {
+  const line = document.createElement('li');
+  line.className = 'panel-chosen-file';
+  const icon = document.createElement('i');
+  icon.className = 'fas fa-file panel-cell-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  line.append(icon, textElement('span', 'panel-chosen-file__name', file.name));
+  if (file.size > Number(field.dataset.maxBytes)) {
+    line.append(textElement('span', 'panel-chosen-file__too-large', `larger than ${field.dataset.maxText}`));
+  }
+  line.append(textElement('span', 'panel-chosen-file__size', sizeText(file.size)));
+  const remove = textElement('button', 'pf-v6-c-button pf-m-link pf-m-inline', 'Remove');
+  remove.type = 'button';
+  remove.addEventListener('click', () => withoutFile(field, file));
+  line.append(remove);
+  return line;
+}
+
+for (const field of document.querySelectorAll('input[type="file"][data-chosen-files]')) {
+  const list = document.getElementById(field.dataset.chosenFiles);
+  field.addEventListener('change', () => {
+    list.replaceChildren(...Array.from(field.files, (file) => chosenFileLine(field, file)));
+  });
+}

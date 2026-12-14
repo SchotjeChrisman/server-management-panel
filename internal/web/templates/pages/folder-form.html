@@ -1,0 +1,9 @@
+{{/* A form about one folder of the account's home: the folder as a trail from the home folder,
+     then the form. Takes a Page whose Content is a FolderForm. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{template "folder-trail" .Content.Trail}}
+  <div class="pf-v6-l-stack__item">{{template "form" .Content.Form}}</div>
+</div>
+{{end}}

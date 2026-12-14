@@ -15,6 +15,8 @@ const (
 	Checkboxes = "checkboxes"
 	// Switch is a tick drawn as a switch: something that is on or off.
 	Switch = "switch"
+	// Radios are round buttons of which exactly one is chosen, each with a line under it.
+	Radios = "radios"
 	// Sentence is a line of running text with its controls inside it, such as "Blacklist IPs
 	// after [10] failed sign-in attempts".
 	Sentence = "sentence"
@@ -33,8 +35,11 @@ type Form struct {
 	// LinkSubmits are buttons drawn as links that post to their own path whatever the fields
 	// hold: the browser does not check the fields first, since what they do needs none of them.
 	LinkSubmits []Link
-	CancelPath  string // where the Cancel link leads; empty: no Cancel link
-	Links       []Link // other pages, as plain links after the buttons
+	// Reset is the text on a button that puts the fields back as the page was loaded and sends
+	// nothing; empty: no such button.
+	Reset      string
+	CancelPath string // where the Cancel link leads; empty: no Cancel link
+	Links      []Link // other pages, as plain links after the buttons
 	// Hidden are values the form sends along without showing them. A name may come more than
 	// once, as the ticked rows of a list do.
 	Hidden []HiddenField
@@ -48,18 +53,18 @@ func (form Form) ErrorAlert() Alert {
 // Field is the data of the template "field": one group of a form. Name must
 // be unique on the page, because the label finds its control by it.
 type Field struct {
-	Kind  string // Text, Password, Textarea, Select, Checkbox, Checkboxes, Switch or Sentence
+	Kind  string // Text, Password, Textarea, Select, Checkbox, Checkboxes, Switch, Radios or Sentence
 	Name  string // the name the value is posted under; for Checkboxes only the group's id; a Sentence has none
 	Label string // inside a Sentence: the words before the control
 
 	Value   string   // what was typed or chosen; a Password is never shown again
-	Options []Option // Select: the choices
+	Options []Option // Select and Radios: the choices
 	Checked bool     // Checkbox and Switch: ticked; a ticked box posts Name=on
 	Ticks   []Tick   // Checkboxes: the tick boxes
 	// Inputs are the controls of a Sentence, each a Text or a Select with the words before it
 	// as its Label and the words behind it as its After.
 	Inputs []Field
-	After  string // inside a Sentence: the words behind the control
+	After  string // inside a Sentence, and for a Text: the words behind the control
 
 	// Placeholder is what an empty Text box says it takes, such as "example.org"; empty: nothing.
 	Placeholder string
@@ -70,17 +75,18 @@ type Field struct {
 	Error        string // shown under the control in place of Help; empty: none
 	Required     bool
 	Numeric      bool   // Text: holds a whole number, so a phone shows its number keys
-	Disabled     bool   // Text: shown and not changed; the browser posts nothing for it
+	Disabled     bool   // Text and Checkbox: shown and not changed; the browser posts nothing for it
 	Rows         int    // Textarea: the lines it shows before it scrolls; 0 means 4
 	Wide         bool   // spans all columns of the form
 	Autocomplete string // the autocomplete hint for browsers and password managers; empty: none
 	Autofocus    bool   // Text: has the focus when its page or its dialog opens
 }
 
-// Option is one choice of a Select field.
+// Option is one choice of a Select or Radios field.
 type Option struct {
 	Value string
 	Label string
+	Help  string // Radios: the line under the choice; empty: none
 }
 
 // Tick is one tick box of a Checkboxes field. A ticked box posts Name=on.
@@ -93,7 +99,8 @@ type Tick struct {
 // Status is the state of an account, of a switch, of a ticket or of an API token, the priority
 // of a ticket, how an entry of the Activity log ended or how far one of its steps is, who may
 // use an IP address, the kind of a domain pointer and where it leads, whose page a site shows
-// on an error, or what a version of PHP is used for, drawn as a coloured label.
+// on an error, what a version of PHP is used for, or the access of an FTP account, drawn as a
+// coloured label.
 type Status string
 
 const (
@@ -126,6 +133,11 @@ const (
 	ServersPage Status = "Server's page"
 	// DefaultForNewSites is the version of PHP a new site gets.
 	DefaultForNewSites Status = "Default for new sites"
+	// The folders an FTP account works in: the whole home or one folder of its own, a domain's
+	// folder, or the domain's public_ftp.
+	UserAccess   Status = "User"
+	DomainAccess Status = "Domain"
+	FTPAccess    Status = "FTP"
 )
 
 // TickedField is the name under which a table's ticked rows are posted: one
@@ -163,6 +175,9 @@ type Column struct {
 // Row is one row of a Table.
 type Row struct {
 	Key string // what the row's tick box posts, such as the username
+	// CannotBeTicked leaves the row of a table with tick boxes without one, such as a row that
+	// leads up a level.
+	CannotBeTicked bool
 	// Label is what the tick box is called for screen readers after "Select"; empty: the Key.
 	// A key that means nothing to a person, such as a record's number, needs one.
 	Label  string
@@ -195,6 +210,8 @@ type MenuItem struct {
 // Status is set, else links beside each other when Links is set, else a link
 // when Path is set, else plain text.
 type Cell struct {
+	// Icon is the name of a Font Awesome icon in front of the value, such as "folder"; empty: none.
+	Icon   string
 	Text   string
 	Path   string
 	Status Status
@@ -202,9 +219,13 @@ type Cell struct {
 }
 
 // CellLink is one of the links of a Cell that has several, such as "Edit" and "View" of a row.
+// Set exactly one of Path and PostsTo.
 type CellLink struct {
 	Name string
 	Path string
+	// PostsTo is where a link that changes something posts Fields to.
+	PostsTo string
+	Fields  []HiddenField
 	// IsOutside says the link leads out of the panel, to a site: it opens in a new tab.
 	IsOutside bool
 }

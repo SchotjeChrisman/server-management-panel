@@ -39,9 +39,10 @@ const (
 	noticeTicketStatusSaved        = "ticket-status-saved"
 	noticeTicketOptionsSaved       = "ticket-options-saved"
 
-	noticeSettingsSaved      = "settings-saved"
-	noticeTokenRevoked       = "token-revoked"
-	noticeNotificationsSaved = "notifications-saved"
+	noticeSettingsSaved       = "settings-saved"
+	noticeSettingsSavedFTPNot = "settings-saved-ftp-not"
+	noticeTokenRevoked        = "token-revoked"
+	noticeNotificationsSaved  = "notifications-saved"
 
 	noticeIPAdded       = "ip-added"
 	noticeIPsAssigned   = "ips-assigned"
@@ -83,6 +84,21 @@ const (
 	noticePHPDefaultsSaved = "php-defaults-saved"
 
 	noticeEmailSaved = "email-saved"
+
+	noticeFolderCreated = "folder-created"
+	noticeFileSaved     = "file-saved"
+	noticeFileCopied    = "file-copied"
+	noticePermissionSet = "permission-set"
+	noticeFilesMoved    = "files-moved"
+	noticeFilesCopied   = "files-copied"
+	noticeFilesDeleted  = "files-deleted"
+	noticeEntryRenamed  = "renamed"
+	noticeFilesUploaded = "files-uploaded"
+
+	noticeFTPAccountCreated  = "ftp-account-created"
+	noticeFTPAccountModified = "ftp-account-modified"
+	noticeFTPAccountsDeleted = "ftp-accounts-deleted"
+	noticeAnonymousFTPSaved  = "anonymous-ftp-saved"
 )
 
 var notices = map[string]Alert{
@@ -110,9 +126,10 @@ var notices = map[string]Alert{
 	noticeTicketStatusSaved:        {Kind: Success, Title: "Status saved"},
 	noticeTicketOptionsSaved:       {Kind: Success, Title: "Ticket options saved"},
 
-	noticeSettingsSaved:      {Kind: Success, Title: "Settings saved"},
-	noticeTokenRevoked:       {Kind: Success, Title: "Token revoked", Text: "A script that still sends it is refused from now on."},
-	noticeNotificationsSaved: {Kind: Success, Title: "Notification settings saved"},
+	noticeSettingsSaved:       {Kind: Success, Title: "Settings saved"},
+	noticeSettingsSavedFTPNot: {Kind: Warning, Title: "Saved. The FTP server did not take the change; see Activity."},
+	noticeTokenRevoked:        {Kind: Success, Title: "Token revoked", Text: "A script that still sends it is refused from now on."},
+	noticeNotificationsSaved:  {Kind: Success, Title: "Notification settings saved"},
 
 	noticeIPAdded:       {Kind: Success, Title: "Address added"},
 	noticeIPsAssigned:   {Kind: Success, Title: "Addresses assigned", Text: "The reseller can share them among its users or give one to a user."},
@@ -154,6 +171,21 @@ var notices = map[string]Alert{
 	noticePHPDefaultsSaved: {Kind: Success, Title: "Defaults saved", Text: "A new site starts with them. The sites that exist keep their settings."},
 
 	noticeEmailSaved: {Kind: Success, Title: "E-mail address saved"},
+
+	noticeFolderCreated: {Kind: Success, Title: "Folder created"},
+	noticeFileSaved:     {Kind: Success, Title: "File saved"},
+	noticeFileCopied:    {Kind: Success, Title: "File copied"},
+	noticePermissionSet: {Kind: Success, Title: "Permission set"},
+	noticeFilesMoved:    {Kind: Success, Title: "Files moved"},
+	noticeFilesCopied:   {Kind: Success, Title: "Files copied"},
+	noticeFilesDeleted:  {Kind: Success, Title: "Files deleted"},
+	noticeEntryRenamed:  {Kind: Success, Title: "Renamed"},
+	noticeFilesUploaded: {Kind: Success, Title: "Files uploaded"},
+
+	noticeFTPAccountCreated:  {Kind: Success, Title: "FTP account created"},
+	noticeFTPAccountModified: {Kind: Success, Title: "FTP account modified", Text: "It signs in with the password typed."},
+	noticeFTPAccountsDeleted: {Kind: Success, Title: "FTP accounts deleted", Text: "Their folders stay unless they were empty."},
+	noticeAnonymousFTPSaved:  {Kind: Success, Title: "Anonymous FTP settings saved"},
 }
 
 // sendOnWithNotice answers a POST that worked: the browser goes on to the page at path, which

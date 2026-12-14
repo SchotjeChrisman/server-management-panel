@@ -123,6 +123,8 @@ func showErrorUnder(fields []Field, fieldError *accounts.FieldError) bool {
 type Problem struct {
 	Title string
 	Text  string
+	// Back is where the button under the text leads; no Path: back to the panel.
+	Back Link
 }
 
 // refuse answers a request the signed-in account may not make. The answer is the same for an
@@ -142,8 +144,8 @@ func fail(w http.ResponseWriter, err error) {
 	case errors.Is(err, accounts.ErrChangeNotFollowed):
 		log.Printf("a request failed: %v", err)
 		showProblem(w, http.StatusInternalServerError, Problem{
-			Title: "The change is stored, but the sites do not follow it yet",
-			Text:  "The server could not write the sites of the account again. They follow at the account's next change or when the panel starts; until then they answer as before. The log on the server says why.",
+			Title: "The change is stored, but the server does not follow it yet",
+			Text:  "The server could not bring the sites or the FTP accounts of the account in step. They follow at the account's next change or when the panel starts; until then they work as before. The log on the server says why.",
 		})
 		return
 	case errors.Is(err, sites.ErrBusy):

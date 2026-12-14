@@ -13,6 +13,8 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/dns"
+	"serverpanel/internal/files"
+	"serverpanel/internal/ftp"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
@@ -39,6 +41,8 @@ type Parts struct {
 	IPs           *ips.Service
 	Sites         *sites.Service
 	DNS           *dns.Service
+	Files         *files.Manager
+	FTP           *ftp.Service
 	// SiteLogs is where the web server writes the logs of the sites, which the pages read.
 	SiteLogs sitelogs.Folder
 	// PerlModules lists the Perl modules the server has.
@@ -68,6 +72,8 @@ type site struct {
 	ips             *ips.Service
 	sites           *sites.Service
 	dns             *dns.Service
+	files           *files.Manager
+	ftp             *ftp.Service
 	siteLogs        sitelogs.Folder
 	perlModules     *perlmodules.List
 	keepCertificate func(hostnames []string) error
@@ -84,7 +90,7 @@ func NewHandler(parts Parts) http.Handler {
 	site := &site{
 		accounts: parts.Accounts, sessions: parts.Sessions, firstRun: parts.FirstRun, settings: parts.Settings,
 		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity, tokens: parts.Tokens,
-		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
+		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
 		keepCertificate: parts.KeepCertificate, now: parts.Now, setupCodePath: parts.SetupCodePath,
 	}
 	mux := http.NewServeMux()
@@ -202,16 +208,29 @@ func comesFromElsewhere(r *http.Request) bool {
 	})
 }
 
-// maxBodyBytes is the largest request body the panel reads.
+// maxBodyBytes is the largest request body the panel reads, but for the routes in ownBodyCaps
+// and the upload.
 const maxBodyBytes = 64 << 10
 
-// capBody refuses a request whose body is over maxBodyBytes, is a form that cannot be read, or
+// ownBodyCaps are the routes that read more than maxBodyBytes, with the cap each has instead.
+var ownBodyCaps = map[string]int64{editPath: editBodyBytes}
+
+// capBody refuses a request whose body is over its cap, is a form that cannot be read, or
 // says one thing twice.
 // The form is read here, so a handler never sees half of one: it takes its fields from
-// r.PostFormValue, which holds what the body carried and nothing from the address.
+// r.PostFormValue, which holds what the body carried and nothing from the address. An upload is
+// the exception: its handler reads its body as it comes, under caps of its own.
 func capBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+		if isUpload(r) {
+			if saysOneThingTwice(r) {
+				answerUnreadable(w)
+				return
+			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, bodyCapOf(r))
 		err := r.ParseForm()
 		if err == nil {
 			// A body that is not a form was not read by ParseForm. Reading it to its end makes
@@ -220,15 +239,34 @@ func capBody(next http.Handler) http.Handler {
 		}
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			http.Error(w, "The request is larger than the panel reads.", http.StatusRequestEntityTooLarge)
+			answerTooLarge(w)
 			return
 		}
 		if err != nil || saysOneThingTwice(r) {
-			http.Error(w, "The request cannot be read.", http.StatusBadRequest)
+			answerUnreadable(w)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+func isUpload(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == uploadPath
+}
+
+func bodyCapOf(r *http.Request) int64 {
+	if limit, hasOwnCap := ownBodyCaps[r.URL.Path]; hasOwnCap {
+		return limit
+	}
+	return maxBodyBytes
+}
+
+func answerTooLarge(w http.ResponseWriter) {
+	http.Error(w, "The request is larger than the panel reads.", http.StatusRequestEntityTooLarge)
+}
+
+func answerUnreadable(w http.ResponseWriter) {
+	http.Error(w, "The request cannot be read.", http.StatusBadRequest)
 }
 
 // saysOneThingTwice reports whether a request that changes something gives a field more than
