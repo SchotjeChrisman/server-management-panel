@@ -147,7 +147,39 @@ check "sendmail is Exim" test "$(readlink --canonicalize /usr/sbin/sendmail)" = 
 check "panel-root may queue mail (ReadWritePaths /var/spool/exim4)" unit_has panel-root.service ReadWritePaths \
     /var/spool/exim4
 
+acme=/var/lib/server-panel-acme
+
+check "certbot is installed" test -x /usr/bin/certbot
+check "ProFTPD's mod_tls is installed" test -e /usr/lib/proftpd/mod_tls.so
+check "Apache's module ssl is on" a2query -m ssl
+check "Apache listens on port 443" sh -c 'ss --listening --tcp --numeric | grep --quiet ":443 "'
+check "Apache serves the challenge folder (server-panel-acme.conf is on)" a2query -c server-panel-acme
+check "panel-acme can log in nowhere" test "$(getent passwd panel-acme | cut --delimiter : --fields 7)" = \
+    /usr/sbin/nologin
+check "The store of certificates is root's alone" is_folder_of root:root 700 /etc/server-panel/certificates
+for folder in sites server panel; do
+    check "The store's folder $folder is root's alone" is_folder_of root:root 700 \
+        "/etc/server-panel/certificates/$folder"
+done
+check "The panel's copy of its pair is for root and panel" is_folder_of root:panel 750 /etc/server-panel/panel-tls
+check "The FTP server's pair is root's alone" is_folder_of root:root 700 /etc/proftpd/server-panel/tls
+check "certbot's settings are root's, readable for all" is_file_of root:root 644 /etc/server-panel/acme/cli.ini
+check "certbot's settings name the webroot" grep --quiet --line-regexp --fixed-strings -- \
+    "webroot-path = $acme/webroot" /etc/server-panel/acme/cli.ini
+check "$acme is root's" is_folder_of root:root 755 "$acme"
+check "certbot's account is panel-acme's alone" is_folder_of panel-acme:panel-acme 700 "$acme/config"
+check "certbot's work files are panel-acme's alone" is_folder_of panel-acme:panel-acme 700 "$acme/work"
+check "certbot's log is panel-acme's alone" is_folder_of panel-acme:panel-acme 700 /var/log/server-panel-acme
+for folder in webroot webroot/.well-known webroot/.well-known/acme-challenge; do
+    check "$folder is panel-acme's and readable for Apache" is_folder_of panel-acme:panel-acme 755 "$acme/$folder"
+done
+check "certbot reads the request and writes nothing beside it" is_folder_of root:panel-acme 750 "$acme/request"
+check "certbot writes the certificate into out" is_folder_of root:panel-acme 770 "$acme/request/out"
+check "certbot runs as panel-acme" unit_has server-panel-acme.service User panel-acme
+check "certbot runs on the request file" unit_has server-panel-acme.service ExecStart "$acme/request/request.pem"
+check "panel-root may write certbot's request folder" unit_has panel-root.service ReadWritePaths "-$acme/request"
+
 if [ "$failures" -gt 0 ]; then
     exit 1
 fi
-echo "The web server, the name server, the FTP server, the database server and the mail servers are installed as the panel expects."
+echo "The web server, the name server, the FTP server, the database server, the mail servers and certbot are installed as the panel expects."

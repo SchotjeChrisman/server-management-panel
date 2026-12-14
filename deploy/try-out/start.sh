@@ -8,6 +8,7 @@ image=localhost/server-panel-try
 container=server-panel-try
 port=2222
 hostname=server-panel.dev.internal
+acme_contact="admin@$hostname"
 setup_code=/var/lib/server-panel/setup-code
 seconds_to_wait=60
 
@@ -69,6 +70,10 @@ wait_for_servers
 podman exec --interactive "$container" sh -s <deploy/install-ftp-server.sh
 podman exec --interactive "$container" sh -s <deploy/install-database-server.sh
 podman exec --interactive "$container" sh -s <deploy/install-mail-server.sh
+podman exec "$container" /root/server-panel/install-certificates.sh "$acme_contact"
+# certbot asks pebble in place of Let's Encrypt (Containerfile), whose certificate it cannot check.
+podman exec "$container" sh -c \
+    "printf '%s\n' 'server = https://localhost:14000/dir' 'no-verify-ssl = true' >>/etc/server-panel/acme/cli.ini"
 podman exec --interactive "$container" sh -s <deploy/try-out/check-install.sh
 
 echo "The panel answers on port $port of this machine, on all its addresses, under one name:"

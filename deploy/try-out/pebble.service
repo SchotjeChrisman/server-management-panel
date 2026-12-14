@@ -1,0 +1,15 @@
+# The try-out image only: pebble, a small test server that speaks Let's Encrypt's protocol, so that
+# certbot gets real certificates in the container without the internet. start.sh points certbot's
+# cli.ini at it. pebble-config.json has it check the names on port 80, as Let's Encrypt does, and
+# issue certificates for 90 days. It forgets everything when it stops, its own CA included.
+[Unit]
+Description=Pebble, the try-out's stand-in for Let's Encrypt
+
+[Service]
+ExecStart=/usr/bin/pebble -config /etc/pebble/pebble-config.json
+# As shipped it waits up to 15 seconds before each check and refuses 5% of the nonces at random;
+# a try-out run is to give the same answer every time.
+Environment=PEBBLE_VA_NOSLEEP=1 PEBBLE_WFE_NONCEREJECT=0
+
+[Install]
+WantedBy=multi-user.target

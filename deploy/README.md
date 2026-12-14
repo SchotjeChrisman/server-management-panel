@@ -2,7 +2,8 @@
 
 What is here:
 
-- `server-panel.conf`: a sysusers.d file. It makes the system user `panel` and the group `panel-accounts`.
+- `server-panel.conf`: a sysusers.d file. It makes the system users `panel` and `panel-acme` and the group
+  `panel-accounts`.
 - `panel-root.service`: the root service. It runs as root, as far restricted as useradd and userdel allow.
 - `panel-web.service`: the web program. It runs as `panel` and listens on 127.0.0.1:2222, over HTTPS.
 - `listen-on-all-addresses.conf`: a drop-in for `panel-web.service` that opens the panel to the network.
@@ -15,6 +16,10 @@ What is here:
   extensions for the sites.
 - `install-mail-server.sh`: installs Exim 4.99, Dovecot 2.4 and SpamAssassin 4.0, the mail servers of the accounts,
   and makes them run on the panel's own configuration.
+- `install-certificates.sh`: switches on Apache's `mod_ssl`, installs ProFTPD's `mod_tls` and certbot, the client
+  of Let's Encrypt, and sets up the places the panel keeps its certificates and keys in.
+- `server-panel-acme.service`: certbot's unit, which panel-root starts for one certificate request at a time. It
+  runs as `panel-acme` and reads no key.
 - `try-out/`: an Ubuntu 26.04 container with systemd to try the panel in.
 - `release/`: the scripts GitHub Actions runs to build a release (`.github/workflows/release.yml`).
 
@@ -49,6 +54,7 @@ Then, on the server, as root, inside that folder:
     ./install-ftp-server.sh
     ./install-database-server.sh
     ./install-mail-server.sh
+    ./install-certificates.sh admin@example.com
 
 `install-web-server.sh` takes Apache, PHP-FPM 8.5, suexec and logrotate from Ubuntu's archive, switches on the
 Apache modules the sites need, switches off Ubuntu's default site, its `/cgi-bin/` for every site and the
@@ -95,6 +101,20 @@ is set, and until the script has run, the mail pages list their rows and refuse 
 e-mail, and accounts and domains are created, suspended and deleted as before. The mail servers listen on port 25
 (mail from other servers), 587 (mail programs), 143 and 993 (IMAP) and 110 and 995 (POP3).
 
+`install-certificates.sh <e-mail address>` takes certbot and `proftpd-mod-crypto` (ProFTPD's `mod_tls`) from
+Ubuntu's archive, switches on Apache's `ssl` module, adds the user `panel-acme` from `server-panel.conf`, and makes
+the store of certificates `/etc/server-panel/certificates` (root's alone), the folder of the panel's own pair
+`/etc/server-panel/panel-tls`, the folder of the FTP server's pair `/etc/proftpd/server-panel/tls` and certbot's
+folders under `/var/lib/server-panel-acme` and `/var/log/server-panel-acme`. It writes certbot's settings
+`/etc/server-panel/acme/cli.ini`, installs `server-panel-acme.service`, lets Apache serve Let's Encrypt's
+challenge files from one folder under every site's name (`server-panel-acme.conf` in `conf-available`), and
+restarts Apache and the panel, whose start writes every site and the FTP and mail files anew. Run it once, after
+`install-mail-server.sh`, from this folder: it installs the two files beside it. Until it has run the sites answer
+on port 80 only, the SSL pages refuse Let's Encrypt, and FTP is not encrypted. Ports 80 and 443 must be reachable
+from outside: Let's Encrypt checks every name on port 80. Running the script agrees to Let's Encrypt's Subscriber
+Agreement in the name of whoever runs it, and the address becomes the contact of the server's account at Let's
+Encrypt, which certbot registers at its first request.
+
 The panel now answers on the server itself only, over HTTPS. To reach it from your own machine:
 
     ssh -L 2222:127.0.0.1:2222 root@the-server
@@ -127,10 +147,10 @@ The panel is now at https://panel.example.com:2222/ on every address of the serv
 
 ### The certificate
 
-The panel keeps a self-signed certificate in `/var/lib/server-panel/tls/` and renews it itself; browsers
-warn about it. To use a certificate of your own, put it there as `cert.pem` with its key as `key.pem`,
-both owned by `panel` with mode 0600, and restart panel-web. It answers for the names it covers while
-it is in date; for anything else the self-signed one answers.
+The panel makes a self-signed certificate at every start, keeps it in memory only and renews it itself;
+browsers warn about it. To use a certificate of your own, put it in `/var/lib/server-panel/tls/` as
+`cert.pem` with its key as `key.pem`, both owned by `panel` with mode 0600, and restart panel-web. It
+answers for the names it covers while it is in date; for anything else the self-signed one answers.
 
 Good to know:
 
@@ -153,9 +173,11 @@ code. Running it again replaces the container, so the accounts made in it are go
 
 The image is installed with the same steps as a real server (see `try-out/Containerfile`), the drop-in that
 opens the panel to the network included, so that the published port reaches it. The script's last steps run
-`install-ftp-server.sh`, `install-database-server.sh`, `install-mail-server.sh` and then `try-out/check-install.sh`
-in the container, which fails when the web server, the name server, the FTP server, the database server or the
-mail servers are not set up as the panel expects. The image also has `dig`, to ask the name
+`install-ftp-server.sh`, `install-database-server.sh`, `install-mail-server.sh`, `install-certificates.sh` and then
+`try-out/check-install.sh` in the container, which fails when the web server, the name server, the FTP server, the
+database server, the mail servers or certbot are not set up as the panel expects. In the container certbot asks
+`pebble` (`try-out/pebble.service`), a small test server that speaks Let's Encrypt's protocol and checks the names
+on port 80 of the container, so certificates come without the internet; a real install has no pebble. The image also has `dig`, to ask the name
 server from inside the container, and starts ProFTPD from a copy of its program; `try-out/try-out-proftpd.conf`
 says why.
 
@@ -163,6 +185,12 @@ says why.
 reseller and user, the mail servers over IMAP, POP3 and SMTP from a second machine it adds inside the container,
 and the panel's own mail. It prints "held" or "BROKEN" for each check and needs `curl`, `perl` and `nsenter` on
 this machine. It changes the container as a test does, so run `start.sh` again afterwards for a clean panel.
+
+`try-out/walk-certificates.sh` does the same for the certificates milestone: certificates from `pebble` through
+SSL certificates and Add another domain, their renewal by the hourly look, pasted certificates, a certificate
+request and CA certificates, the redirect to HTTPS, the brakes, the hostname's certificates on the panel, the mail
+servers and FTP over TLS, suspension, deletion, and where keys lie. It needs `curl` and `nsenter` on this machine,
+and copies `try-out/sql`, a small program that puts the clock of a row forward, into the container.
 
 A shell in the container: `podman exec -it server-panel-try bash`.
 

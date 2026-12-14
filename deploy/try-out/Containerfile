@@ -53,6 +53,25 @@ RUN apt-get update \
         spamassassin spamd \
     && rm -rf /var/lib/apt/lists/*
 
+# The certificates' packages likewise, and pebble, which stands in for Let's Encrypt here
+# (try-out/pebble.service); a real install has no pebble. Its own certificate is for localhost,
+# where certbot reaches it.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --yes certbot proftpd-mod-crypto pebble \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir /etc/pebble \
+    && openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
+        -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+        -keyout /etc/pebble/key.pem -out /etc/pebble/cert.pem
+COPY --chmod=0644 try-out/pebble-config.json /etc/pebble/
+COPY --chmod=0644 try-out/pebble.service /etc/systemd/system/
+RUN systemctl enable pebble.service
+
+# install-certificates.sh restarts services, so start.sh runs it in the started container, from
+# here, with the two files it installs beside it.
+COPY --chmod=0755 install-certificates.sh /root/server-panel/
+COPY --chmod=0644 server-panel.conf server-panel-acme.service /root/server-panel/
+
 COPY --chmod=0755 build/panel-root build/panel-web /usr/local/bin/
 
 # Opened to the network as README.md does it, so that the published port reaches the panel.
