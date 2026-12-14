@@ -1,17 +1,14 @@
 package rootservice
 
 import (
-	"crypto/tls"
 	"io/fs"
 	"os"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"serverpanel/internal/mailserver"
 	"serverpanel/internal/rootapi"
-	"serverpanel/internal/tlscert"
 )
 
 const mailHostname = "server.example.net"
@@ -23,7 +20,8 @@ var (
 	dovecotReload = []string{"/usr/bin/systemctl", "reload-or-restart", "dovecot.service"}
 )
 
-// mailSystem is a machine after the mail server's install step.
+// mailSystem is a machine after the mail server's install step, with the server's pair handed to
+// the mail servers.
 func mailSystem(t *testing.T) (*job, *fakeSystem) {
 	t.Helper()
 	system := twoAccounts()
@@ -34,21 +32,13 @@ func mailSystem(t *testing.T) (*job, *fakeSystem) {
 			t.Fatal(err)
 		}
 	}
+	writeFile(t, job.path(mailCertificateFile), "the server's certificate\n")
+	writeFile(t, job.path(mailKeyFile), "the server's key\n")
 	return job, system
 }
 
 func mailServerFields() rootapi.MailServerFields {
 	return rootapi.MailServerFields{Hostname: mailHostname}
-}
-
-// mailCertificateOf loads the mail servers' pair, which must be one whose key fits.
-func mailCertificateOf(t *testing.T, job *job) tls.Certificate {
-	t.Helper()
-	pair, err := tls.LoadX509KeyPair(job.path(mailCertificateFile), job.path(mailKeyFile))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return pair
 }
 
 func checkNoNewMailFiles(t *testing.T, job *job) {
@@ -74,13 +64,7 @@ func TestWriteMailServerWritesBothConfigurationsTestsThemAndReloads(t *testing.T
 	if file := readFile(t, job.path(mailHostnameFile)); file != mailHostname+"\n" {
 		t.Errorf("the hostname file holds %q", file)
 	}
-	pair := mailCertificateOf(t, job)
-	if !slices.Equal(pair.Leaf.DNSNames, []string{mailHostname}) {
-		t.Errorf("the certificate is for %q, want the hostname alone", pair.Leaf.DNSNames)
-	}
-	wantModes := map[string]fs.FileMode{
-		eximConfigurationFile: 0o644, dovecotConfigurationFile: 0o640, mailHostnameFile: 0o640, mailCertificateFile: 0o644, mailKeyFile: 0o640,
-	}
+	wantModes := map[string]fs.FileMode{eximConfigurationFile: 0o644, dovecotConfigurationFile: 0o640, mailHostnameFile: 0o640}
 	for file, want := range wantModes {
 		if mode := modeOf(t, job.path(file)); mode != want {
 			t.Errorf("%s has mode %v, want %v", file, mode, want)
@@ -88,8 +72,6 @@ func TestWriteMailServerWritesBothConfigurationsTestsThemAndReloads(t *testing.T
 	}
 	// Each group is given to the new file, before it is renamed into place.
 	wantGroups := []string{
-		job.path(mailKeyFile) + ".new Debian-exim",
-		job.path(mailCertificateFile) + ".new Debian-exim",
 		job.path(eximConfigurationFile) + ".new root",
 		job.path(dovecotConfigurationFile) + ".new dovecot",
 		job.path(mailHostnameFile) + ".new Debian-exim",
@@ -103,69 +85,28 @@ func TestWriteMailServerWritesBothConfigurationsTestsThemAndReloads(t *testing.T
 	checkNoNewMailFiles(t, job)
 }
 
-func TestWriteMailServerKeepsAPairThatStillHolds(t *testing.T) {
-	job, _ := mailSystem(t)
-	ask(t, job, rootapi.WriteMailServer, mailServerFields())
-	certificate := readFile(t, job.path(mailCertificateFile))
-	key := readFile(t, job.path(mailKeyFile))
-
-	ask(t, job, rootapi.WriteMailServer, mailServerFields())
-
-	if readFile(t, job.path(mailCertificateFile)) != certificate || readFile(t, job.path(mailKeyFile)) != key {
-		t.Error("the pair was made again, want it kept")
-	}
-}
-
-func TestWriteMailServerMakesANewPairWhenTheOldOneNoLongerHolds(t *testing.T) {
-	writePair := func(t *testing.T, job *job, hostname string, madeAt time.Time) {
-		t.Helper()
-		certificatePEM, keyPEM, err := tlscert.NewPair([]string{hostname}, nil, madeAt)
-		if err != nil {
-			t.Fatal(err)
-		}
-		writeFile(t, job.path(mailCertificateFile), string(certificatePEM))
-		writeFile(t, job.path(mailKeyFile), string(keyPEM))
-	}
-	tests := map[string]func(t *testing.T, job *job){
-		"another hostname": func(t *testing.T, job *job) {
-			writePair(t, job, "old.example.net", time.Now())
-		},
-		"ends within 30 days": func(t *testing.T, job *job) {
-			writePair(t, job, mailHostname, time.Now().Add(-340*24*time.Hour))
-		},
-		"no key": func(t *testing.T, job *job) {
-			writePair(t, job, mailHostname, time.Now())
-			if err := os.Remove(job.path(mailKeyFile)); err != nil {
+// Rule: write_mail_server makes no pair of its own. It answers missing while the server's pair
+// has not been handed to the mail servers, and touches nothing then; a pair that is there stays
+// as it is.
+func TestWriteMailServerWithoutTheServersPairIsMissing(t *testing.T) {
+	for _, file := range []string{mailCertificateFile, mailKeyFile} {
+		t.Run(file, func(t *testing.T) {
+			job, _ := mailSystem(t)
+			if err := os.Remove(job.path(file)); err != nil {
 				t.Fatal(err)
 			}
-		},
-		"a key of another pair": func(t *testing.T, job *job) {
-			writePair(t, job, mailHostname, time.Now())
-			certificate := readFile(t, job.path(mailCertificateFile))
-			writePair(t, job, mailHostname, time.Now())
-			writeFile(t, job.path(mailCertificateFile), certificate)
-		},
-		"not a certificate": func(t *testing.T, job *job) {
-			writeFile(t, job.path(mailCertificateFile), "not a certificate\n")
-			writeFile(t, job.path(mailKeyFile), "not a key\n")
-		},
-	}
-	for about, prepare := range tests {
-		t.Run(about, func(t *testing.T) {
-			job, _ := mailSystem(t)
-			prepare(t, job)
-			before := readFile(t, job.path(mailCertificateFile))
+			before := filesOf(t, job)
 
-			ask(t, job, rootapi.WriteMailServer, mailServerFields())
+			wantCode(t, job, rootapi.WriteMailServer, mailServerFields(), rootapi.CodeMissing)
 
-			if readFile(t, job.path(mailCertificateFile)) == before {
-				t.Fatal("the certificate was kept, want a new one")
-			}
-			leaf := mailCertificateOf(t, job).Leaf
-			if !slices.Equal(leaf.DNSNames, []string{mailHostname}) || time.Until(leaf.NotAfter) < 360*24*time.Hour {
-				t.Errorf("the new certificate is for %q until %v", leaf.DNSNames, leaf.NotAfter)
-			}
+			checkNothingWasDone(t, job, before)
 		})
+	}
+
+	job, _ := mailSystem(t)
+	ask(t, job, rootapi.WriteMailServer, mailServerFields())
+	if readFile(t, job.path(mailCertificateFile)) != "the server's certificate\n" || readFile(t, job.path(mailKeyFile)) != "the server's key\n" {
+		t.Error("write_mail_server changed the server's pair")
 	}
 }
 

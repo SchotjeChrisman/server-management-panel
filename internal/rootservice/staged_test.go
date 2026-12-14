@@ -86,7 +86,7 @@ func changeThreeSites(t *testing.T, job *job) {
 	ask(t, job, rootapi.WriteSite, changed)
 	changed.Subdomains = []string{"blog"}
 	ask(t, job, rootapi.WriteSite, changed)
-	ask(t, job, rootapi.WriteSite, rootapi.SiteFields{Username: alice, Domain: "new.example", Address: address})
+	ask(t, job, rootapi.WriteSite, rootapi.SiteFields{Username: alice, Domain: "new.example", Address: address, Certificate: rootapi.CertificateServer})
 	ask(t, job, rootapi.RemoveSite, rootapi.DomainFields{Username: bob, Domain: bobDomain})
 }
 
@@ -95,7 +95,7 @@ func loadTwoSites(t *testing.T) (*job, *fakeSystem) {
 	system := twoAccounts()
 	job := newJob(t, system)
 	ask(t, job, rootapi.WriteSite, aliceSite())
-	ask(t, job, rootapi.WriteSite, rootapi.SiteFields{Username: bob, Domain: bobDomain, Address: address})
+	ask(t, job, rootapi.WriteSite, rootapi.SiteFields{Username: bob, Domain: bobDomain, Address: address, Certificate: rootapi.CertificateServer})
 	ask(t, job, rootapi.ReloadWebServer, rootapi.NoFields{})
 	system.commands = nil
 	return job, system

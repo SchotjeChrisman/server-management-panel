@@ -58,6 +58,8 @@ type Command struct {
 	Program   string
 	Arguments []string
 	Input     string
+	// Timeout replaces how long the program may run, when it is not zero.
+	Timeout time.Duration
 }
 
 // programTimeout is how long a program may run before it is killed.
@@ -190,7 +192,11 @@ func (host Host) SetOwner(path, username string) error {
 
 // Run starts the program directly, never through a shell, and waits for it.
 func (host Host) Run(command Command) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), host.programTimeout())
+	timeout := host.programTimeout()
+	if command.Timeout != 0 {
+		timeout = command.Timeout
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	process := exec.CommandContext(ctx, command.Program, command.Arguments...)
 	process.Env = commandEnvironment
@@ -198,7 +204,7 @@ func (host Host) Run(command Command) ([]byte, error) {
 	process.WaitDelay = pipesWait
 	output, err := process.CombinedOutput()
 	if ctx.Err() != nil {
-		return output, fmt.Errorf("%s: stopped, it ran longer than %s", command.Program, host.programTimeout())
+		return output, fmt.Errorf("%s: stopped, it ran longer than %s", command.Program, timeout)
 	}
 	if err != nil {
 		return output, fmt.Errorf("%s: %w", command.Program, err)

@@ -85,6 +85,15 @@ var operations = map[rootapi.Operation]operation{
 	rootapi.RemoveMailDomain:       coded(changing((*job).removeMailDomain)),
 	rootapi.ReadMailUsage:          coded(reading((*job).readMailUsage)),
 	rootapi.SendMail:               coded(changing((*job).sendMail)),
+	// It changes the system and answers with what it kept.
+	rootapi.KeepServerCertificate: coded(reading((*job).keepServerCertificate)),
+	// They change the store and answer with what it holds then.
+	rootapi.MakeSelfSignedCertificate: coded(reading((*job).makeSelfSignedCertificate)),
+	rootapi.MakeCertificateRequest:    coded(reading((*job).makeCertificateRequest)),
+	rootapi.StoreCertificate:          coded(reading((*job).storeCertificate)),
+	rootapi.StoreCACertificates:       coded(reading((*job).storeCACertificates)),
+	rootapi.RemoveCertificate:         coded(changing((*job).removeCertificate)),
+	rootapi.ReadCertificate:           coded(reading((*job).readCertificate)),
 }
 
 // operate runs one request.

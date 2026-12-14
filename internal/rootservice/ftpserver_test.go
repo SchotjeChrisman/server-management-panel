@@ -47,14 +47,19 @@ func TestFTPServerFileAgainstGoldenFiles(t *testing.T) {
 	tests := []struct {
 		golden string
 		fields rootapi.FTPServerFields
+		hasTLS bool
 	}{
-		{"proftpd-without-anonymous.conf", rootapi.FTPServerFields{StallSeconds: 600, AnonymousUploadBytes: 10485760}},
-		{"proftpd-one-without-upload.conf", aliceFTPServer()},
-		{"proftpd-two-with-upload.conf", twoWithUpload},
+		{"proftpd-without-anonymous.conf", rootapi.FTPServerFields{StallSeconds: 600, AnonymousUploadBytes: 10485760}, false},
+		{"proftpd-one-without-upload.conf", aliceFTPServer(), false},
+		{"proftpd-two-with-upload.conf", twoWithUpload, false},
+		{"proftpd-tls.conf", aliceFTPServer(), true},
 	}
 	for _, test := range tests {
 		t.Run(test.golden, func(t *testing.T) {
 			job, system := ftpSystem(t)
+			if test.hasTLS {
+				prepareFTPTLS(t, job)
+			}
 
 			ask(t, job, rootapi.WriteFTPServer, test.fields)
 
@@ -67,6 +72,52 @@ func TestFTPServerFileAgainstGoldenFiles(t *testing.T) {
 				t.Errorf("ran %q, want the test and then the reload", commands)
 			}
 			checkNoNewFTPServerFile(t, job)
+		})
+	}
+}
+
+// prepareFTPTLS makes what the certificates' install step leaves for the FTP server: mod_tls and
+// the folder of its copy of the server's pair.
+func prepareFTPTLS(t *testing.T, job *job) {
+	t.Helper()
+	writeFile(t, job.path(ftpTLSModule), "")
+	if err := os.MkdirAll(job.path(ftpCertificateFolder), 0o700); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Rule: the FTP server is written with TLS, required for every session, only when it has mod_tls
+// and the folder of its pair; with either missing it is written without.
+func TestWriteFTPServerRequiresTLSOnlyWhenItCanServeIt(t *testing.T) {
+	tests := []struct {
+		about                string
+		hasModule, hasFolder bool
+		wantsTLS             bool
+	}{
+		{"mod_tls and the folder", true, true, true},
+		{"no mod_tls", false, true, false},
+		{"no folder", true, false, false},
+	}
+	for _, test := range tests {
+		t.Run(test.about, func(t *testing.T) {
+			job, _ := ftpSystem(t)
+			if test.hasModule {
+				writeFile(t, job.path(ftpTLSModule), "")
+			}
+			if test.hasFolder {
+				if err := os.MkdirAll(job.path(ftpCertificateFolder), 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			ask(t, job, rootapi.WriteFTPServer, aliceFTPServer())
+
+			content := ftpServerFileOf(t, job)
+			for _, line := range []string{"LoadModule mod_tls.c\n", "  TLSRequired on\n"} {
+				if hasLine := strings.Contains(content, line); hasLine != test.wantsTLS {
+					t.Errorf("has %q: %v, want %v", line, hasLine, test.wantsTLS)
+				}
+			}
 		})
 	}
 }

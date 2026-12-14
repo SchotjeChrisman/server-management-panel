@@ -1,61 +1,72 @@
 {{- /*
 The site file of one domain: the domain's own site, one site per subdomain and one per pointer
-that is no alias. Every value comes from a request that passed the rules of package siterules,
-which let in no quote, backslash, line break or "${".
+that is no alias, each once per port. With the redirect to https, a site on port 80 sends the
+names the domain's pair covers to https and is written whole once more for the others. Every
+value comes from a request that passed the rules of package siterules, which let in no quote,
+backslash, line break or "${". Every redirect leaves the challenge path to the alias of the
+certificates' install step, so that Let's Encrypt reaches it under every name.
 */ -}}
 # Written by the server panel for account {{.Username}}. A change made by hand is overwritten.
-<VirtualHost {{.Address}}:80>
-    ServerName {{.Domain}}
-    ServerAlias www.{{.Domain}}{{range .AliasPointers}} {{.}} www.{{.}}{{end}}
-{{- if not .IsSuspended}}
-    DocumentRoot "{{.PublicFolder}}"
+{{- range $host := .Hosts}}
+<VirtualHost {{$.Address}}:{{$host.Port.Number}}>
+    ServerName {{$host.ServerName}}
+{{- with $host.ServerAliases}}
+    ServerAlias {{.}}
 {{- end}}
-    ErrorLog {{.LogsFolder}}/error.log
-    CustomLog {{.LogsFolder}}/access.log combined
-{{- if .IsSuspended}}
-    Redirect 503 /
-{{- else}}
-{{- if .HasCGI}}
-    SuexecUserGroup {{.Username}} {{.Username}}
-    ScriptAlias /cgi-bin/ "{{.PublicFolder}}/cgi-bin/"
-{{- end}}
-{{- range .Redirects}}
-    RedirectMatch {{.Code}} "{{.Pattern}}" "{{.Destination}}"
-{{- end}}
-{{- template "folders" .}}
-{{- end}}
-</VirtualHost>
-{{- range .Subdomains}}
-<VirtualHost {{$.Address}}:80>
-    ServerName {{.}}.{{$.Domain}}
+{{- template "tls" $host.Port}}
 {{- if not $.IsSuspended}}
-    DocumentRoot "{{$.PublicFolder}}/{{.}}"
+    DocumentRoot "{{$.PublicFolder}}{{with $host.Subdomain}}/{{.}}{{end}}"
 {{- end}}
-    ErrorLog {{$.LogsFolder}}/{{.}}.error.log
-    CustomLog {{$.LogsFolder}}/{{.}}.access.log combined
+    ErrorLog {{$.LogsFolder}}/{{with $host.Subdomain}}{{.}}.{{end}}error.log
+    CustomLog {{$.LogsFolder}}/{{with $host.Subdomain}}{{.}}.{{end}}access.log combined
 {{- if $.IsSuspended}}
-    Redirect 503 /
+    RedirectMatch 503 "^{{challengeLookAhead}}"
+{{- else if $host.HTTPSRedirectCode}}
+    <LocationMatch "^{{challengeLookAhead}}">
+        Redirect {{$host.HTTPSRedirectCode}} "https://%{SERVER_NAME}%{REQUEST_URI}"
+    </LocationMatch>
 {{- else}}
 {{- if $.HasCGI}}
     SuexecUserGroup {{$.Username}} {{$.Username}}
+{{- end}}
+{{- if not $host.Subdomain}}
+{{- if $.HasCGI}}
+    ScriptAlias /cgi-bin/ "{{$.PublicFolder}}/cgi-bin/"
+{{- end}}
+{{- range $.Redirects}}
+    RedirectMatch {{.Code}} "{{.Pattern}}" "{{.Destination}}"
+{{- end}}
 {{- end}}
 {{- template "folders" $}}
 {{- end}}
 </VirtualHost>
 {{- end}}
-{{- range .RedirectingPointers}}
-<VirtualHost {{$.Address}}:80>
-    ServerName {{.}}
-    ServerAlias www.{{.}}
+{{- range $pointer := .RedirectingPointers}}
+{{- range $port := $.Ports}}
+<VirtualHost {{$.Address}}:{{$port.Number}}>
+    ServerName {{$pointer}}
+    ServerAlias www.{{$pointer}}
+{{- template "tls" $port}}
     ErrorLog {{$.LogsFolder}}/error.log
     CustomLog {{$.LogsFolder}}/access.log combined
 {{- if $.IsSuspended}}
-    Redirect 503 /
+    RedirectMatch 503 "^{{challengeLookAhead}}"
 {{- else}}
-    Redirect 301 / http://{{$.Domain}}/
+    RedirectMatch 301 "^{{challengeLookAhead}}/(.*)$" "{{$port.Scheme}}://{{$.Domain}}/$1"
 {{- end}}
 </VirtualHost>
 {{- end}}
+{{- end}}
+{{/*
+The two lines a site on port 443 has beyond its twin on port 80. The one file holds key,
+certificate and CA certificates, so a new pair is one rename and the three never disagree.
+*/ -}}
+{{define "tls"}}
+{{- if .PairFile}}
+    SSLEngine on
+    SSLCertificateFile {{.PairFile}}
+{{- end}}
+{{- end -}}
 {{/*
 The <Directory> blocks of the domain. Every site of the file gets them word for word: a block
 inside one site does not count for another. A .htaccess may hold only the directives of

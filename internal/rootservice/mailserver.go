@@ -1,16 +1,13 @@
 package rootservice
 
 import (
-	"crypto/tls"
 	"errors"
 	"io/fs"
 	"os"
-	"time"
 
 	"serverpanel/internal/mailserver"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/siterules"
-	"serverpanel/internal/tlscert"
 )
 
 const (
@@ -27,6 +24,9 @@ var (
 	// to the output alone, as the other services' do.
 	errMailServerNotAccepted = errors.New("The mail server did not accept the change. Nothing was changed.")
 	errNoMailHostname        = errors.New("the hostname breaks the hostname rule")
+	// errNoMailCertificate asks for keep_server_certificate first, which hands the mail servers
+	// the server's pair.
+	errNoMailCertificate = errors.New("the mail servers' certificate is not there yet")
 )
 
 // mailConfiguration is one of the two configuration files, which are tested before either of them
@@ -49,14 +49,14 @@ func (job *job) writeMailServer(fields rootapi.MailServerFields) error {
 	if err := job.checkMailServerIsInstalled(); err != nil {
 		return err
 	}
+	// Dovecot's test reads the pair.
+	if err := job.checkMailCertificateIsThere(); err != nil {
+		return err
+	}
 	return failedUnlessCoded(job.writeMailServerFiles(fields.Hostname))
 }
 
 func (job *job) writeMailServerFiles(hostname string) error {
-	// Dovecot's test reads the pair, so it is there before the test.
-	if err := job.keepMailCertificate(hostname, time.Now()); err != nil {
-		return err
-	}
 	configurations := []mailConfiguration{
 		{
 			file: eximConfigurationFile, content: mailserver.EximConfiguration(hostname), mode: configurationFileMode, group: rootGroup,
@@ -71,11 +71,11 @@ func (job *job) writeMailServerFiles(hostname string) error {
 		return err
 	}
 	for _, configuration := range configurations {
-		if err := job.renameNewMailFile(configuration.file); err != nil {
+		if err := job.renameNewGroupFile(configuration.file); err != nil {
 			return err
 		}
 	}
-	if err := job.replaceMailFile(mailHostnameFile, []byte(hostname+"\n"), groupFileMode, eximGroup); err != nil {
+	if err := job.replaceGroupFile(mailHostnameFile, []byte(hostname+"\n"), groupFileMode, eximGroup); err != nil {
 		return err
 	}
 	for _, unit := range []string{eximUnit, dovecotUnit} {
@@ -99,7 +99,7 @@ func (job *job) testMailConfigurations(configurations []mailConfiguration) error
 		return removeErr
 	}
 	for _, configuration := range configurations {
-		newFile, err := job.writeNewMailFile(configuration.file, configuration.content, configuration.mode, configuration.group)
+		newFile, err := job.writeNewGroupFile(configuration.file, configuration.content, configuration.mode, configuration.group)
 		if err != nil {
 			return errors.Join(err, removeNewFiles())
 		}
@@ -115,22 +115,18 @@ func (job *job) testMailConfigurations(configurations []mailConfiguration) error
 	return nil
 }
 
-// keepMailCertificate makes the mail servers' self-signed pair when there is none that loads, when
-// it names another hostname, or when it ends within 30 days.
-func (job *job) keepMailCertificate(hostname string, now time.Time) error {
-	names := []string{hostname}
-	pair, err := tls.LoadX509KeyPair(job.path(mailCertificateFile), job.path(mailKeyFile))
-	if err == nil && !tlscert.MustBeMade(pair.Leaf, names, now) {
-		return nil
+// checkMailCertificateIsThere answers missing unless both files of the server's pair are there.
+func (job *job) checkMailCertificateIsThere() error {
+	for _, file := range []string{mailCertificateFile, mailKeyFile} {
+		isThere, err := exists(job.path(file))
+		if err != nil {
+			return err
+		}
+		if !isThere {
+			return withCode(rootapi.CodeMissing, errNoMailCertificate)
+		}
 	}
-	certificatePEM, keyPEM, err := tlscert.NewPair(names, nil, now)
-	if err != nil {
-		return err
-	}
-	if err := job.replaceMailFile(mailKeyFile, keyPEM, groupFileMode, eximGroup); err != nil {
-		return err
-	}
-	return job.replaceMailFile(mailCertificateFile, certificatePEM, configurationFileMode, eximGroup)
+	return nil
 }
 
 // checkMailServerIsInstalled answers unreachable unless the mail server is installed.
@@ -169,19 +165,19 @@ func unreachableUnlessNil(err error) error {
 	return withCode(rootapi.CodeUnreachable, err)
 }
 
-// replaceMailFile writes a file the mail servers read. Exim and Dovecot read some of them at
-// any moment, so the content arrives as a new file that has its mode and group before it is
-// renamed over the old one: one that Exim's group or Dovecot cannot read yet would be read as
-// broken.
-func (job *job) replaceMailFile(file string, content []byte, mode fs.FileMode, group string) error {
-	if _, err := job.writeNewMailFile(file, content, mode, group); err != nil {
+// replaceGroupFile writes a file a service reads through its group, or as root. The services
+// read some of them at any moment, so the content arrives as a new file that has its mode and
+// group before it is renamed over the old one: one that Exim's group or Dovecot cannot read yet
+// would be read as broken, and a key must never be readable by more than its group.
+func (job *job) replaceGroupFile(file string, content []byte, mode fs.FileMode, group string) error {
+	if _, err := job.writeNewGroupFile(file, content, mode, group); err != nil {
 		return err
 	}
-	return job.renameNewMailFile(file)
+	return job.renameNewGroupFile(file)
 }
 
-// writeNewMailFile writes the content beside the file with its mode and group, and returns where.
-func (job *job) writeNewMailFile(file string, content []byte, mode fs.FileMode, group string) (string, error) {
+// writeNewGroupFile writes the content beside the file with its mode and group, and returns where.
+func (job *job) writeNewGroupFile(file string, content []byte, mode fs.FileMode, group string) (string, error) {
 	newFile := job.path(file + newFileSuffix)
 	if err := writeFileWithMode(newFile, content, mode); err != nil {
 		return "", err
@@ -192,7 +188,7 @@ func (job *job) writeNewMailFile(file string, content []byte, mode fs.FileMode, 
 	return newFile, nil
 }
 
-func (job *job) renameNewMailFile(file string) error {
+func (job *job) renameNewGroupFile(file string) error {
 	if err := os.Rename(job.path(file+newFileSuffix), job.path(file)); err != nil {
 		return err
 	}

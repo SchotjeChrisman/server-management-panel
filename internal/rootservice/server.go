@@ -34,8 +34,15 @@ type Server struct {
 	userdelPause time.Duration
 	// operationLock lets one operation run at a time, so two requests cannot both pass the checks
 	// for the same name before either has changed the system. A home operation holds it only while
-	// it is checked and its copy started.
+	// it is checked and its copy started, an operation that starts certbot not while certbot runs.
 	operationLock sync.Mutex
+	// certbotLock lets one operation that starts certbot run at a time (certbot.go), and
+	// keep_server_certificate run only between them.
+	certbotLock sync.Mutex
+	// siteCertbotStarts and hostnameCertbotStarts count the runs of certbot in the last hour for
+	// sites and, apart, for the hostname, so that no account can use up the hostname's.
+	siteCertbotStarts     *startCount
+	hostnameCertbotStarts *startCount
 	// room counts the copies of home operations that run.
 	room *room
 	// panelMail counts the messages of the panel that send_mail handed to Exim.
@@ -48,15 +55,18 @@ type Server struct {
 // NewServer makes a server that takes requests from the user with allowedUid and from nobody else.
 func NewServer(allowedUid uint32, system System, logger *log.Logger) *Server {
 	return &Server{
-		allowedUid:     allowedUid,
-		system:         system,
-		logger:         logger,
-		requestTimeout: requestTimeout,
-		userdelPause:   userdelPause,
-		room:           newRoom(),
-		panelMail:      &panelMailCount{},
-		homeWorkLimit:  homeWorkLimit,
-		killGrace:      killGrace,
+		allowedUid:        allowedUid,
+		system:            system,
+		logger:            logger,
+		requestTimeout:    requestTimeout,
+		userdelPause:      userdelPause,
+		room:              newRoom(),
+		panelMail:         &panelMailCount{},
+		homeWorkLimit:     homeWorkLimit,
+		siteCertbotStarts: newStartCount(maxSiteCertbotStartsCount),
+		killGrace:         killGrace,
+
+		hostnameCertbotStarts: newStartCount(maxHostnameCertbotStartsCount),
 	}
 }
 
@@ -116,6 +126,23 @@ func (server *Server) serveRequest(conn *net.UnixConn) rootapi.Answer {
 	if check, isHomeOperation := homeChecks[request.Operation]; isHomeOperation {
 		return server.serveHomeOperation(conn, request, check)
 	}
+	if order, startsCertbot := certbotOperations[request.Operation]; startsCertbot {
+		return server.operateWithCertbot(request, order)
+	}
+	if request.Operation == rootapi.KeepServerCertificate {
+		return server.operateAfterCertbot(request)
+	}
+	return server.operateOneAtATime(request)
+}
+
+// operateAfterCertbot runs keep_server_certificate once no run of certbot is under way. A run
+// stores what it got also when the web part that asked for it is gone, restarted halfway, and
+// keep_server_certificate is what the web part sends first when it starts: what the web part
+// reads of the store after it is then what that run stored. It also keeps the two pairs of the
+// hostname from being written by both at once.
+func (server *Server) operateAfterCertbot(request rootapi.Request) rootapi.Answer {
+	server.certbotLock.Lock()
+	defer server.certbotLock.Unlock()
 	return server.operateOneAtATime(request)
 }
 
@@ -128,8 +155,20 @@ func refusal(err error) rootapi.Answer {
 func (server *Server) operateOneAtATime(request rootapi.Request) rootapi.Answer {
 	server.operationLock.Lock()
 	defer server.operationLock.Unlock()
-	job := &job{system: server.system, fileRoot: server.fileRoot, userdelPause: server.userdelPause, panelMail: server.panelMail}
+	job := server.newJob()
 	result, err := operate(job, request)
+	return server.answerOf(job, request, result, err)
+}
+
+func (server *Server) newJob() *job {
+	return &job{
+		system: server.system, fileRoot: server.fileRoot, userdelPause: server.userdelPause, panelMail: server.panelMail,
+		siteCertbotStarts: server.siteCertbotStarts, hostnameCertbotStarts: server.hostnameCertbotStarts,
+	}
+}
+
+// answerOf logs how an operation ended and makes its answer.
+func (server *Server) answerOf(job *job, request rootapi.Request, result jsontext.Value, err error) rootapi.Answer {
 	// The log line names the operation, the account, the domain, the database's names and the
 	// mail names, and nothing else of the fields: a password and an error page's text are among
 	// them. %q keeps what the caller sent, and a command's output of several lines, on one log

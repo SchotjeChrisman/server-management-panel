@@ -16,6 +16,8 @@ const (
 	proftpdProgram    = "/usr/sbin/proftpd"
 	ftpServerUnit     = "proftpd.service"
 	ftpServerTemplate = "proftpd.conf.tmpl"
+	// ftpTLSModule comes with proftpd-mod-crypto, which the certificates' install step installs.
+	ftpTLSModule = "/usr/lib/proftpd/mod_tls.so"
 	// The Timeout setting's range, which is ProFTPD's TimeoutStalled in full.
 	minStallSeconds = 1
 	maxStallSeconds = 3600
@@ -37,6 +39,10 @@ type ftpServerView struct {
 	AnonymousUploadBytes int64
 	StoreUniquePrefix    string
 	Anonymous            []anonymousFTPView
+	// HasTLS says whether the server has mod_tls and the folder of its copy of the server's pair.
+	HasTLS    bool
+	PairFile  string
+	ChainFile string
 }
 
 // anonymousFTPView is a domain with anonymous FTP.
@@ -99,13 +105,32 @@ func (job *job) testFTPServer() error {
 	return nil
 }
 
+// hasFTPTLS says whether the FTP server can serve the server's pair: it has mod_tls, and the folder
+// the pair is handed to is there.
+func (job *job) hasFTPTLS() (bool, error) {
+	for _, path := range []string{ftpTLSModule, ftpCertificateFolder} {
+		isThere, err := exists(job.path(path))
+		if err != nil || !isThere {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
 // ftpServerView checks every field of a write_ftp_server request and fills the template's view.
 func (job *job) ftpServerView(fields rootapi.FTPServerFields) (ftpServerView, error) {
 	view := ftpServerView{
 		StallSeconds:         fields.StallSeconds,
 		AnonymousUploadBytes: fields.AnonymousUploadBytes,
 		StoreUniquePrefix:    strings.Repeat("x", storeUniquePrefixLength),
+		PairFile:             ftpPairFile,
+		ChainFile:            ftpChainFile,
 	}
+	hasTLS, err := job.hasFTPTLS()
+	if err != nil {
+		return view, err
+	}
+	view.HasTLS = hasTLS
 	if err := checkRange("stall_seconds", int64(fields.StallSeconds), minStallSeconds, maxStallSeconds); err != nil {
 		return view, err
 	}

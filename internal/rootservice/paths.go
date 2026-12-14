@@ -12,6 +12,8 @@ const (
 	sitesAvailableFolder = "/etc/apache2/sites-available"
 	sitesEnabledFolder   = "/etc/apache2/sites-enabled"
 	poolsFolder          = "/etc/php/8.5/fpm/pool.d"
+	// modSSLFile is there while the web server loads mod_ssl.
+	modSSLFile = "/etc/apache2/mods-enabled/ssl.load"
 	// recordsFolder holds an empty file <username>/<domain> per domain: the root service's own
 	// record of whose domain it is.
 	recordsFolder   = "/etc/server-panel/sites"
@@ -57,6 +59,40 @@ const (
 	// named after its kind; a note of Exim's ends in a period and the kind.
 	mailTextSuffix = ".txt"
 
+	// The store of pairs, which only root reads, made by the root service when it is missing:
+	// the server's pair, the panel's pair and a folder per domain with something of its own.
+	certificateStore       = "/etc/server-panel/certificates"
+	serverPairFile         = certificateStore + "/server/pair.pem"
+	panelPairFile          = certificateStore + "/panel/pair.pem"
+	siteCertificatesFolder = certificateStore + "/sites"
+	sitePairFileName       = "pair.pem"
+	// A waiting certificate request of a domain, and its key.
+	siteRequestFileName    = "request.pem"
+	siteRequestKeyFileName = "request-key.pem"
+	// The copies of the pairs the services read: the panel's for panel-web, the server's for the
+	// mail servers (mailCertificateFile and mailKeyFile) and for ProFTPD, whose folder the
+	// install step makes.
+	panelCopyFolder      = rootapi.PanelCopyFolder
+	panelCopyFile        = rootapi.PanelPairFile
+	ftpCertificateFolder = ftpFolder + "/tls"
+	ftpPairFile          = ftpCertificateFolder + "/pair.pem"
+	ftpChainFile         = ftpCertificateFolder + "/chain.pem"
+
+	// certbot's places, which the certificates' install step makes. Let's Encrypt is installed
+	// while the program, its configuration, its unit and the folder it is handed a request in
+	// are there. That folder is root's with the group panel-acme; certbot writes its answer into
+	// the folder out in it, and systemd writes certbot's output to the file output.
+	certbotProgram     = "/usr/bin/certbot"
+	certbotSettings    = "/etc/server-panel/acme/cli.ini"
+	certbotUnitFile    = "/etc/systemd/system/" + certbotUnit
+	certbotUnit        = "server-panel-acme.service"
+	certbotFolder      = "/var/lib/server-panel-acme/request"
+	certbotRequestFile = certbotFolder + "/request.pem"
+	certbotAnswers     = "out"
+	certbotAnswerFile  = certbotAnswers + "/fullchain.pem"
+	certbotOutputFile  = "output"
+	certbotGroup       = "panel-acme"
+
 	panelFilePrefix      = "panel-"
 	configurationSuffix  = ".conf"
 	defaultSitesFileName = "000-panel-default.conf"
@@ -70,6 +106,8 @@ const (
 	// Apache and panel-web get into the folders of passwords and logs through their group.
 	groupFolderMode fs.FileMode = 0o750
 	groupFileMode   fs.FileMode = 0o640
+	// Every key in the store is root's alone, as the store's folders are (privateFolderMode).
+	privateFileMode fs.FileMode = 0o600
 )
 
 // panelFileName is the name of a domain's file among the web server's sites and among PHP's pools.
@@ -130,6 +168,26 @@ func mailTextFolder(domain, kind string) string {
 
 func mailTextFile(domain, kind, name string) string {
 	return mailTextFolder(domain, kind) + "/" + name + mailTextSuffix
+}
+
+// siteCertificatesFolderOf is the folder of the store that holds what a domain has of its own.
+func siteCertificatesFolderOf(domain string) string {
+	return siteCertificatesFolder + "/" + domain
+}
+
+// sitePairFile is the pair a domain serves when it has one of its own.
+func sitePairFile(domain string) string {
+	return siteCertificatesFolderOf(domain) + "/" + sitePairFileName
+}
+
+// siteRequestFile is a domain's waiting certificate request, which is public.
+func siteRequestFile(domain string) string {
+	return siteCertificatesFolderOf(domain) + "/" + siteRequestFileName
+}
+
+// siteRequestKeyFile is the key of a domain's waiting certificate request.
+func siteRequestKeyFile(domain string) string {
+	return siteCertificatesFolderOf(domain) + "/" + siteRequestKeyFileName
 }
 
 func mailNotesFolderOf(domain string) string {

@@ -68,5 +68,5 @@ func (job *job) writeMailText(domain, kind, name, text string) error {
 	if err := job.makeGroupFolder(mailTextFolder(domain, kind), eximGroup); err != nil {
 		return err
 	}
-	return job.replaceMailFile(mailTextFile(domain, kind, name), mailserver.TextFile(text), groupFileMode, eximGroup)
+	return job.replaceGroupFile(mailTextFile(domain, kind, name), mailserver.TextFile(text), groupFileMode, eximGroup)
 }

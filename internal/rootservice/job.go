@@ -32,6 +32,10 @@ type job struct {
 	userdelPause time.Duration
 	// panelMail counts the messages send_mail handed to Exim; it is the server's, shared by its jobs.
 	panelMail *panelMailCount
+	// siteCertbotStarts and hostnameCertbotStarts count the runs of certbot for sites and for the
+	// hostname; the server's too.
+	siteCertbotStarts     *startCount
+	hostnameCertbotStarts *startCount
 	// output goes into the answer: one line per thing done, and the last lines of a failed program.
 	output []string
 }

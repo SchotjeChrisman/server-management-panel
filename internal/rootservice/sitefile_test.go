@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,6 +66,7 @@ func fullSite() rootapi.SiteFields {
 			{Number: 7, Path: "members/area", Prompt: "Member's area (beta)!"},
 			{Number: 12, Path: "", Prompt: "Whole site"},
 		},
+		Certificate: rootapi.CertificateServer,
 	}
 }
 
@@ -74,27 +76,49 @@ func TestSiteFileAgainstGoldenFiles(t *testing.T) {
 	withoutCGI := fullSite()
 	withoutCGI.CGI = false
 	withoutCGI.Handlers = withoutCGI.Handlers[1:]
+	withOwnPair := fullSite()
+	withOwnPair.SSL = true
+	withOwnPair.Certificate = rootapi.CertificateOwn
+	suspendedWithServerPair := suspended
+	suspendedWithServerPair.SSL = true
+	permanentToHTTPS := withOwnPair
+	permanentToHTTPS.HTTPSRedirect = 301
+	temporaryToHTTPS := withOwnPair
+	temporaryToHTTPS.HTTPSRedirect = 302
 	tests := []struct {
-		golden string
-		site   rootapi.SiteFields
+		golden      string
+		site        rootapi.SiteFields
+		tlsPairFile string
+		toHTTPS     httpsRedirect
 	}{
-		{"site-full.conf", fullSite()},
-		{"site-suspended.conf", suspended},
-		{"site-without-cgi.conf", withoutCGI},
-		{"site-plain.conf", aliceSite()},
+		{"site-full.conf", fullSite(), "", httpsRedirect{}},
+		{"site-suspended.conf", suspended, "", httpsRedirect{}},
+		{"site-without-cgi.conf", withoutCGI, "", httpsRedirect{}},
+		{"site-plain.conf", aliceSite(), "", httpsRedirect{}},
+		{"site-full-443.conf", withOwnPair, sitePairFile(aliceDomain), httpsRedirect{}},
+		{"site-suspended-443.conf", suspendedWithServerPair, serverPairFile, httpsRedirect{}},
+		{"site-https-redirect.conf", permanentToHTTPS, sitePairFile(aliceDomain), httpsRedirect{Code: 301, covers: coversEveryName}},
+		{"site-https-redirect-uncovered.conf", temporaryToHTTPS, sitePairFile(aliceDomain), httpsRedirect{Code: 302, covers: coversAllBut("www.example.net", "alias.example", "shop.example.org")}},
 	}
 	for _, test := range tests {
 		t.Run(test.golden, func(t *testing.T) {
 			if err := checkSite(test.site); err != nil {
 				t.Fatalf("the request is refused: %v", err)
 			}
-			content, err := siteFileContent(test.site)
+			content, err := siteFileContent(test.site, test.tlsPairFile, test.toHTTPS)
 			if err != nil {
 				t.Fatal(err)
 			}
 			checkGolden(t, test.golden, content)
 		})
 	}
+}
+
+func coversEveryName(string) bool { return true }
+
+// coversAllBut stands in for a pair that covers every name but these.
+func coversAllBut(uncovered ...string) func(name string) bool {
+	return func(name string) bool { return !slices.Contains(uncovered, name) }
 }
 
 func TestPoolFileAgainstGoldenFile(t *testing.T) {
@@ -128,6 +152,11 @@ func TestDefaultSitesAndLogRotationAgainstGoldenFiles(t *testing.T) {
 
 	ask(t, job, rootapi.WriteLogRotation, rootapi.LogRotationFields{Keep: 3})
 	checkGolden(t, "log-rotation", []byte(readFile(t, job.path(logRotationFile))))
+
+	writeFile(t, job.path(modSSLFile), "")
+	writeFile(t, job.path(serverPairFile), "")
+	ask(t, job, rootapi.WriteDefaultSites, rootapi.DefaultSitesFields{Addresses: []string{address, "198.51.100.7"}})
+	checkGolden(t, "default-sites-443.conf", []byte(readFile(t, job.path(sitesAvailableFolder+"/"+defaultSitesFileName))))
 }
 
 // siteFileLines is every form a line of a site file can have. A value sits where its rule's
@@ -135,18 +164,23 @@ func TestDefaultSitesAndLogRotationAgainstGoldenFiles(t *testing.T) {
 // into a place of another kind makes a line that has none of these forms.
 var siteFileLines = []*regexp.Regexp{
 	regexp.MustCompile(`^# Written by the server panel for account [a-z][a-z0-9]{3,7}\. A change made by hand is overwritten\.$`),
-	regexp.MustCompile(`^<VirtualHost [0-9]{1,3}(\.[0-9]{1,3}){3}:80>$`),
+	regexp.MustCompile(`^<VirtualHost [0-9]{1,3}(\.[0-9]{1,3}){3}:(80|443)>$`),
 	regexp.MustCompile(`^</VirtualHost>$`),
 	regexp.MustCompile(`^    ServerName [a-z0-9.-]+$`),
-	regexp.MustCompile(`^    ServerAlias www\.[a-z0-9.-]+( [a-z0-9.-]+ www\.[a-z0-9.-]+)*$`),
+	regexp.MustCompile(`^    ServerAlias [a-z0-9.-]+( [a-z0-9.-]+)*$`),
 	regexp.MustCompile(`^    DocumentRoot "/home/[a-z0-9]+/domains/[a-z0-9.-]+/public_html(/[a-z0-9-]+)?"$`),
 	regexp.MustCompile(`^    ErrorLog /var/log/server-panel/sites/[a-z0-9.-]+/([a-z0-9-]+\.)?error\.log$`),
 	regexp.MustCompile(`^    CustomLog /var/log/server-panel/sites/[a-z0-9.-]+/([a-z0-9-]+\.)?access\.log combined$`),
 	regexp.MustCompile(`^    SuexecUserGroup [a-z0-9]+ [a-z0-9]+$`),
 	regexp.MustCompile(`^    ScriptAlias /cgi-bin/ "/home/[a-z0-9]+/domains/[a-z0-9.-]+/public_html/cgi-bin/"$`),
-	regexp.MustCompile(`^    RedirectMatch 30[12] "\^[A-Za-z0-9/_~.\\-]*(/\?\$|/\(\.\*\)\$)?" "https?://[A-Za-z0-9._~/?&=+:@,;%#$-]*"$`),
-	regexp.MustCompile(`^    Redirect 503 /$`),
-	regexp.MustCompile(`^    Redirect 301 / http://[a-z0-9.-]+/$`),
+	regexp.MustCompile(`^    SSLEngine on$`),
+	regexp.MustCompile(`^    SSLCertificateFile /etc/server-panel/certificates/(server|sites/[a-z0-9.-]+)/pair\.pem$`),
+	regexp.MustCompile(`^    RedirectMatch 30[12] "` + regexp.QuoteMeta("^"+challengeLookAhead) + `[A-Za-z0-9/_~.\\-]*(/\?\$|/\(\.\*\)\$)?" "https?://[A-Za-z0-9._~/?&=+:@,;%#$-]*"$`),
+	regexp.MustCompile(`^    RedirectMatch 503 "` + regexp.QuoteMeta("^"+challengeLookAhead) + `"$`),
+	regexp.MustCompile(`^    RedirectMatch 301 "` + regexp.QuoteMeta("^"+challengeLookAhead+"/(.*)$") + `" "https?://[a-z0-9.-]+/\$1"$`),
+	regexp.MustCompile(`^    <LocationMatch "` + regexp.QuoteMeta("^"+challengeLookAhead) + `">$`),
+	regexp.MustCompile(`^        Redirect 30[12] "https://%\{SERVER_NAME\}%\{REQUEST_URI\}"$`),
+	regexp.MustCompile(`^    </LocationMatch>$`),
 	regexp.MustCompile(`^    <Directory "/home/[a-z0-9]+/domains/[a-z0-9.-]+/public_html(/[A-Za-z0-9._-]+)*">$`),
 	regexp.MustCompile(`^    </Directory>$`),
 	regexp.MustCompile(`^        Options IncludesNOEXEC( ExecCGI)?$`),
@@ -205,41 +239,60 @@ func nastySites() map[string]rootapi.SiteFields {
 
 func TestSiteFileKeepsEveryValueInItsPlace(t *testing.T) {
 	for about, site := range nastySites() {
-		t.Run(about, func(t *testing.T) {
-			if err := checkSite(site); err != nil {
-				t.Fatalf("the request is refused, so it tests nothing: %v", err)
-			}
-			content, err := siteFileContent(site)
-			if err != nil {
-				t.Fatal(err)
-			}
-			text, endsWithNewline := strings.CutSuffix(string(content), "\n")
-			if !endsWithNewline {
-				t.Error("the file does not end with a line feed")
-			}
-			for number, line := range strings.Split(text, "\n") {
-				hasForm := false
-				for _, form := range siteFileLines {
-					hasForm = hasForm || form.MatchString(line)
-				}
-				if !hasForm {
-					t.Errorf("line %d has no form a site file's line can have: %q", number+1, line)
-				}
-			}
-			redirectingPointers := 0
-			for _, pointer := range site.Pointers {
-				if !pointer.Alias {
-					redirectingPointers++
-				}
-			}
-			wantSites := 1 + len(site.Subdomains) + redirectingPointers
-			if sites := strings.Count(string(content), "<VirtualHost "); sites != wantSites {
-				t.Errorf("the file has %d sites, want %d", sites, wantSites)
-			}
-			if closed := strings.Count(string(content), "</VirtualHost>"); closed != wantSites {
-				t.Errorf("the file closes %d sites, want %d", closed, wantSites)
-			}
+		for _, tlsPairFile := range []string{"", serverPairFile, sitePairFile(site.Domain)} {
+			t.Run(about+" with the pair "+strings.ReplaceAll(tlsPairFile, "/", "|"), func(t *testing.T) {
+				checkSiteFileLines(t, site, tlsPairFile, httpsRedirect{})
+			})
+		}
+		toHTTPS := site
+		toHTTPS.SSL, toHTTPS.Certificate, toHTTPS.HTTPSRedirect = true, rootapi.CertificateOwn, 302
+		t.Run(about+" with the redirect to https", func(t *testing.T) {
+			checkSiteFileLines(t, toHTTPS, sitePairFile(site.Domain), httpsRedirect{Code: 302, covers: coversAllBut("www." + site.Domain)})
 		})
+	}
+}
+
+// checkSiteFileLines fails the test when a line of the site file has no form a site file's line
+// can have, or the file does not have each of its sites once per port; with the redirect to
+// https, a site whose names it splits once more.
+func checkSiteFileLines(t *testing.T, site rootapi.SiteFields, tlsPairFile string, toHTTPS httpsRedirect) {
+	t.Helper()
+	if err := checkSite(site); err != nil {
+		t.Fatalf("the request is refused, so it tests nothing: %v", err)
+	}
+	content, err := siteFileContent(site, tlsPairFile, toHTTPS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, endsWithNewline := strings.CutSuffix(string(content), "\n")
+	if !endsWithNewline {
+		t.Error("the file does not end with a line feed")
+	}
+	for number, line := range strings.Split(text, "\n") {
+		hasForm := false
+		for _, form := range siteFileLines {
+			hasForm = hasForm || form.MatchString(line)
+		}
+		if !hasForm {
+			t.Errorf("line %d has no form a site file's line can have: %q", number+1, line)
+		}
+	}
+	redirectingPointers := 0
+	for _, pointer := range site.Pointers {
+		if !pointer.Alias {
+			redirectingPointers++
+		}
+	}
+	wantSites := (1 + len(site.Subdomains) + redirectingPointers) * len(portsServing(tlsPairFile))
+	if toHTTPS.Code != 0 {
+		// The domain's own site has names the stand-in covers and one it does not.
+		wantSites++
+	}
+	if sites := strings.Count(string(content), "<VirtualHost "); sites != wantSites {
+		t.Errorf("the file has %d sites, want %d", sites, wantSites)
+	}
+	if closed := strings.Count(string(content), "</VirtualHost>"); closed != wantSites {
+		t.Errorf("the file closes %d sites, want %d", closed, wantSites)
 	}
 }
 
@@ -251,7 +304,10 @@ func TestRedirectPatternsAndTheirOrder(t *testing.T) {
 	for _, view := range redirectViews(redirects) {
 		patterns = append(patterns, view.Pattern)
 	}
-	want := []string{`^/a\.b/?$`, `^/shop/?$`, `^/blog/2026/(.*)$`, `^/blog/(.*)$`, `^/(.*)$`, `^/`}
+	want := []string{`/a\.b/?$`, `/shop/?$`, `/blog/2026/(.*)$`, `/blog/(.*)$`, `/(.*)$`, `/`}
+	for index := range want {
+		want[index] = "^" + challengeLookAhead + want[index]
+	}
 	if strings.Join(patterns, " ") != strings.Join(want, " ") {
 		t.Errorf("patterns in the file's order: %q, want %q", patterns, want)
 	}

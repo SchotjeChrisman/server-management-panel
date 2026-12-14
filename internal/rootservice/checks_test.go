@@ -33,6 +33,7 @@ var acceptedFields = map[rootapi.Operation]fields{
 		"mime_types": []fields{{"type": "text/plain", "extensions": []string{"log"}}},
 		"handlers":   []fields{{"handler": "cgi-script", "extensions": []string{"cgi"}}},
 		"protected":  []fields{{"number": 2, "path": "members", "prompt": "Members"}},
+		"ssl":        true, "certificate": rootapi.CertificateServer, "https_redirect": 0,
 	},
 	rootapi.RemoveSite:           {"username": alice, "domain": aliceDomain},
 	rootapi.WriteDefaultSites:    {"addresses": []string{address}},
@@ -68,6 +69,7 @@ func prepareMachine(t *testing.T, system *fakeSystem) *job {
 	}
 	ask(t, job, rootapi.WriteSite, rootapi.SiteFields{
 		Username: bob, Domain: bobDomain, Address: address, Pointers: []rootapi.Pointer{{Name: "bob-too.example", Alias: true}},
+		Certificate: rootapi.CertificateServer,
 	})
 	writeFile(t, job.path(passwordFile(aliceDomain, 1)), "")
 	system.groupsSet = nil
@@ -99,7 +101,8 @@ func TestEveryOperationIsDoneWithItsAcceptedFields(t *testing.T) {
 // (operations_test.go), the three reloads, which have no fields, the FTP operations
 // (ftpaccounts_test.go and ftpserver_test.go), the database operations (databases_test.go) and the
 // mail operations (mailserver_test.go, maildomain_test.go, mailpassword_test.go,
-// mailremoval_test.go and sendmail_test.go).
+// mailremoval_test.go and sendmail_test.go), and the certificate operations
+// (servercertificate_test.go and sitecertificates_test.go).
 func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 	switch operation {
 	case rootapi.CreateUser, rootapi.DeleteUser, rootapi.ReloadPHP, rootapi.ReloadWebServer, rootapi.ReloadNameServer,
@@ -108,7 +111,9 @@ func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 		rootapi.RemoveDatabaseUsers, rootapi.RemoveDatabase, rootapi.LockDatabaseUsers, rootapi.ReadDatabases,
 		rootapi.CheckDatabaseLeftovers, rootapi.WriteMailServer, rootapi.WriteMailDomain, rootapi.SetMailText,
 		rootapi.SetMailPassword, rootapi.LockMainMailbox, rootapi.RemoveMailFolders, rootapi.RemoveMailDomain,
-		rootapi.ReadMailUsage, rootapi.SendMail:
+		rootapi.ReadMailUsage, rootapi.SendMail, rootapi.KeepServerCertificate, rootapi.MakeSelfSignedCertificate,
+		rootapi.MakeCertificateRequest, rootapi.StoreCertificate, rootapi.StoreCACertificates, rootapi.RemoveCertificate,
+		rootapi.ReadCertificate:
 		return true
 	}
 	return false
@@ -210,6 +215,15 @@ func TestOperationsRefuseFieldsThatBreakARule(t *testing.T) {
 		{rootapi.WriteSite, "address", "*", "IPv4 address"},
 		{rootapi.WriteSite, "address", "2001:db8::1", "IPv4 address"},
 		{rootapi.WriteSite, "suspended", "no", "not valid"},
+		{rootapi.WriteSite, "ssl", "yes", "not valid"},
+		{rootapi.WriteSite, "certificate", "", "The certificate is server or own."},
+		{rootapi.WriteSite, "certificate", "Own", "The certificate is server or own."},
+		{rootapi.WriteSite, "certificate", "../server", "The certificate is server or own."},
+		{rootapi.WriteSite, "certificate", rootapi.CertificateOwn, "missing: the domain has no pair of its own that loads"},
+		{rootapi.WriteSite, "https_redirect", 303, "The redirect to https is 0, 301 or 302."},
+		{rootapi.WriteSite, "https_redirect", -1, "The redirect to https is 0, 301 or 302."},
+		{rootapi.WriteSite, "https_redirect", "301", "not valid"},
+		{rootapi.WriteSite, "https_redirect", 301, "The redirect to https needs SSL and a certificate of the domain's own."},
 		{rootapi.WriteSite, "subdomains", []string{"www"}, "www is not a subdomain"},
 		{rootapi.WriteSite, "subdomains", []string{"a b"}, "Give 1 to 63"},
 		{rootapi.WriteSite, "subdomains", []string{"shop", "shop"}, "given twice"},

@@ -66,14 +66,14 @@ func (job *job) writeMailFileWhenChanged(file string, content []byte, group stri
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	newFile, err := job.writeNewMailFile(file, content, groupFileMode, group)
+	newFile, err := job.writeNewGroupFile(file, content, groupFileMode, group)
 	if err != nil {
 		return err
 	}
 	if err := keepAheadOf(newFile, job.path(file)); err != nil {
 		return errors.Join(err, os.Remove(newFile))
 	}
-	return job.renameNewMailFile(file)
+	return job.renameNewGroupFile(file)
 }
 
 // keepAheadOf gives a new file a modification time at least one second past the old file's.

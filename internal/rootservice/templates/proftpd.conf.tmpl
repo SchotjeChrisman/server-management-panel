@@ -1,7 +1,8 @@
 {{- /*
 The FTP server's whole configuration. ProFTPD is started on this file and on no other, so
 nothing of Ubuntu's own configuration loads a module or lets a system user in. One block per
-domain with anonymous FTP, on the account's own address.
+domain with anonymous FTP, on the account's own address. With TLS no session goes on without it,
+an anonymous one included: the sign-in and the data cross only encrypted.
 */ -}}
 # Written by the server panel. A change made by hand is overwritten.
 ModulePath /usr/lib/proftpd
@@ -9,6 +10,9 @@ LoadModule mod_ls.c
 LoadModule mod_xfer.c
 LoadModule mod_delay.c
 LoadModule mod_vroot.c
+{{- if .HasTLS}}
+LoadModule mod_tls.c
+{{- end}}
 ServerName "FTP server"
 ServerType standalone
 DefaultServer on
@@ -40,6 +44,15 @@ TransferLog /var/log/proftpd/xferlog
   TimeoutLogin 30
   MaxConnectionsPerHost 10
   MaxClients 30
+{{- if .HasTLS}}
+  TLSEngine on
+  TLSProtocol TLSv1.2 TLSv1.3
+  TLSECCertificateFile {{.PairFile}}
+  TLSECCertificateKeyFile {{.PairFile}}
+  TLSCertificateChainFile {{.ChainFile}}
+  TLSRequired on
+  TLSLog /var/log/proftpd/tls.log
+{{- end}}
 </Global>
 {{- range .Anonymous}}
 <VirtualHost {{.Address}}>

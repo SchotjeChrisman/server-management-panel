@@ -1,6 +1,7 @@
 package rootservice
 
 import (
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -9,13 +10,18 @@ import (
 	"strconv"
 	"strings"
 
+	"serverpanel/internal/certrules"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/siterules"
 )
 
 const maxDefaultSiteAddresses = 256
 
-var errTooManyAddresses = fmt.Errorf("The server has at most %d addresses.", maxDefaultSiteAddresses)
+var (
+	errTooManyAddresses = fmt.Errorf("The server has at most %d addresses.", maxDefaultSiteAddresses)
+	errNoOwnPair        = errors.New("the domain has no pair of its own that loads")
+	errNoServerPair     = errors.New("the server's pair is not there")
+)
 
 // writeSite stages the site file of a domain and makes what the file names: the log folder and
 // the password files of its protected folders. Nothing is loaded before reload_web_server.
@@ -32,7 +38,20 @@ func (job *job) writeSite(site rootapi.SiteFields) error {
 	if err := job.checkNamesAreFree(site.Domain, answeredNames(site)); err != nil {
 		return err
 	}
-	content, err := siteFileContent(site)
+	var ownPair *x509.Certificate
+	if site.Certificate == rootapi.CertificateOwn {
+		pair, err := job.loadPair(sitePairFile(site.Domain))
+		if err != nil {
+			return withCode(rootapi.CodeMissing, errNoOwnPair)
+		}
+		ownPair = pair.Leaf
+	}
+	tlsPairFile, err := job.tlsPairFileOf(site)
+	if err != nil {
+		return err
+	}
+	toHTTPS := httpsRedirectOf(site, tlsPairFile, ownPair)
+	content, err := siteFileContent(site, tlsPairFile, toHTTPS)
 	if err != nil {
 		return err
 	}
@@ -48,7 +67,42 @@ func (job *job) writeSite(site rootapi.SiteFields) error {
 	if err := job.stage(siteFile(site.Domain), content); err != nil {
 		return err
 	}
+	if leftOnHTTP := namesLeftOnHTTP(site, toHTTPS); toHTTPS.Code != 0 && len(leftOnHTTP) > 0 {
+		job.say("left on http, since the certificate does not cover them: %s", strings.Join(leftOnHTTP, ", "))
+	}
 	return job.enableSite(panelFileName(site.Domain))
+}
+
+// httpsRedirectOf is what the domain's sites on port 80 do about https. They send names there
+// only while the domain is served on port 443 and not as suspended, and only the names its own
+// pair covers, whatever the request says.
+func httpsRedirectOf(site rootapi.SiteFields, tlsPairFile string, ownPair *x509.Certificate) httpsRedirect {
+	if site.HTTPSRedirect == 0 || tlsPairFile == "" || site.Suspended {
+		return httpsRedirect{}
+	}
+	return httpsRedirect{Code: site.HTTPSRedirect, covers: func(name string) bool { return certrules.Covers(ownPair, name) }}
+}
+
+// tlsPairFileOf is the pair the domain's sites on port 443 serve, or empty when the domain is not
+// served on 443: its account has no SSL or the web server has no mod_ssl.
+func (job *job) tlsPairFileOf(site rootapi.SiteFields) (string, error) {
+	if !site.SSL {
+		return "", nil
+	}
+	hasModSSL, err := job.hasModSSL()
+	if err != nil || !hasModSSL {
+		return "", err
+	}
+	if site.Certificate == rootapi.CertificateOwn {
+		return sitePairFile(site.Domain), nil
+	}
+	return serverPairFile, nil
+}
+
+// hasModSSL says whether the web server loads mod_ssl, which the certificates' install step
+// enables.
+func (job *job) hasModSSL() (bool, error) {
+	return exists(job.path(modSSLFile))
 }
 
 // removeSite removes everything the root service keeps of a domain outside the home folder.
@@ -86,6 +140,11 @@ func (job *job) removeFolder(folder string) error {
 	return nil
 }
 
+type defaultSitesView struct {
+	Sites []defaultSiteView
+	Ports []portView
+}
+
 type defaultSiteView struct {
 	Address string
 	// Label makes the site's name: an address is no hostname label with its periods.
@@ -106,7 +165,11 @@ func (job *job) writeDefaultSites(fields rootapi.DefaultSitesFields) error {
 	if err := checkOnce("address", fields.Addresses); err != nil {
 		return err
 	}
-	content, err := render(defaultSitesTemplate, sites)
+	tlsPairFile, err := job.tlsPairFileOfDefaultSites()
+	if err != nil {
+		return err
+	}
+	content, err := render(defaultSitesTemplate, defaultSitesView{Sites: sites, Ports: portsServing(tlsPairFile)})
 	if err != nil {
 		return err
 	}
@@ -114,6 +177,23 @@ func (job *job) writeDefaultSites(fields rootapi.DefaultSitesFields) error {
 		return err
 	}
 	return job.enableSite(defaultSitesFileName)
+}
+
+// tlsPairFileOfDefaultSites is the server's pair when the web server has mod_ssl, and empty
+// without it: the default sites are then written for port 80 alone.
+func (job *job) tlsPairFileOfDefaultSites() (string, error) {
+	hasModSSL, err := job.hasModSSL()
+	if err != nil || !hasModSSL {
+		return "", err
+	}
+	hasPair, err := exists(job.path(serverPairFile))
+	if err != nil {
+		return "", err
+	}
+	if !hasPair {
+		return "", withCode(rootapi.CodeMissing, errNoServerPair)
+	}
+	return serverPairFile, nil
 }
 
 // makeGroupFolder makes a folder that one group gets into and nobody else but root.

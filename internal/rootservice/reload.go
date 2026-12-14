@@ -15,6 +15,9 @@ type reloadedService struct {
 	keptFiles func(*job) ([]string, error)
 	test      Command
 	unit      string
+	// checkStagedFiles, when there is one, looks at the staged files before the test; what it
+	// refuses counts as a failed test.
+	checkStagedFiles func(*job) error
 	// errNotAccepted is all the answer's error says of a failed test. The test's own words name
 	// files and lines, which can be another account's, so they go to the output alone.
 	errNotAccepted error
@@ -38,6 +41,7 @@ var (
 	}
 	webServer = reloadedService{
 		keptFiles:        keptPanelConfigurationIn(sitesAvailableFolder),
+		checkStagedFiles: (*job).checkSitePairsLoad,
 		test:             Command{Program: "/usr/sbin/apache2ctl", Arguments: []string{"configtest"}},
 		unit:             "apache2.service",
 		errNotAccepted:   errors.New("the web server did not accept its configuration; every file was put back"),
@@ -65,6 +69,12 @@ func (job *job) reloadWebServer(rootapi.NoFields) error {
 // loads the files and what was kept is dropped. When it does not, every staged file becomes what
 // it was at the last reload and nothing is loaded.
 func (job *job) testAndReload(service reloadedService) error {
+	if service.checkStagedFiles != nil {
+		if err := service.checkStagedFiles(job); err != nil {
+			job.say("%v", err)
+			return errors.Join(service.errNotAccepted, job.putBack(service))
+		}
+	}
 	output, err := job.system.Run(service.test)
 	if err != nil {
 		job.sayOutputOf(output)

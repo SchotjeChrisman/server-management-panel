@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"serverpanel/internal/rootapi"
 )
@@ -17,7 +18,7 @@ func TestWriteSiteMakesEverythingTheFileNames(t *testing.T) {
 
 	ask(t, job, rootapi.WriteSite, site)
 
-	want, _ := siteFileContent(site)
+	want, _ := siteFileContent(site, "", httpsRedirect{})
 	if content := readFile(t, job.path(siteFile(aliceDomain))); content != string(want) {
 		t.Errorf("the site file is not what the template makes:\n%s", content)
 	}
@@ -65,6 +66,155 @@ func TestWriteSiteMakesEverythingTheFileNames(t *testing.T) {
 	}
 }
 
+// Rule: a domain's sites are written for port 443 too when its account has SSL and the web
+// server has mod_ssl, serving the server's pair or, for "own", the domain's pair, which must be
+// there and load; without it the request is refused with "missing" and nothing changes.
+func TestWriteSiteServesPort443WithTheChosenPair(t *testing.T) {
+	tests := []struct {
+		about        string
+		ssl          bool
+		hasModSSL    bool
+		certificate  string
+		ownPair      []byte
+		wantPairFile string // empty: no site on port 443
+	}{
+		{"an account without SSL", false, true, rootapi.CertificateServer, nil, ""},
+		{"a web server without mod_ssl", true, false, rootapi.CertificateServer, nil, ""},
+		{"the server's certificate", true, true, rootapi.CertificateServer, nil, serverPairFile},
+		{"a pair of its own", true, true, rootapi.CertificateOwn, selfSignedPairFile(t, aliceDomain, time.Now()), sitePairFile(aliceDomain)},
+		{"a pair of its own, unserved without SSL", false, true, rootapi.CertificateOwn, selfSignedPairFile(t, aliceDomain, time.Now()), ""},
+	}
+	for _, test := range tests {
+		t.Run(test.about, func(t *testing.T) {
+			job := newJob(t, twoAccounts())
+			if test.hasModSSL {
+				writeFile(t, job.path(modSSLFile), "")
+			}
+			if test.ownPair != nil {
+				writeFile(t, job.path(sitePairFile(aliceDomain)), string(test.ownPair))
+			}
+			site := aliceSite()
+			site.SSL = test.ssl
+			site.Certificate = test.certificate
+
+			ask(t, job, rootapi.WriteSite, site)
+
+			content := readFile(t, job.path(siteFile(aliceDomain)))
+			want, _ := siteFileContent(site, test.wantPairFile, httpsRedirect{})
+			if content != string(want) {
+				t.Errorf("the site file is not what the template makes with the pair %q:\n%s", test.wantPairFile, content)
+			}
+			if isOn443 := strings.Contains(content, ":443>"); isOn443 != (test.wantPairFile != "") {
+				t.Errorf("has a site on port 443: %v, want %v", isOn443, test.wantPairFile != "")
+			}
+		})
+	}
+}
+
+// Rule: with the redirect to https, write_site sends to https only the names of the domain's own
+// site and its subdomains that the stored pair covers, worked out from the pair file whatever
+// panel-web sent, and says which names it left on http. It sends none while the domain is not
+// served on port 443 or is suspended.
+func TestWriteSiteSendsToHTTPSOnlyTheNamesThePairCovers(t *testing.T) {
+	tests := []struct {
+		about       string
+		hasModSSL   bool
+		isSuspended bool
+		wantToHTTPS bool
+	}{
+		{"served on 443", true, false, true},
+		{"a web server without mod_ssl", false, false, false},
+		{"suspended", true, true, false},
+	}
+	for _, test := range tests {
+		t.Run(test.about, func(t *testing.T) {
+			job := newJob(t, twoAccounts())
+			if test.hasModSSL {
+				writeFile(t, job.path(modSSLFile), "")
+			}
+			writeFile(t, job.path(sitePairFile(aliceDomain)), string(selfSignedPairFile(t, aliceDomain, time.Now())))
+			site := aliceSite()
+			site.SSL, site.Certificate, site.HTTPSRedirect, site.Suspended = true, rootapi.CertificateOwn, 301, test.isSuspended
+			site.Subdomains = []string{"blog"}
+
+			ask(t, job, rootapi.WriteSite, site)
+
+			content := readFile(t, job.path(siteFile(aliceDomain)))
+			tlsPairFile, toHTTPS := "", httpsRedirect{}
+			if test.hasModSSL {
+				tlsPairFile = sitePairFile(aliceDomain)
+			}
+			if test.wantToHTTPS {
+				toHTTPS = httpsRedirect{Code: 301, covers: func(name string) bool { return name == aliceDomain }}
+			}
+			want, _ := siteFileContent(site, tlsPairFile, toHTTPS)
+			if content != string(want) {
+				t.Errorf("the site file is not what the template makes with the redirect %+v:\n%s", toHTTPS, content)
+			}
+			saysLeft := slices.Contains(job.output, "left on http, since the certificate does not cover them: www.example.org, blog.example.org")
+			if saysLeft != test.wantToHTTPS {
+				t.Errorf("output %q names the names left on http: %v, want %v", job.output, saysLeft, test.wantToHTTPS)
+			}
+		})
+	}
+}
+
+// Rule: write_site takes the redirect to https only with SSL and a pair of the domain's own.
+func TestWriteSiteRefusesTheRedirectToHTTPSWithoutSSLOrAnOwnPair(t *testing.T) {
+	for _, ssl := range []bool{false, true} {
+		for _, certificate := range []string{rootapi.CertificateServer, rootapi.CertificateOwn} {
+			if ssl && certificate == rootapi.CertificateOwn {
+				continue
+			}
+			job := newJob(t, twoAccounts())
+			writeFile(t, job.path(modSSLFile), "")
+			writeFile(t, job.path(sitePairFile(aliceDomain)), string(selfSignedPairFile(t, aliceDomain, time.Now())))
+			filesBefore := filesOf(t, job)
+			site := aliceSite()
+			site.SSL, site.Certificate, site.HTTPSRedirect = ssl, certificate, 301
+
+			err := refused(t, job, rootapi.WriteSite, site)
+
+			if err.Error() != "The redirect to https needs SSL and a certificate of the domain's own." {
+				t.Errorf("with SSL %v and the certificate %s: got error %q", ssl, certificate, err)
+			}
+			checkNothingWasDone(t, job, filesBefore)
+		}
+	}
+}
+
+func TestWriteSiteRefusesAPairOfItsOwnThatDoesNotLoad(t *testing.T) {
+	tests := []struct {
+		about    string
+		isThere  bool
+		pairFile string
+	}{
+		{"no pair", false, ""},
+		{"an empty file", true, ""},
+		{"a key that does not fit", true, mismatchedPairFile(t, aliceDomain)},
+	}
+	for _, test := range tests {
+		t.Run(test.about, func(t *testing.T) {
+			job := newJob(t, twoAccounts())
+			writeFile(t, job.path(modSSLFile), "")
+			if test.isThere {
+				writeFile(t, job.path(sitePairFile(aliceDomain)), test.pairFile)
+			}
+			filesBefore := filesOf(t, job)
+			site := aliceSite()
+			site.SSL = true
+			site.Certificate = rootapi.CertificateOwn
+
+			err := refused(t, job, rootapi.WriteSite, site)
+
+			if err.Error() != "missing: the domain has no pair of its own that loads" {
+				t.Errorf("got error %q, want missing", err)
+			}
+			checkNothingWasDone(t, job, filesBefore)
+		})
+	}
+}
+
 func TestWriteSiteKeepsThePasswordsOfFoldersThatStayProtected(t *testing.T) {
 	job := newJob(t, twoAccounts())
 	site := aliceSite()
@@ -92,15 +242,19 @@ func TestWriteSiteKeepsThePasswordsOfFoldersThatStayProtected(t *testing.T) {
 func TestWriteSiteRefusesANameAnotherSiteFileAnswersOn(t *testing.T) {
 	// Beside alice's example.org: bob's domain with a subdomain, an alias pointer and two
 	// redirecting pointers, a second domain of alice herself, and a file with one name more.
+	// Bob's file and alice's own are written for port 443 too, so each of their names stands
+	// in them twice.
 	writeOtherSites := func(job *job) {
 		ask(t, job, rootapi.WriteSite, rootapi.SiteFields{
 			Username: bob, Domain: bobDomain, Address: address, Subdomains: []string{"shop"},
 			Pointers: []rootapi.Pointer{
 				{Name: "bob-alias.example", Alias: true}, {Name: "bob-redirect.example"}, {Name: "taken." + aliceDomain},
 			},
+			SSL: true, Certificate: rootapi.CertificateServer,
 		})
 		ask(t, job, rootapi.WriteSite, rootapi.SiteFields{
 			Username: alice, Domain: "second.example", Address: address, Subdomains: []string{"blog"},
+			Certificate: rootapi.CertificateServer,
 		})
 		writeFile(t, job.path(siteFile("third.example")), "    ServerName third.example\n    ServerAlias www.third.example www.only-www.example\n")
 	}
@@ -137,8 +291,10 @@ func TestWriteSiteRefusesANameAnotherSiteFileAnswersOn(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.about, func(t *testing.T) {
 			job := newJob(t, twoAccounts())
+			writeFile(t, job.path(modSSLFile), "")
 			writeOtherSites(job)
 			site := aliceSite()
+			site.SSL = true
 			site.Subdomains = []string{"blog"}
 			site.Pointers = []rootapi.Pointer{{Name: "example.net", Alias: true}}
 			ask(t, job, rootapi.WriteSite, site)

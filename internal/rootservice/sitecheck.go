@@ -24,6 +24,9 @@ var (
 	errRedirectLoops     = errors.New("This redirect would send the whole site to itself and never end.")
 	errNoFolderNumber    = errors.New("A protected folder has a number of its own, from 1 up.")
 	errNameAnswered      = errors.New("Another site answers on this name already.")
+	errNoSuchCertificate = fmt.Errorf("The certificate is %s or %s.", rootapi.CertificateServer, rootapi.CertificateOwn)
+	errNoHTTPSRedirect   = errors.New("The redirect to https is 0, 301 or 302.")
+	errHTTPSRedirectBare = errors.New("The redirect to https needs SSL and a certificate of the domain's own.")
 )
 
 // checkSite checks every field of a write_site request but the username, which is checked
@@ -38,6 +41,12 @@ func checkSite(site rootapi.SiteFields) error {
 	if err := checkSiteNames(site); err != nil {
 		return err
 	}
+	if site.Certificate != rootapi.CertificateServer && site.Certificate != rootapi.CertificateOwn {
+		return errNoSuchCertificate
+	}
+	if err := checkHTTPSRedirect(site); err != nil {
+		return err
+	}
 	if err := checkRedirects(site); err != nil {
 		return err
 	}
@@ -48,6 +57,21 @@ func checkSite(site rootapi.SiteFields) error {
 		return err
 	}
 	return checkProtectedFolders(site.Protected)
+}
+
+// checkHTTPSRedirect allows the redirect to https only for a domain served on port 443 with a
+// pair of its own: the server's pair is for another name.
+func checkHTTPSRedirect(site rootapi.SiteFields) error {
+	if site.HTTPSRedirect == 0 {
+		return nil
+	}
+	if siterules.CheckRedirectCode(site.HTTPSRedirect) != nil {
+		return errNoHTTPSRedirect
+	}
+	if !site.SSL || site.Certificate != rootapi.CertificateOwn {
+		return errHTTPSRedirectBare
+	}
+	return nil
 }
 
 func checkOnce(what string, values []string) error {

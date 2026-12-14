@@ -170,6 +170,18 @@ func TestHostRunKillsAProgramThatHangs(t *testing.T) {
 	}
 }
 
+// Rule: a command with a timeout of its own runs for that long, longer than the host's.
+func TestHostRunGivesACommandItsOwnTimeout(t *testing.T) {
+	host := Host{ProgramTimeout: 50 * time.Millisecond}
+	if _, err := host.Run(Command{Program: "/bin/sh", Arguments: []string{"-c", "sleep 0.3"}, Timeout: 5 * time.Second}); err != nil {
+		t.Errorf("got error %v, want the program to run to its end", err)
+	}
+	_, err := host.Run(Command{Program: "/bin/sh", Arguments: []string{"-c", "sleep 60"}, Timeout: 100 * time.Millisecond})
+	if err == nil || !strings.Contains(err.Error(), "longer than 100ms") {
+		t.Errorf("got error %v, want one that names the command's own timeout", err)
+	}
+}
+
 func TestHostAccount(t *testing.T) {
 	username, _ := currentUserAndGroup(t)
 

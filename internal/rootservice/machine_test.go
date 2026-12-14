@@ -121,7 +121,7 @@ func readFile(t *testing.T, path string) string {
 
 // aliceSite is a request for the plainest site there is.
 func aliceSite() rootapi.SiteFields {
-	return rootapi.SiteFields{Username: alice, Domain: aliceDomain, Address: address}
+	return rootapi.SiteFields{Username: alice, Domain: aliceDomain, Address: address, Certificate: rootapi.CertificateServer}
 }
 
 func alicePool() rootapi.PHPPoolFields {

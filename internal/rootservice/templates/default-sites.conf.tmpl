@@ -1,15 +1,23 @@
 {{- /*
-The sites that answer for a name no domain has: one for all addresses and one per address.
-They come first in Apache's order, so such a name never shows some account's site.
+The sites that answer for a name no domain has: one for all addresses and one per address, each
+once per port. They come first in Apache's order, so such a name never shows some account's site,
+and on port 443 it gets the server's certificate. The challenge path is left to the alias of the
+certificates' install step, so that Let's Encrypt reaches it for the server's hostname.
 */ -}}
 # Written by the server panel. A change made by hand is overwritten.
-<VirtualHost *:80>
+{{- range $port := .Ports}}
+<VirtualHost *:{{$port.Number}}>
     ServerName default.invalid
-    Redirect 404 /
+{{- template "tls" $port}}
+    RedirectMatch 404 "^{{challengeLookAhead}}"
 </VirtualHost>
-{{- range .}}
-<VirtualHost {{.Address}}:80>
-    ServerName {{.Label}}.default.invalid
-    Redirect 404 /
+{{- end}}
+{{- range $site := .Sites}}
+{{- range $port := $.Ports}}
+<VirtualHost {{$site.Address}}:{{$port.Number}}>
+    ServerName {{$site.Label}}.default.invalid
+{{- template "tls" $port}}
+    RedirectMatch 404 "^{{challengeLookAhead}}"
 </VirtualHost>
+{{- end}}
 {{- end}}
