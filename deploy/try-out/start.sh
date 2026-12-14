@@ -68,6 +68,7 @@ wait_for_servers
 # panel-web that answers under its hostname.
 podman exec --interactive "$container" sh -s <deploy/install-ftp-server.sh
 podman exec --interactive "$container" sh -s <deploy/install-database-server.sh
+podman exec --interactive "$container" sh -s <deploy/install-mail-server.sh
 podman exec --interactive "$container" sh -s <deploy/try-out/check-install.sh
 
 echo "The panel answers on port $port of this machine, on all its addresses, under one name:"

@@ -46,6 +46,13 @@ RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install --yes mariadb-server php8.5-mysql \
     && rm -rf /var/lib/apt/lists/*
 
+# The mail servers' packages likewise. install-mail-server.sh stops and restarts services, so it
+# is run in the started container too.
+RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install --yes exim4-daemon-heavy dovecot-imapd dovecot-pop3d \
+        spamassassin spamd \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --chmod=0755 build/panel-root build/panel-web /usr/local/bin/
 
 # Opened to the network as README.md does it, so that the published port reaches the panel.

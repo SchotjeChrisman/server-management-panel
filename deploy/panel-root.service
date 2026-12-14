@@ -20,11 +20,12 @@ RuntimeDirectoryMode=0750
 # useradd and userdel write the user and group files in /etc and the home folders in /home, and
 # userdel removes the mailbox of a user from /var/mail. The configuration of the sites is in
 # /etc too. /var/log holds the log folders of the sites, and php-fpm8.5 --test opens its own log
-# there for writing; the whole folder, because log rotation replaces that file. Everything else
-# on the machine is read-only or out of sight, and nothing in the four writable places can be
-# run as a program.
+# there for writing; the whole folder, because log rotation replaces that file. The panel's own
+# mail goes into Exim's queue in /var/spool/exim4, and the notes of the autoresponders lie there
+# too. Everything else on the machine is read-only or out of sight, and nothing in the five
+# writable places can be run as a program.
 ProtectSystem=strict
-ReadWritePaths=/etc /home /var/mail /var/log
+ReadWritePaths=/etc /home /var/mail /var/log /var/spool/exim4
 NoExecPaths=/
 ExecPaths=/usr
 PrivateTmp=yes
