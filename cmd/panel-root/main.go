@@ -1,7 +1,8 @@
 // Command panel-root is the root service: the only part of the panel that changes the system.
 // Started with the one argument "account-work" it is the copy of itself that the root service
 // runs as an account, for the work inside that account's home folder; with "home-work" it is the
-// copy of a home operation, the work of the file manager.
+// copy of a home operation, the work of the file manager; with "deploy-work <username>" it is the
+// program of that account's deploy unit.
 package main
 
 import (
@@ -27,6 +28,12 @@ func main() {
 	if len(os.Args) == 2 && os.Args[1] == rootservice.HomeWorkArgument {
 		if err := accountwork.Run(os.Stdin, os.Stdout); err != nil {
 			log.Fatalf("home work: %v", err)
+		}
+		return
+	}
+	if len(os.Args) == 3 && os.Args[1] == rootservice.DeployWorkArgument {
+		if err := rootservice.RunDeployWork(os.Args[2], os.Stdout); err != nil {
+			log.Fatalf("deploy work: %v", err)
 		}
 		return
 	}
