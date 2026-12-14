@@ -1,9 +1,12 @@
 // Command panel-root is the root service: the only part of the panel that changes the system.
+// Started with the one argument "account-work" it is the copy of itself that the root service
+// runs as an account, for the work inside that account's home folder.
 package main
 
 import (
 	"flag"
 	"log"
+	"os"
 	"os/user"
 	"strconv"
 
@@ -12,6 +15,12 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == rootservice.AccountWorkArgument {
+		if err := rootservice.RunAccountWork(os.Stdin, os.Stdout); err != nil {
+			log.Fatalf("account work: %v", err)
+		}
+		return
+	}
 	socketPath := flag.String("socket", rootapi.SocketPath, "path of the Unix socket to listen on")
 	flag.Parse()
 
