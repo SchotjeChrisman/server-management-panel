@@ -1,0 +1,5 @@
+# Written by the server panel. A change made by hand is overwritten.
+MAILTO=""
+*/5 * * * * wp cron event run --due-now
+0 4 * * 0 wp db optimize
+30 2 1,15 1-12/3 1-5 date +\%F > /home/alice1/backup-\%Y.log
