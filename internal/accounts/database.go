@@ -33,7 +33,7 @@ const Schema = commentsSchema + preferencesSchema
 
 // SchemaVersion is the number of the milestone that last changed the tables. The file keeps it in
 // SQLite's user_version. Milestone 1 never set it, so its file reads 0 and there is no 1.
-const SchemaVersion = 10
+const SchemaVersion = 11
 
 // CheckSchemaNotNewer refuses a database file whose number is above SchemaVersion: a newer panel
 // wrote it, so this one would misread its tables. UpgradeSchemaTo leaves such a file alone; this
