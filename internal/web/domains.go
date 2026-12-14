@@ -29,6 +29,9 @@ var (
 const (
 	suspendDomainsPath = "/user/domains/suspend"
 	deleteDomainsPath  = "/user/domains/delete"
+	// fieldCertificate is the tick of Add another domain that asks Let's Encrypt for the new
+	// domain, there for an account with the SSL limit.
+	fieldCertificate = "certificate"
 	// paramDomain names the chosen domain in the address of the User level home page.
 	paramDomain = "domain"
 )
@@ -113,12 +116,12 @@ func statusOfDomain(domain sites.Domain) Status {
 }
 
 func (site *site) addDomainForm(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	site.showAddDomainForm(w, r, actor, http.StatusOK, "", nil)
+	site.showAddDomainForm(w, r, actor, http.StatusOK, "", true, nil)
 }
 
 // showAddDomainForm shows Add another domain. After a refused request, typed is the name that
-// was typed and fieldError what was wrong with it.
-func (site *site) showAddDomainForm(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, typed string, fieldError *accounts.FieldError) {
+// was typed, wantsCertificate the tick as it was sent and fieldError what was wrong with it.
+func (site *site) showAddDomainForm(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, typed string, wantsCertificate bool, fieldError *accounts.FieldError) {
 	form := Form{
 		Action:     addDomainPage.Path,
 		Submit:     "Create",
@@ -127,6 +130,17 @@ func (site *site) showAddDomainForm(w http.ResponseWriter, r *http.Request, acto
 			domainField(typed),
 			phpVersionField(),
 		},
+	}
+	address, hasAddress, err := site.ips.AddressOf(r.Context(), actor)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if actor.Limits.SSL && hasAddress {
+		form.Fields = append(form.Fields, Field{
+			Kind: Checkbox, Name: fieldCertificate, Label: "Request a Let's Encrypt certificate", Checked: wantsCertificate,
+			Help: "The domain must already point at " + address + ".",
+		})
 	}
 	if fieldError != nil {
 		form = form.withError(fieldError)
@@ -140,9 +154,10 @@ func (site *site) showAddDomainForm(w http.ResponseWriter, r *http.Request, acto
 
 func (site *site) addDomain(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	name := r.PostFormValue(sites.FieldDomain)
+	wantsCertificate := actor.Limits.SSL && r.PostFormValue(fieldCertificate) == "on"
 	if r.PostFormValue(sites.FieldPHPVersion) != sites.PHPVersion {
 		refused := &accounts.FieldError{Field: sites.FieldPHPVersion, Message: "Choose a PHP version of the list."}
-		site.showAddDomainForm(w, r, actor, statusRefusedForm, name, refused)
+		site.showAddDomainForm(w, r, actor, statusRefusedForm, name, wantsCertificate, refused)
 		return
 	}
 	err := site.sites.Add(r.Context(), actor, name, site.watchJobs(r, actor.Username, whatAddsDomain))
@@ -156,11 +171,30 @@ func (site *site) addDomain(w http.ResponseWriter, r *http.Request, actor accoun
 	}
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
-			site.showAddDomainForm(w, r, actor, statusRefusedForm, name, fieldError)
+			site.showAddDomainForm(w, r, actor, statusRefusedForm, name, wantsCertificate, fieldError)
 		}
 		return
 	}
-	sendOnWithNotice(w, r, domainSetupPage.Path, noticeDomainAdded)
+	if !wantsCertificate {
+		sendOnWithNotice(w, r, domainSetupPage.Path, noticeDomainAdded)
+		return
+	}
+	site.showDomainsWith(w, r, actor, http.StatusOK, nil, site.requestCertificateOfNewDomain(r, actor, name), TypedConfirm{})
+}
+
+// requestCertificateOfNewDomain runs the job of Let's Encrypt for a domain that was just added,
+// as an Activity entry of its own, and returns what the list says about it. A domain whose
+// certificate was not issued stays as added, serving the server's certificate.
+func (site *site) requestCertificateOfNewDomain(r *http.Request, actor accounts.Account, name string) Alert {
+	err := site.certificates.RequestLetsEncrypt(r.Context(), actor, name, site.watchJobs(r, actor.Username, whatRequestsCertificate))
+	if err != nil {
+		log.Printf("the certificate of the new domain %s of %s was not issued: %v", name, actor.Username, err)
+		return Alert{Kind: Warning, Title: name + " was added. The certificate was not issued; SSL certificates says why."}
+	}
+	return Alert{
+		Kind: Success, Title: name + " is online", Text: "The certificate was issued and the site answers on HTTPS.",
+		Link: Link{Name: "Open the site", Path: "https://" + name + "/"},
+	}
 }
 
 // whatAddsDomain names the Activity entry of the job that adds a domain.

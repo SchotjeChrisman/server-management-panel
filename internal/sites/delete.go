@@ -10,7 +10,7 @@ import (
 
 // Delete handles "Delete" of Domain setup: names are the ticked rows. Each domain loses its FTP
 // accounts, its mail, its web server configuration and its PHP pool, both services are reloaded, its zones
-// leave the name server, its folder goes with everything in it, and then its row. Nothing is deleted when one
+// leave the name server, its folder goes with everything in it, then its certificates and keys, and then its row. Nothing is deleted when one
 // name is refused. Every step can be repeated, so a delete that failed halfway is asked again
 // from the list, where the domain stands as not finished. Each domain is a job of its own for the watcher; when one
 // fails or is stopped, the domains after it are not touched.
@@ -46,6 +46,6 @@ func (service *Service) deleteOne(ctx context.Context, domain Domain, watcher st
 	finish := func(ctx context.Context) error { return service.remove(ctx, domain.Name) }
 	list := slices.Concat(ftpSteps(removingFTP), mailSteps(service.mail.DomainRemoving(domain)),
 		[]step{service.removeSite(domain), service.reloadPHP(), service.reloadWebServer()},
-		service.zones.DomainsRemoved([]Domain{domain}).jobSteps(), []step{service.removeFolders(domain)})
+		service.zones.DomainsRemoved([]Domain{domain}).jobSteps(), []step{service.removeFolders(domain), service.removeCertificates(domain)})
 	return service.runOnNotFinished(ctx, watcher, domain, finish, list...)
 }

@@ -1,0 +1,49 @@
+{{/* SSL certificates of a domain: the card of the certificate it serves, with "Renew now" for one
+     from Let's Encrypt and the lines about the names it does not cover, the request that waits
+     and the last try that failed, then the five choices. Takes a Page whose Content is an
+     SSLPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-c-card">
+      <div class="pf-v6-c-card__header">
+        <div class="pf-v6-c-card__header-main">
+          <div class="pf-v6-c-card__title">
+            <h2 class="pf-v6-c-card__title-text">Current certificate</h2>
+          </div>
+        </div>
+        {{if .Content.RenewPath}}
+        <div class="pf-v6-c-card__actions">
+          <form method="post" action="{{.Content.RenewPath}}">
+            <button class="pf-v6-c-button pf-m-secondary pf-m-small" type="submit">
+              <span class="pf-v6-c-button__text">Renew now</span>
+            </button>
+          </form>
+        </div>
+        {{end}}
+      </div>
+      <div class="pf-v6-c-card__body">
+    {{template "description-list" .Content.Details}}
+    {{range .Content.Lines}}<p class="pf-v6-c-content--p">{{.}}</p>{{end}}
+    {{if .Content.RequestDay}}<p class="pf-v6-c-content--p">A certificate request of {{.Content.RequestDay}} waits for its certificate. <a href="{{.Content.RequestPath}}">Show the request</a> · <a href="{{.Content.PastePath}}">Paste its certificate</a></p>{{end}}
+    {{if .Content.TryFailure}}
+    <p class="pf-v6-c-content--p">{{.Content.TryFailure}}</p>
+    {{if .Content.TryOutput}}
+    <div class="pf-v6-c-code-block">
+      <div class="pf-v6-c-code-block__content">
+        <pre class="pf-v6-c-code-block__pre"><code class="pf-v6-c-code-block__code">{{.Content.TryOutput}}</code></pre>
+      </div>
+    </div>
+    {{end}}
+    {{end}}
+      </div>
+    </div>
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-c-card">
+      <div class="pf-v6-c-card__body">{{template "form" .Content.Form}}</div>
+    </div>
+  </div>
+</div>
+{{end}}

@@ -18,6 +18,19 @@ import (
 // a permanent one and 302 for a temporary one.
 type Redirect = rootapi.Redirect
 
+// The row that sends the whole site from http to https is this path with this destination, both
+// exactly, and is kept in the domain's own row. Neither text passes the rule of a path or of a
+// destination, so either one beside anything else is refused there.
+const (
+	HTTPSRedirectPath        = "http://*"
+	HTTPSRedirectDestination = "https://*"
+)
+
+// IsHTTPSRedirect says whether a redirect is the row that sends the whole site to https.
+func IsHTTPSRedirect(redirect Redirect) bool {
+	return redirect.Path == HTTPSRedirectPath && redirect.Destination == HTTPSRedirectDestination
+}
+
 func (service *Service) redirectRows() rowKind[Redirect] {
 	return rowKind[Redirect]{
 		list:   service.Redirects,
@@ -37,7 +50,10 @@ func (service *Service) Redirects(ctx context.Context, domain string) ([]Redirec
 // and loaded.
 func (service *Service) AddRedirect(ctx context.Context, owner accounts.Account, domain string, redirect Redirect, watcher steps.Watcher) error {
 	return service.changeSite(ctx, owner, domain, watcher, func(ctx context.Context, domain Domain) (siteChange, error) {
-		if err := service.checkNewRedirect(ctx, domain.Name, redirect); err != nil {
+		if IsHTTPSRedirect(redirect) {
+			return service.httpsRedirectAddition(ctx, owner, domain, redirect.Code)
+		}
+		if err := service.checkNewRedirect(ctx, domain, redirect); err != nil {
 			return siteChange{}, err
 		}
 		return siteChange{
@@ -47,10 +63,54 @@ func (service *Service) AddRedirect(ctx context.Context, owner accounts.Account,
 	})
 }
 
+// httpsRedirectAddition is the change that gives a domain the row that sends its whole site to
+// https. It is refused while the domain is not served on port 443, and while it serves the
+// server's certificate, which is for another name: every visitor would land on a warning.
+func (service *Service) httpsRedirectAddition(ctx context.Context, owner accounts.Account, domain Domain, code int) (siteChange, error) {
+	if err := siterules.CheckRedirectCode(code); err != nil {
+		return siteChange{}, refusedAt(FieldCode, err.Error())
+	}
+	if domain.HTTPSRedirect != 0 {
+		return siteChange{}, refusedAt(FieldPath, pathHasRedirect)
+	}
+	if err := service.checkRoomForRedirect(ctx, domain); err != nil {
+		return siteChange{}, err
+	}
+	if !owner.Limits.SSL {
+		return siteChange{}, refusedAt(FieldPath, "This account has no SSL.")
+	}
+	if domain.Certificate != rootapi.CertificateOwn {
+		return siteChange{}, refusedAt(FieldPath, "Choose a certificate for this domain first.")
+	}
+	return siteChange{
+		write: []statement{setHTTPSRedirect(domain.Name, code)},
+		undo:  []statement{setHTTPSRedirect(domain.Name, 0)},
+	}, nil
+}
+
+const pathHasRedirect = "This path has a redirect already."
+
+// checkRoomForRedirect refuses a redirect once the domain has as many as the cap allows, the row
+// to https counted among them.
+func (service *Service) checkRoomForRedirect(ctx context.Context, domain Domain) error {
+	redirects, err := service.Redirects(ctx, domain.Name)
+	if err != nil {
+		return err
+	}
+	count := len(redirects)
+	if domain.HTTPSRedirect != 0 {
+		count++
+	}
+	if count >= siterules.MaxRedirects {
+		return refusedAt(FieldPath, fmt.Sprintf("A domain has at most %d redirects.", siterules.MaxRedirects))
+	}
+	return nil
+}
+
 // checkNewRedirect says whether a domain can get this redirect: each value follows its rule,
 // the path has no redirect yet, the cap leaves room, and a redirect of the whole site does not
 // lead to a name the domain answers on itself.
-func (service *Service) checkNewRedirect(ctx context.Context, domain string, redirect Redirect) error {
+func (service *Service) checkNewRedirect(ctx context.Context, domain Domain, redirect Redirect) error {
 	if err := siterules.CheckRedirectPath(redirect.Path); err != nil {
 		return refusedAt(FieldPath, err.Error())
 	}
@@ -60,17 +120,17 @@ func (service *Service) checkNewRedirect(ctx context.Context, domain string, red
 	if err := siterules.CheckRedirectCode(redirect.Code); err != nil {
 		return refusedAt(FieldCode, err.Error())
 	}
-	redirects, err := service.Redirects(ctx, domain)
+	redirects, err := service.Redirects(ctx, domain.Name)
 	if err != nil {
 		return err
 	}
 	if slices.ContainsFunc(redirects, func(existing Redirect) bool { return existing.Path == redirect.Path }) {
-		return refusedAt(FieldPath, "This path has a redirect already.")
+		return refusedAt(FieldPath, pathHasRedirect)
 	}
-	if len(redirects) >= siterules.MaxRedirects {
-		return refusedAt(FieldPath, fmt.Sprintf("A domain has at most %d redirects.", siterules.MaxRedirects))
+	if err := service.checkRoomForRedirect(ctx, domain); err != nil {
+		return err
 	}
-	answered, err := service.answeredBy(ctx, domain)
+	answered, err := service.answeredBy(ctx, domain.Name)
 	if err != nil {
 		return err
 	}
@@ -113,7 +173,21 @@ func (service *Service) checkNoRedirectLeadsTo(ctx context.Context, domain, fiel
 	return nil
 }
 
-// DeleteRedirects handles "Delete selected" of Site redirection: paths are the ticked rows.
+// DeleteRedirects handles "Delete selected" of Site redirection: paths are the ticked rows, the
+// row to https among them by its path.
 func (service *Service) DeleteRedirects(ctx context.Context, owner accounts.Account, domain string, paths []string, watcher steps.Watcher) error {
-	return deleteRows(ctx, service, owner, domain, service.redirectRows(), paths, watcher)
+	return service.changeSite(ctx, owner, domain, watcher, func(ctx context.Context, domain Domain) (siteChange, error) {
+		isHTTPSTicked := slices.Contains(paths, HTTPSRedirectPath)
+		if isHTTPSTicked && domain.HTTPSRedirect == 0 {
+			return siteChange{}, accounts.ErrNotAllowed
+		}
+		otherPaths := slices.DeleteFunc(slices.Clone(paths), func(path string) bool { return path == HTTPSRedirectPath })
+		change, _, err := removal(ctx, service.redirectRows(), domain.Name, otherPaths)
+		if err != nil || !isHTTPSTicked {
+			return change, err
+		}
+		change.write = append(change.write, setHTTPSRedirect(domain.Name, 0))
+		change.undo = append(change.undo, setHTTPSRedirect(domain.Name, domain.HTTPSRedirect))
+		return change, nil
+	})
 }

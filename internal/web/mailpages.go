@@ -11,6 +11,7 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/files"
 	"serverpanel/internal/mail"
+	"serverpanel/internal/settings"
 	"serverpanel/internal/sites"
 )
 
@@ -269,7 +270,7 @@ func (site *site) createMailAccount(w http.ResponseWriter, r *http.Request, acto
 	showInFrame(w, r, http.StatusOK, actor, accounts.LevelUser, "mail-account-created", Page{
 		Title:      mailAccountCreatedTitle,
 		Breadcrumb: mailFormBreadcrumb(domain.Name),
-		Content:    mailAccountCreated(address, domain.Name),
+		Content:    mailAccountCreated(address, domain.Name, site.settings.Current().Text(settings.Hostname)),
 	})
 }
 
@@ -290,8 +291,14 @@ type MailSetting struct {
 	IsName bool
 }
 
-func mailAccountCreated(address, domain string) MailAccountCreated {
-	mailServer := "mail." + domain
+// mailAccountCreated is the page for a new mailbox. The mail servers serve the certificate for the
+// hostname under every name, so the mail program is given the hostname; while none is set, the
+// domain's mail name.
+func mailAccountCreated(address, domain, hostname string) MailAccountCreated {
+	mailServer := hostname
+	if mailServer == "" {
+		mailServer = "mail." + domain
+	}
 	return MailAccountCreated{
 		Created: Alert{Kind: Success, Title: address + " can receive mail now"},
 		Settings: []MailSetting{
@@ -301,7 +308,6 @@ func mailAccountCreated(address, domain string) MailAccountCreated {
 			{Term: "Outgoing mail server", Value: mailServer, IsName: true},
 			{Term: "Outgoing mail", Value: "Needs authentication, with the same username and password"},
 			{Term: "Ports", Value: "IMAP 993 or POP3 995 for incoming mail, 587 for outgoing mail, each with TLS."},
-			{Term: "Certificate", Value: "This server signs its own certificate for now, so the mail program asks whether to trust it."},
 		},
 		BackPath: mailAccountsPage.path(domain),
 	}

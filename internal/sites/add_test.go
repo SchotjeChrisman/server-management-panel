@@ -14,7 +14,8 @@ var ctx = context.Background()
 
 // Rule: a new domain is made in this order: folders, zone, name server reloaded, PHP pool, PHP
 // reloaded, site, web server reloaded. The row is not finished until the last step is done, and a new domain starts with
-// the PHP settings of a fresh install, on the address of its account, with CGI as the limits say.
+// the PHP settings of a fresh install, on the address of its account, with CGI and SSL as the
+// limits say and the server's certificate.
 func TestAddMakesTheSiteStepByStep(t *testing.T) {
 	fixture := newFixture(t)
 	if err := fixture.service.Add(ctx, fixture.account("alan"), "alan.example.org", nil); err != nil {
@@ -31,13 +32,13 @@ func TestAddMakesTheSiteStepByStep(t *testing.T) {
 	)
 	fixture.wantRows("alan.example.org of alan")
 
-	// alice has no CGI, an admin answers on the server's address.
+	// alice has no CGI, an admin answers on the server's address and has SSL.
 	fixture.add("alice", "alice.example.org")
 	fixture.forgetAsked()
 	if err := fixture.service.Add(ctx, fixture.account("boss"), "boss.example.org", nil); err != nil {
 		t.Fatal(err)
 	}
-	if asked := fixture.asked(); !strings.Contains(asked, "site boss.example.org of boss on "+serverAddress+" cgi") {
+	if asked := fixture.asked(); !strings.Contains(asked, "site boss.example.org of boss on "+serverAddress+" cgi ssl:server") {
 		t.Errorf("the site of an admin was asked as %q", asked)
 	}
 }

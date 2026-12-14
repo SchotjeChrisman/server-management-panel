@@ -41,6 +41,9 @@ var redirectsPage = rowsPage{
 			return Table{}, err
 		}
 		table := Table{Columns: []Column{{Title: "From"}, {Title: "To"}, {Title: "Kind"}}}
+		if domain.HTTPSRedirect != 0 {
+			redirects = append(redirects, sites.Redirect{Path: sites.HTTPSRedirectPath, Destination: sites.HTTPSRedirectDestination, Code: domain.HTTPSRedirect})
+		}
 		for _, redirect := range redirects {
 			table.Rows = append(table.Rows, Row{Key: redirect.Path, Cells: []Cell{
 				{Text: redirect.Path}, {Text: redirect.Destination}, {Text: redirectKindText(redirect.Code)},

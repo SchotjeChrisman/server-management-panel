@@ -110,10 +110,11 @@ func TestDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.wantAsked("remove-site one.example.org of alice", "reload-php", "reload-web",
-		"remove-zones one.example.org", "reload-names", "remove-folders one.example.org of alice")
+		"remove-zones one.example.org", "reload-names", "remove-folders one.example.org of alice",
+		"remove-certificates one.example.org of alice with request true")
 	fixture.wantRows("two.example.org of alice")
 
-	for _, failing := range []string{removeSite, reloadPHP, reloadWebServer, removeZones, reloadNameServer, removeFolders} {
+	for _, failing := range []string{removeSite, reloadPHP, reloadWebServer, removeZones, reloadNameServer, removeFolders, removeCertificates} {
 		fixture.rootService.failures = map[string]error{failing: notAnswered}
 		wantFailed(t, fixture.service.Delete(ctx, alice, []string{"two.example.org"}, nil), "The server gave no answer.")
 		fixture.wantRows("two.example.org of alice not finished")
@@ -203,7 +204,8 @@ func TestRemoveSitesOf(t *testing.T) {
 		t.Fatal(err)
 	}
 	fixture.wantAsked("remove-site one.example.org of alice", "remove-site two.example.org of alice", "reload-php", "reload-web",
-		"remove-zones one.example.org", "remove-zones two.example.org", "reload-names")
+		"remove-zones one.example.org", "remove-zones two.example.org", "reload-names",
+		"remove-certificates one.example.org of alice with request true", "remove-certificates two.example.org of alice with request true")
 	fixture.wantRows("alan.example.org of alan")
 }
 

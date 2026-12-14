@@ -24,24 +24,25 @@ import (
 
 // The operations of the stand-in root service, as a test names the one that fails.
 const (
-	makeFolders     = "folders"
-	removeFolders   = "remove-folders"
-	writePool       = "pool"
-	reloadPHP       = "reload-php"
-	writeSite       = "site"
-	removeSite      = "remove-site"
-	reloadWebServer = "reload-web"
-	defaultSites    = "default-sites"
-	logRotation     = "log-rotation"
-	makeSubdomain   = "subdomain-folder"
-	removeSubdomain = "remove-subdomain-folder"
-	listFolders     = "list-folders"
-	setUser         = "set-user"
-	removeUsers     = "remove-users"
-	readErrorPages  = "read-error-pages"
-	readErrorPage   = "read-error-page"
-	writeErrorPage  = "write-error-page"
-	removeErrorPage = "remove-error-page"
+	makeFolders        = "folders"
+	removeFolders      = "remove-folders"
+	writePool          = "pool"
+	reloadPHP          = "reload-php"
+	writeSite          = "site"
+	removeSite         = "remove-site"
+	reloadWebServer    = "reload-web"
+	defaultSites       = "default-sites"
+	logRotation        = "log-rotation"
+	makeSubdomain      = "subdomain-folder"
+	removeSubdomain    = "remove-subdomain-folder"
+	listFolders        = "list-folders"
+	setUser            = "set-user"
+	removeUsers        = "remove-users"
+	readErrorPages     = "read-error-pages"
+	readErrorPage      = "read-error-page"
+	writeErrorPage     = "write-error-page"
+	removeErrorPage    = "remove-error-page"
+	removeCertificates = "remove-certificates"
 	// The steps the stand-in zones give, which ask the stand-in root service.
 	writeZones       = "zones"
 	removeZones      = "remove-zones"
@@ -133,6 +134,12 @@ func (fake *fakeRootService) WriteSite(ctx context.Context, fields rootapi.SiteF
 	if fields.CGI {
 		details = append(details, "cgi")
 	}
+	if fields.SSL {
+		details = append(details, "ssl:"+fields.Certificate)
+	}
+	if fields.HTTPSRedirect != 0 {
+		details = append(details, fmt.Sprintf("https:%d", fields.HTTPSRedirect))
+	}
 	return fake.answer(writeSite, append(details, rowsOfSite(fields)...)...)
 }
 
@@ -182,6 +189,10 @@ func (fake *fakeRootService) RemoveSubdomainFolder(ctx context.Context, fields r
 
 func (fake *fakeRootService) RemoveSite(ctx context.Context, fields rootapi.DomainFields) ([]string, error) {
 	return fake.answer(removeSite, fields.Domain, "of", fields.Username)
+}
+
+func (fake *fakeRootService) RemoveCertificate(ctx context.Context, fields rootapi.RemoveCertificateFields) ([]string, error) {
+	return fake.answer(removeCertificates, fields.Domain, "of", fields.Username, fmt.Sprintf("with request %t", fields.WithRequest))
 }
 
 func (fake *fakeRootService) ReloadWebServer(ctx context.Context) ([]string, error) {
@@ -494,7 +505,7 @@ func newFixture(t *testing.T) *fixture {
 	if err := accounts.UpgradeSchema(ctx, database, settings.Schema); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, Schema, CertificateSchema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)

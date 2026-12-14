@@ -20,7 +20,8 @@ func TestDeleteRemovesTheFTPAccountsFirst(t *testing.T) {
 	}
 	fixture.wantAsked("remove-all-ftp one.example.org", "ftp-server without one.example.org",
 		"remove-site one.example.org of alice", "reload-php", "reload-web",
-		"remove-zones one.example.org", "reload-names", "remove-folders one.example.org of alice")
+		"remove-zones one.example.org", "reload-names", "remove-folders one.example.org of alice",
+		"remove-certificates one.example.org of alice with request true")
 
 	fixture.ftp.hasAnonymous["two.example.org"] = true
 	takenOff := "remove-site two.example.org of alice, reload-php, reload-web"

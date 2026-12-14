@@ -33,6 +33,7 @@ func (site *site) addUserRoutes(mux *http.ServeMux) {
 	site.addDatabaseUserRoutes(mux)
 	site.addMailRoutes(mux)
 	site.addErrorPageRoutes(mux)
+	site.addSSLRoutes(mux)
 	site.addPHPSettingsRoutes(mux)
 	site.addStatisticsRoutes(mux)
 	site.addSiteLogRoutes(mux)
@@ -77,6 +78,9 @@ func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []
 		advanced = []Link{
 			mimeTypesPage.link(domain), handlersPage.link(domain), redirectsPage.link(domain), pointersPage.link(domain),
 			perlModulesPage, {Name: phpSettingsTitle, Path: phpSettingsPath(domain)},
+		}
+		if actor.Limits.SSL {
+			advanced = append(advanced, Link{Name: sslTitle, Path: sslPath(domain)})
 		}
 	}
 	var email []Link

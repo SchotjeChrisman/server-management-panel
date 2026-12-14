@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 
@@ -132,14 +133,13 @@ func TestCreateMailAccount(t *testing.T) {
 		"Settings for the mail program",
 		"Username", "<code>info@alice.example.org</code>",
 		"Password", "The one just entered",
-		"Incoming mail server", "<code>mail.alice.example.org</code>",
-		"Outgoing mail server", "<code>mail.alice.example.org</code>",
+		"Incoming mail server", "<code>example.com</code>",
+		"Outgoing mail server", "<code>example.com</code>",
 		"Outgoing mail", "Needs authentication, with the same username and password",
 		"Ports", "IMAP 993 or POP3 995 for incoming mail, 587 for outgoing mail, each with TLS.",
-		"Certificate", "This server signs its own certificate for now, so the mail program asks whether to trust it.",
 		`href="/user/domains/alice.example.org/mail/accounts"`, "Back to e-mail accounts",
 	)
-	wantNone(t, answer.Body.String(), mailPassword)
+	wantNone(t, answer.Body.String(), mailPassword, "mail.alice.example.org", "signs its own certificate")
 	want := "remove mail folders info of alice.example.org, write mail of alice.example.org [info:50], set the mail password of info@alice.example.org of alice"
 	if got := panel.askedSince(asked); got != want {
 		t.Errorf("creating asked the root service %q, want %q", got, want)
@@ -147,6 +147,17 @@ func TestCreateMailAccount(t *testing.T) {
 	wantLoggedNext(t, panel, len(panel.logged())-1, "creating a mail account", did("Create mail account info@alice.example.org", "alice", "alice"))
 	if rows := panel.rowsOf("mailboxes"); !strings.HasPrefix(rows, "alice.example.org info 50 0 ") {
 		t.Errorf("the rows are %q", rows)
+	}
+}
+
+// Rule: while the server has no hostname, the settings for the mail program name the domain's
+// mail name.
+func TestMailAccountCreatedWithoutHostname(t *testing.T) {
+	t.Parallel()
+	settings := mailAccountCreated("info@alice.example.org", "alice.example.org", "").Settings
+	incoming := settings[slices.IndexFunc(settings, func(setting MailSetting) bool { return setting.Term == "Incoming mail server" })]
+	if incoming.Value != "mail.alice.example.org" {
+		t.Errorf("the incoming mail server is %q", incoming.Value)
 	}
 }
 

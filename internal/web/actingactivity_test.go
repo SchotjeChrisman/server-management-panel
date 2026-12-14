@@ -86,6 +86,7 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 	// alice needs an address before it can have a domain, and DNS control for its zone.
 	panel.putAddress(fourthIP, ips.Owned, "hostco", "alice")
 	panel.giveAliceDNSControl()
+	panel.giveAliceSSL()
 	panel.home.put("alice", "site", fileEntry("index.html", 405, "644"))
 	panel.home.putFile("alice", "site/index.html", "<p>hi</p>")
 	asAlice := []actingStep{
@@ -109,6 +110,11 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/domains/{domain}/error-pages/{code}/reset", in: "alice.example.org", what: "Reset error page 404 of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/php", in: "alice.example.org", fields: phpFields(), what: "Save PHP settings of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/php/reset", in: "alice.example.org", what: "Reset PHP settings of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/ssl/create", in: "alice.example.org", fields: subjectFields("request"), what: "Create certificate request for alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/ssl/paste", in: "alice.example.org", fields: url.Values{"text": {pairFor(t, "alice.example.org")}}, what: "Store certificate for alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/ssl/ca", in: "alice.example.org", what: "Store CA certificates for alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/ssl", in: "alice.example.org", fields: url.Values{"choice": {"server"}}, what: "Use the server's certificate for alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/ssl/renew", in: "alice.example.org", what: "Request certificate for alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/ftp/create", in: "alice.example.org", fields: ftpFields("web", "domain"), what: "Create FTP account web@alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/ftp/accounts/{local}", in: "alice.example.org", fields: ftpFields("", "ftp"), what: "Modify FTP account web@alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/ftp/delete", in: "alice.example.org", fields: url.Values{"ticked": {"web"}}, what: "Delete FTP accounts of alice.example.org", doneFor: "alice"},

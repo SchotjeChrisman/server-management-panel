@@ -94,7 +94,7 @@ func (site *site) showFileEditor(w http.ResponseWriter, r *http.Request, actor a
 		Action: editPath,
 		Path:   path,
 		Text: Field{
-			Kind: Textarea, Name: fieldText, Label: "Text of the file", HidesLabel: true, Value: text, Rows: 20,
+			Kind: Textarea, Name: fieldText, Label: "Text of the file", HidesLabel: true, Value: text, Rows: 20, IsFileText: true,
 			Help: "Line ends are saved as line feeds, so a file with CR LF line ends loses the CR at its first save.",
 		},
 		SaveAs:      saveAs,

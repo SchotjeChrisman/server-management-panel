@@ -64,7 +64,8 @@ func TestDeleteRemovesTheMailBeforeTheSite(t *testing.T) {
 	}
 	fixture.wantAsked("remove-all-ftp alan.example.org", "remove-mail alan.example.org of alan",
 		"remove-site alan.example.org of alan", "reload-php", "reload-web",
-		"remove-zones alan.example.org", "reload-names", "remove-folders alan.example.org of alan")
+		"remove-zones alan.example.org", "reload-names", "remove-folders alan.example.org of alan",
+		"remove-certificates alan.example.org of alan with request true")
 	fixture.wantRows("")
 }
 
@@ -81,7 +82,8 @@ func TestRemoveSitesOfRemovesTheMailFirst(t *testing.T) {
 	}
 	fixture.wantAsked("remove-mail one.example.org of alice", "remove-mail two.example.org of alice",
 		"remove-site one.example.org of alice", "remove-site two.example.org of alice", "reload-php", "reload-web",
-		"remove-zones one.example.org", "remove-zones two.example.org", "reload-names")
+		"remove-zones one.example.org", "remove-zones two.example.org", "reload-names",
+		"remove-certificates one.example.org of alice with request true", "remove-certificates two.example.org of alice with request true")
 	fixture.wantRows("")
 }
 

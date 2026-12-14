@@ -3,18 +3,12 @@
 <div class="pf-v6-c-alert pf-m-{{.Kind}} pf-m-inline">
   {{template "alert-title" .}}
   {{template "alert-text" .}}
-  {{if .Link.Path}}
-  <div class="pf-v6-c-alert__action-group">
-    <a class="pf-v6-c-button pf-m-link pf-m-inline" href="{{.Link.Path}}">
-      <span class="pf-v6-c-button__text">{{.Link.Name}}</span>
-    </a>
-  </div>
-  {{end}}
+  {{template "alert-link" .}}
 </div>
 {{end}}
 
 {{/* "message" takes an Alert: the outcome of the last action, in the corner
-     of the page. The dialog element is what lets its close button work
+     of the page, with the link it leads to. The dialog element is what lets its close button work
      without a script: a form with method="dialog" closes it. */}}
 {{define "message"}}
 <ul class="pf-v6-c-alert-group pf-m-toast" role="list">
@@ -28,6 +22,7 @@
           </button>
         </form>
         {{template "alert-text" .}}
+        {{template "alert-link" .}}
       </div>
     </dialog>
   </li>
@@ -37,6 +32,16 @@
 {{define "alert-title"}}
 <div class="pf-v6-c-alert__icon">{{if eq .Kind "success"}}{{template "icon-success"}}{{else if eq .Kind "warning"}}{{template "icon-warning"}}{{else}}{{template "icon-failure"}}{{end}}</div>
 <p class="pf-v6-c-alert__title"><span class="pf-v6-screen-reader">{{.Kind}} alert:</span> {{.Title}}</p>
+{{end}}
+
+{{define "alert-link"}}
+{{if .Link.Path}}
+<div class="pf-v6-c-alert__action-group">
+  <a class="pf-v6-c-button pf-m-link pf-m-inline" href="{{.Link.Path}}">
+    <span class="pf-v6-c-button__text">{{.Link.Name}}</span>
+  </a>
+</div>
+{{end}}
 {{end}}
 
 {{define "alert-text"}}

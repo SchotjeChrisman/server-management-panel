@@ -20,6 +20,7 @@
 //	errorpages.go    the pages a site shows on an error
 //	php.go           the PHP settings of a domain
 //	pointsat.go      where DNS says a pointer leads
+//	certificate.go   what the certificates ask of the domains: their names, and the job of a change of pair
 //	accountsites.go  what follows a change of an account: its sites written again, or removed
 //	startup.go       bringing the web server in step when the panel starts
 //	zones.go         what the domains ask of their zones on the name server, which package dns keeps
@@ -108,6 +109,14 @@ CREATE TABLE directory_users (
 ) STRICT;
 `
 
+// CertificateSchema is what milestone 8 adds to the domains, for accounts.UpgradeSchemaTo: the
+// pair a domain's sites on port 443 serve, the server's or its own, and the redirect of its whole
+// site from http to https (0, 301 or 302).
+const CertificateSchema = `
+ALTER TABLE domains ADD COLUMN certificate TEXT NOT NULL DEFAULT 'server' CHECK (certificate IN ('server', 'own'));
+ALTER TABLE domains ADD COLUMN https_redirect INTEGER NOT NULL DEFAULT 0 CHECK (https_redirect IN (0, 301, 302));
+`
+
 // Domain is one domain of an account.
 type Domain struct {
 	Name     string
@@ -119,6 +128,12 @@ type Domain struct {
 	// from the moment a delete begins. Such a domain can only be deleted.
 	NotFinished bool
 	PHP         PHPSettings
+	// Certificate is the pair its site names for port 443: rootapi.CertificateServer, or
+	// rootapi.CertificateOwn once the web server has loaded the site with a pair of its own.
+	Certificate string
+	// HTTPSRedirect is the code of the row of Site redirection that sends the whole site from
+	// http to https, 301 or 302, and 0 while it has none.
+	HTTPSRedirect int
 }
 
 // PHPSettings are the settings of a domain's PHP pool that its row holds. Its extra php.ini

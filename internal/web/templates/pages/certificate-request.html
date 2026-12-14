@@ -1,0 +1,18 @@
+{{/* The text of a domain's waiting certificate request, which is public, and the way back. It
+     can be selected; there is no Copy button. Takes a Page whose Content is a
+     CertificateRequestPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-c-code-block">
+      <div class="pf-v6-c-code-block__content">
+        <pre class="pf-v6-c-code-block__pre"><code class="pf-v6-c-code-block__code">{{.Content.Text}}</code></pre>
+      </div>
+    </div>
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <a class="pf-v6-c-button pf-m-link pf-m-inline" href="{{.Content.BackPath}}"><span class="pf-v6-c-button__text">Back to SSL certificates</span></a>
+  </div>
+</div>
+{{end}}

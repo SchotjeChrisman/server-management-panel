@@ -30,6 +30,7 @@ type RootService interface {
 	ReadErrorPage(ctx context.Context, fields rootapi.ErrorPageFields) (rootapi.ErrorPage, error)
 	WriteErrorPage(ctx context.Context, fields rootapi.ErrorPageTextFields) ([]string, error)
 	RemoveErrorPage(ctx context.Context, fields rootapi.ErrorPageFields) ([]string, error)
+	RemoveCertificate(ctx context.Context, fields rootapi.RemoveCertificateFields) ([]string, error)
 }
 
 func domainFields(domain Domain) rootapi.DomainFields {
@@ -51,9 +52,10 @@ func poolFields(domain Domain, extra []ExtraSetting) rootapi.PHPPoolFields {
 }
 
 // siteFields is the whole description of a domain's site as the root service writes it: for the
-// address its account has at this moment, with CGI as the account's limits say, suspended when
-// the domain is or its account is kept out of the panel, and with the rows that hang on the
-// domain as they stand now.
+// address its account has at this moment, with CGI and SSL as the account's limits say, with the
+// pair domain names, suspended when the domain is or its account is kept out of the panel, and
+// with the rows that hang on the domain as they stand now. The redirect to https goes along only
+// for a domain served on port 443 with a pair of its own; otherwise its row does nothing.
 func (service *Service) siteFields(ctx context.Context, domain Domain) (rootapi.SiteFields, error) {
 	owner, found, err := service.accounts.Account(ctx, domain.Username)
 	if err != nil {
@@ -74,11 +76,13 @@ func (service *Service) siteFields(ctx context.Context, domain Domain) (rootapi.
 		return rootapi.SiteFields{}, fmt.Errorf("the account %s of the domain %s has no IP address", owner.Username, domain.Name)
 	}
 	fields := rootapi.SiteFields{
-		Username:  owner.Username,
-		Domain:    domain.Name,
-		Address:   address,
-		Suspended: domain.Suspended || accounts.KeptOut(owner, creator),
-		CGI:       owner.Limits.CGI,
+		Username:    owner.Username,
+		Domain:      domain.Name,
+		Address:     address,
+		Suspended:   domain.Suspended || accounts.KeptOut(owner, creator),
+		CGI:         owner.Limits.CGI,
+		SSL:         owner.Limits.SSL,
+		Certificate: domain.Certificate,
 	}
 	if fields.Subdomains, err = service.Subdomains(ctx, domain.Name); err != nil {
 		return rootapi.SiteFields{}, err
@@ -102,5 +106,10 @@ func (service *Service) siteFields(ctx context.Context, domain Domain) (rootapi.
 		return rootapi.SiteFields{}, err
 	}
 	fields.Protected = protectedToWrite(protected)
+	if owner.Limits.SSL && domain.Certificate == rootapi.CertificateOwn {
+		if fields.HTTPSRedirect, err = service.httpsRedirectOf(ctx, domain.Name); err != nil {
+			return rootapi.SiteFields{}, err
+		}
+	}
 	return fields, nil
 }

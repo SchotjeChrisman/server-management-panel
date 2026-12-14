@@ -119,6 +119,55 @@ func TestAddDomain(t *testing.T) {
 	wantAll(t, page, "Domain added", domainLink("alice.example.org"), statusLabel("pf-m-green", "Active"))
 }
 
+// Rule: for an account with the SSL limit Add another domain has the tick "Request a Let's
+// Encrypt certificate", ticked, with the account's address; an account without the limit has
+// none, and its tick is not heeded.
+func TestAddDomainOffersLetsEncrypt(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	alice := panel.aliceWithDomains()
+	wantNone(t, alice.get("/user/domains/add").Body.String(), `name="certificate"`, "Let&#39;s Encrypt")
+	wantRedirect(t, alice.post("/user/domains/add", withCertificate(domainFields("alice.example.org"))), "/user/domains?notice=domain-added")
+	if asked := panel.rootService.requests(); strings.Contains(asked, "request certificate") {
+		t.Errorf("an account without the SSL limit had Let's Encrypt asked: %s", asked)
+	}
+
+	panel.giveAliceSSL()
+	wantInOrder(t, alice.get("/user/domains/add").Body.String(), `name="certificate"`, "checked", "Request a Let&#39;s Encrypt certificate",
+		"The domain must already point at "+fourthIP+".")
+}
+
+func withCertificate(fields url.Values) url.Values {
+	fields.Set("certificate", "on")
+	return fields
+}
+
+// Rule: with the tick, after the domain was added, the job of Let's Encrypt runs as a second
+// entry; issued, the list shows the toast of 150 with a link to the site, else the domain stays
+// added on the server's certificate and the toast says SSL certificates says why.
+func TestAddDomainWithACertificate(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	alice := panel.aliceWithDomains()
+	panel.giveAliceSSL()
+
+	issued := alice.post("/user/domains/add", withCertificate(domainFields("here.example.net")))
+	wantStatus(t, issued, http.StatusOK)
+	wantAll(t, issued.Body.String(), "here.example.net is online", "The certificate was issued and the site answers on HTTPS.",
+		`href="https://here.example.net/"`, "Open the site", domainLink("here.example.net"))
+	if asked := panel.rootService.requests(); !strings.Contains(asked, "write mail of here.example.net [], request certificate for here.example.net, site of here.example.net") {
+		t.Errorf("the root service was asked %s", asked)
+	}
+	wantLogged(t, panel, "a domain added with a certificate",
+		did("Add domain here.example.net", "alice", "alice"), did("Request certificate for here.example.net", "alice", "alice"))
+
+	notIssued := alice.post("/user/domains/add", withCertificate(domainFields("away.example.net")))
+	wantStatus(t, notIssued, http.StatusOK)
+	wantAll(t, notIssued.Body.String(), "away.example.net was added. The certificate was not issued; SSL certificates says why.", domainLink("away.example.net"))
+	wantAll(t, alice.get("/user/domains/away.example.net/ssl").Body.String(), "away.example.net does not point at "+fourthIP+", so Let&#39;s Encrypt cannot check it.",
+		`value="server" checked`)
+}
+
 // Rule: a domain is checked before anything is made: its name against the rule and against
 // every name the server answers on, the PHP version against the list, the limits, the address.
 // The form comes back with the error under the field and the name as it was typed.
@@ -329,7 +378,7 @@ func TestDeleteDomainsAsksForTheWord(t *testing.T) {
 
 	wantRedirect(t, alice.post("/user/domains/delete", confirmedDelete("blog.example.org")), "/user/domains?notice=domains-deleted")
 	want := "remove all ftp of alice blog.example.org, remove mail of blog.example.org of alice, remove the site of blog.example.org for alice, " +
-		"reload PHP, reload the web server, remove the folders of blog.example.org for alice"
+		"reload PHP, reload the web server, remove the folders of blog.example.org for alice, remove certificate of blog.example.org with request true"
 	if since := panel.askedSince(asked); since != want {
 		t.Errorf("the root service was asked %q, want %q", since, want)
 	}

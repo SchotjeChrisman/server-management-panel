@@ -164,9 +164,10 @@ func TestSavingTimeoutOrUploadSizeWritesTheFTPServer(t *testing.T) {
 	wantAll(t, boss.get("/admin/settings?notice=settings-saved-ftp-not").Body.String(), "Saved. The FTP server did not take the change; see Activity.")
 }
 
-// Rule: saving the server card with another hostname sends the mail servers write_mail_server
-// with it, as the save's one Activity entry with its step; a save that keeps the hostname does
-// not. When the mail server does not take it the hostname stays saved and the page says so.
+// Rule: saving the server card with another hostname sends keep_server_certificate and then the
+// mail servers write_mail_server with it, as the save's one Activity entry with its steps; a save
+// that keeps the hostname does neither. When the root service does not keep the certificates or
+// the mail server does not take it, the hostname stays saved and the page says so.
 func TestSavingAnotherHostnameWritesTheMailServer(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
@@ -174,7 +175,7 @@ func TestSavingAnotherHostnameWritesTheMailServer(t *testing.T) {
 
 	wantRedirect(t, boss.post("/admin/settings/server", serverCardFields(panelHostname)), "/admin/settings?notice=settings-saved")
 	wantRedirect(t, boss.post("/admin/settings/server", serverCardFields("panel.example.net")), "/admin/settings?notice=settings-saved")
-	if asked, want := panel.rootService.requests(), "log rotation keeping 3, log rotation keeping 3, mail server panel.example.net"; asked != want {
+	if asked, want := panel.rootService.requests(), "log rotation keeping 3, log rotation keeping 3, server certificate panel.example.net, mail server panel.example.net"; asked != want {
 		t.Errorf("the root service was asked\n%s, want\n%s", asked, want)
 	}
 	if entries := panel.logged(); entries[len(entries)-1] != did("Save Server settings", activity.ForServer, "boss") {
@@ -187,6 +188,14 @@ func TestSavingAnotherHostnameWritesTheMailServer(t *testing.T) {
 		t.Errorf("after the mail server did not take it the hostname is %q, want it saved", got)
 	}
 	wantAll(t, boss.get("/admin/settings?notice=settings-saved-mail-not").Body.String(), "Saved. The mail server did not take the new hostname; see Activity.")
+
+	panel.rootService.failServerCertificate = &rootapi.RefusedError{Reason: rootapi.CodeFailed}
+	wantRedirect(t, boss.post("/admin/settings/server", serverCardFields("web-01.example.net")), "/admin/settings?notice=settings-saved-certificate-not")
+	if got := settingsOf(panel, settings.Hostname); got != "web-01.example.net" {
+		t.Errorf("after the certificates were not kept the hostname is %q, want it saved", got)
+	}
+	wantAll(t, boss.get("/admin/settings?notice=settings-saved-certificate-not").Body.String(),
+		"Saved. The certificates for the new hostname were not made; see Activity.")
 }
 
 // Rule: a card with one field outside its rule is shown again with the reason under that field,

@@ -43,8 +43,12 @@ const (
 	noticeSettingsSaved        = "settings-saved"
 	noticeSettingsSavedFTPNot  = "settings-saved-ftp-not"
 	noticeSettingsSavedMailNot = "settings-saved-mail-not"
+	noticeSettingsSavedCertNot = "settings-saved-certificate-not"
 	noticeTokenRevoked         = "token-revoked"
 	noticeNotificationsSaved   = "notifications-saved"
+
+	// noticeServerCertificateIssued follows "Request a certificate now".
+	noticeServerCertificateIssued = "server-certificate-issued"
 
 	noticeIPAdded       = "ip-added"
 	noticeIPsAssigned   = "ips-assigned"
@@ -80,6 +84,14 @@ const (
 	noticeDirectoryUsersDeleted = "directory-users-deleted"
 	noticeErrorPageSaved        = "error-page-saved"
 	noticeErrorPageReset        = "error-page-reset"
+
+	noticeServersCertificateUsed     = "servers-certificate-used"
+	noticeCertificateCreated         = "certificate-created"
+	noticeCertificateRequestCreated  = "certificate-request-created"
+	noticeCertificateStored          = "certificate-stored"
+	noticeCertificateStoredWithoutCA = "certificate-stored-without-ca"
+	noticeAuthoritiesStored          = "ca-certificates-stored"
+	noticeCertificateIssued          = "certificate-issued"
 
 	noticePHPSaved         = "php-saved"
 	noticePHPReset         = "php-reset"
@@ -153,8 +165,11 @@ var notices = map[string]Alert{
 	noticeSettingsSaved:        {Kind: Success, Title: "Settings saved"},
 	noticeSettingsSavedFTPNot:  {Kind: Warning, Title: "Saved. The FTP server did not take the change; see Activity."},
 	noticeSettingsSavedMailNot: {Kind: Warning, Title: "Saved. The mail server did not take the new hostname; see Activity."},
+	noticeSettingsSavedCertNot: {Kind: Warning, Title: "Saved. The certificates for the new hostname were not made; see Activity."},
 	noticeTokenRevoked:         {Kind: Success, Title: "Token revoked", Text: "A script that still sends it is refused from now on."},
 	noticeNotificationsSaved:   {Kind: Success, Title: "Notification settings saved"},
+
+	noticeServerCertificateIssued: {Kind: Success, Title: "Certificate issued", Text: "The server uses certificates from Let's Encrypt for its hostname from now on."},
 
 	noticeIPAdded:       {Kind: Success, Title: "Address added"},
 	noticeIPsAssigned:   {Kind: Success, Title: "Addresses assigned", Text: "The reseller can share them among its users or give one to a user."},
@@ -190,6 +205,14 @@ var notices = map[string]Alert{
 	noticeDirectoryUsersDeleted: {Kind: Success, Title: "Users deleted"},
 	noticeErrorPageSaved:        {Kind: Success, Title: "Error page saved", Text: "The site shows your page from now on."},
 	noticeErrorPageReset:        {Kind: Success, Title: "Error page removed", Text: "The site shows the server's page again."},
+
+	noticeServersCertificateUsed:     {Kind: Success, Title: "Certificate changed", Text: "The site uses the server's certificate from now on."},
+	noticeCertificateCreated:         {Kind: Success, Title: "Certificate created", Text: "The site uses it from now on."},
+	noticeCertificateRequestCreated:  {Kind: Success, Title: "Certificate request created"},
+	noticeCertificateStored:          {Kind: Success, Title: "Stored", Text: "The site uses the certificate from now on."},
+	noticeCertificateStoredWithoutCA: {Kind: Success, Title: "Stored", Text: "Paste the CA certificate again if the authority gave you one."},
+	noticeAuthoritiesStored:          {Kind: Success, Title: "CA certificates saved"},
+	noticeCertificateIssued:          {Kind: Success, Title: "Certificate issued", Text: "The site uses the certificate from Let's Encrypt from now on."},
 
 	noticePHPSaved:         {Kind: Success, Title: "PHP settings saved", Text: "PHP is reloaded and runs the site with them."},
 	noticePHPReset:         {Kind: Success, Title: "PHP settings reset", Text: "The site has the server's defaults again, without extra lines."},

@@ -150,6 +150,10 @@ func deleteRedirect(domain, path string) statement {
 	return statement{"DELETE FROM redirects WHERE domain = ? AND path = ?", []any{domain, path}}
 }
 
+func setHTTPSRedirect(domain string, code int) statement {
+	return statement{"UPDATE domains SET https_redirect = ? WHERE name = ?", []any{code, domain}}
+}
+
 // extensionSeparator stands between the extensions of a row as they are stored and shown. No
 // extension holds one.
 const extensionSeparator = " "

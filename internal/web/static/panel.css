@@ -97,7 +97,8 @@
   --pf-v6-c-text-input-group__text-input--OutlineOffset: 0px;
 }
 
-.panel-form.panel-columns-3 {
+.panel-form.panel-columns-3,
+.panel-form.panel-columns-5 {
   --pf-v6-c-form--m-limit-width--MaxWidth: 47.5rem;
 }
 
@@ -113,6 +114,22 @@
 
 .panel-columns-3 .panel-fields {
   grid-template-columns: repeat(3, 1fr);
+}
+
+/* Create a certificate: five parts to a row, a field taking two or three of them, one column
+   below the width where the narrowest field would be cramped. */
+@media (min-width: 40rem) {
+  .panel-columns-5 .panel-fields {
+    grid-template-columns: repeat(5, 1fr);
+  }
+
+  .panel-span-2 {
+    grid-column: span 2;
+  }
+
+  .panel-span-3 {
+    grid-column: span 3;
+  }
 }
 
 .panel-field-wide {
@@ -357,7 +374,8 @@ dialog.pf-v6-c-modal-box::backdrop {
 }
 
 /* A form whose box holds markup or code, such as an error page: letters of one width. */
-.panel-code-form textarea {
+.panel-code-form textarea,
+.panel-code-field input {
   font-family: var(--pf-t--global--font--family--mono);
 }
 
@@ -422,4 +440,15 @@ dialog.pf-v6-c-modal-box::backdrop {
 
 .panel-chosen-file__too-large {
   color: var(--pf-t--global--text--color--status--danger--default);
+}
+
+/* Lines of a card under its list of details, as drawn: a gap above, so they do not read as one
+   of its rows. */
+.pf-v6-c-description-list + .pf-v6-c-content--p {
+  margin-block-start: var(--pf-t--global--spacer--md);
+}
+
+/* The helper text under a tick starts under the words of its label, not under the box. */
+.pf-v6-c-check + .pf-v6-c-form__helper-text {
+  padding-inline-start: calc(1rem + var(--pf-t--global--spacer--gap--text-to-element--default));
 }

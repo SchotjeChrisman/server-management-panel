@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/rootapi"
 	"serverpanel/internal/steps"
 )
 
@@ -75,7 +76,7 @@ func (service *Service) AddWithNameServers(ctx context.Context, owner accounts.A
 	if err != nil {
 		return err
 	}
-	domain := Domain{Name: name, Username: owner.Username, NotFinished: true, PHP: php}
+	domain := Domain{Name: name, Username: owner.Username, NotFinished: true, PHP: php, Certificate: rootapi.CertificateServer}
 	writeSite, err := service.writeSite(ctx, domain)
 	if err != nil {
 		return err

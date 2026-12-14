@@ -1,0 +1,9 @@
+{{/* CA root certificate of a domain: for a pasted pair the tick and the box of its CA
+     certificates, else only the line under the title and the way back. Takes a Page whose
+     Content is an AuthoritiesPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{if .Content.IsPasted}}{{template "form" .Content.Form}}{{else}}
+<a class="pf-v6-c-button pf-m-link pf-m-inline" href="{{.Content.BackPath}}"><span class="pf-v6-c-button__text">Back to SSL certificates</span></a>
+{{end}}
+{{end}}

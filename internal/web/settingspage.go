@@ -5,9 +5,11 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"time"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
+	"serverpanel/internal/certificates"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/steps"
 )
@@ -18,6 +20,9 @@ import (
 
 var adminSettingsPage = Link{Name: "Administrator settings", Path: "/admin/settings"}
 
+// requestCertificatePath is where "Request a certificate now" posts to.
+var requestCertificatePath = adminSettingsPage.Path + "/certificate"
+
 func settingsCardPath(card settings.Card) string {
 	return adminSettingsPage.Path + "/" + string(card)
 }
@@ -27,11 +32,13 @@ func settingsCardPath(card settings.Card) string {
 //	GET  /admin/settings                 both cards
 //	POST /admin/settings/administrator   save the first card
 //	POST /admin/settings/server          save the second card
+//	POST /admin/settings/certificate     ask Let's Encrypt for the hostname's certificates now
 func (site *site) addSettingsRoutes(mux *http.ServeMux) {
 	mux.Handle("GET "+adminSettingsPage.Path, site.at(accounts.LevelAdmin, site.showSettings))
 	for _, card := range []settings.Card{settings.CardAdministrator, settings.CardServer} {
 		mux.Handle("POST "+settingsCardPath(card), site.at(accounts.LevelAdmin, site.saveSettings(card)))
 	}
+	mux.Handle("POST "+requestCertificatePath, site.at(accounts.LevelAdmin, site.requestServerCertificate))
 }
 
 // AdminSettings is the data of the page "admin-settings".
@@ -52,6 +59,18 @@ type SettingsCard struct {
 	Action string
 	Error  string // a failure that belongs to no single field; empty: none
 	Rows   [][]Field
+	// Certificate stands under the first row; zero: the card has no such part.
+	Certificate CertificateLines
+}
+
+// CertificateLines is the part of the server card about the server's certificate, under
+// "Server's hostname": what it is, and the button that asks Let's Encrypt at once, which posts
+// a form of its own to Path.
+type CertificateLines struct {
+	Lines []string
+	Path  string
+	// Error is why the button was refused; empty: it was not.
+	Error string
 }
 
 // ErrorAlert turns the card's own error into the alert shown above its fields.
@@ -130,7 +149,7 @@ const nameServersHelp = "Name servers of new zones, for accounts without name se
 // hostnameHelp says before saving what a new hostname does.
 const hostnameHelp = "The name the panel answers under. After a change the old name keeps answering until an admin has signed in under the new one."
 
-func serverCard(shown shownSettings) SettingsCard {
+func serverCard(shown shownSettings, certificate CertificateLines) SettingsCard {
 	checkedEvery := Field{
 		Kind: Select, Name: string(settings.PartitionCheckEvery), Label: "checked every", Value: shown.text(settings.PartitionCheckEvery),
 		Options: []Option{
@@ -159,7 +178,44 @@ func serverCard(shown shownSettings) SettingsCard {
 			shown.tick(settings.NeverBlockLoopback, "Prevent 127.0.0.1 from being blacklisted"),
 			sentence(shown.inSentence(settings.PartitionWarningPercent, "Warn admins at", "% partition usage,"), checkedEvery),
 		},
+		Certificate: certificate,
 	}
+}
+
+// certificateLines is what the server card says of the hostname's two pairs: the panel's, and the
+// server's of mail, FTP and the default site when it says something else; after a failed try,
+// when it was. refusal is why the button was refused, empty when it was not.
+func (site *site) certificateLines(ctx context.Context, refusal string) (CertificateLines, error) {
+	certificate, err := site.certificates.ServerCertificate(ctx)
+	if err != nil {
+		return CertificateLines{}, err
+	}
+	lines := CertificateLines{Path: requestCertificatePath, Error: refusal}
+	if !certificate.IsKnown {
+		return lines, nil
+	}
+	now := site.now()
+	panel := pairSentence(certificate.Panel, certificate.Hostname, now)
+	lines.Lines = []string{"Certificate: " + panel}
+	if server := pairSentence(certificate.Server, certificate.Hostname, now); server != panel {
+		lines.Lines = append(lines.Lines, "Mail, FTP and the default site: "+server)
+	}
+	if try := certificate.LastTry(); try.HasFailed {
+		lines.Lines = append(lines.Lines, "Last try, "+momentText(try.Moment)+": Let's Encrypt did not issue the certificate; see Activity.")
+	}
+	return lines, nil
+}
+
+// pairSentence says where a pair for the hostname came from and what that means.
+func pairSentence(pair certificates.ServerPair, hostname string, now time.Time) string {
+	if pair.IsFromLetsEncrypt() {
+		return "Let's Encrypt, ends " + dayWithDistance(time.Unix(pair.Facts.ValidUntilUnix, 0), now) + "."
+	}
+	const warned = "signed by this server, so browsers and mail programs warn. "
+	if hostname == "" {
+		return warned + "Let's Encrypt is asked once the server has a hostname that points at it."
+	}
+	return warned + "Let's Encrypt is asked once " + hostname + " points at this server."
 }
 
 // withError returns the card with the error under the field it names.
@@ -175,8 +231,13 @@ func (card SettingsCard) withError(fieldError *settings.FieldError) SettingsCard
 }
 
 func (site *site) showSettings(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	certificate, err := site.certificateLines(r.Context(), "")
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	stored := storedSettings(site.settings.Current())
-	site.showSettingsCards(w, r, actor, http.StatusOK, administratorCard(stored), serverCard(stored))
+	site.showSettingsCards(w, r, actor, http.StatusOK, administratorCard(stored), serverCard(stored, certificate))
 }
 
 func (site *site) showSettingsCards(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, cards ...SettingsCard) {
@@ -275,9 +336,18 @@ func (site *site) saveSettings(card settings.Card) levelHandler {
 				return
 			}
 			after := site.settings.Current()
+			isHostnameKept := before.Text(settings.Hostname) == after.Text(settings.Hostname)
+			// The server's pairs first: the mail servers serve the server's pair.
+			areCertificatesFollowing := isHostnameKept || site.followSave(r, site.certificates.KeepServerCertificate)
+			if !isHostnameKept && areCertificatesFollowing {
+				site.tryLetsEncryptForHostname(r)
+			}
 			isFTPFollowing := !changesFTPServer(before, after) || site.followSave(r, site.ftp.WriteServer)
-			isMailFollowing := before.Text(settings.Hostname) == after.Text(settings.Hostname) || site.followSave(r, site.mail.WriteServer)
+			isMailFollowing := isHostnameKept || site.followSave(r, site.mail.WriteServer)
 			switch {
+			case !areCertificatesFollowing:
+				sendOnWithNotice(w, r, adminSettingsPage.Path, noticeSettingsSavedCertNot)
+				return
 			case !isFTPFollowing:
 				sendOnWithNotice(w, r, adminSettingsPage.Path, noticeSettingsSavedFTPNot)
 				return
@@ -290,6 +360,45 @@ func (site *site) saveSettings(card settings.Card) levelHandler {
 	}
 }
 
+// tryLetsEncryptForHostname asks Let's Encrypt for the new hostname's pairs right after its save,
+// when a try is due. What it brings is shown on the page; the settings are saved either way.
+func (site *site) tryLetsEncryptForHostname(r *http.Request) {
+	try, isDue, err := site.certificates.DueServerTry(r.Context())
+	if err == nil && isDue {
+		watcher := site.watchJobs(r, activity.ForServer, func(string) string { return try.What() })
+		err = site.certificates.RequestServerCertificate(r.Context(), watcher, try, false)
+	}
+	if err != nil {
+		log.Printf("Let's Encrypt was not asked for the new hostname: %v", err)
+	}
+}
+
+// requestServerCertificate handles "Request a certificate now": Let's Encrypt is asked at once
+// for each pair for the hostname that is due, and the page shows why when it was not or did not
+// issue.
+func (site *site) requestServerCertificate(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	try, err := site.certificates.ServerTryNow(r.Context())
+	if err == nil {
+		watcher := site.watchJobs(r, activity.ForServer, func(string) string { return try.What() })
+		err = site.certificates.RequestServerCertificate(r.Context(), watcher, try, true)
+	}
+	if err == nil {
+		sendOnWithNotice(w, r, adminSettingsPage.Path, noticeServerCertificateIssued)
+		return
+	}
+	fieldError := errorForForm(w, err)
+	if fieldError == nil {
+		return
+	}
+	certificate, err := site.certificateLines(r.Context(), fieldError.Message)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	stored := storedSettings(site.settings.Current())
+	site.showSettingsCards(w, r, actor, statusRefusedForm, administratorCard(stored), serverCard(stored, certificate))
+}
+
 // changesFTPServer says whether a save changed a setting the FTP server takes: Timeout, its
 // TimeoutStalled, and Max file upload size, the most an anonymous visitor may store.
 func changesFTPServer(before, after settings.Values) bool {
@@ -297,8 +406,8 @@ func changesFTPServer(before, after settings.Values) bool {
 		before.Number(settings.MaxUploadBytes) != after.Number(settings.MaxUploadBytes)
 }
 
-// followSave has a server follow the saved settings, the FTP server their Timeout and upload size
-// or the mail servers a new hostname, as the save's Activity entry with its steps, and says
+// followSave has a server follow the saved settings, the FTP server their Timeout and upload size,
+// or the root service's pairs and the mail servers a new hostname, as the save's Activity entry with its steps, and says
 // whether it did. The settings stay saved when it did not, and the next change of that server or
 // start of the panel sends them again.
 func (site *site) followSave(r *http.Request, write func(ctx context.Context, watcher steps.Watcher) error) bool {
@@ -341,12 +450,17 @@ func (site *site) refuseServerNames(ctx context.Context, typed map[settings.Key]
 // showRefusedCard shows the page again after a card was refused: that card as it was typed,
 // with what was wrong, and the other as it is stored.
 func (site *site) showRefusedCard(w http.ResponseWriter, r *http.Request, actor accounts.Account, card settings.Card, fieldError *settings.FieldError) {
+	certificate, err := site.certificateLines(r.Context(), "")
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	stored := storedSettings(site.settings.Current())
-	administrator, server := administratorCard(stored), serverCard(stored)
+	administrator, server := administratorCard(stored), serverCard(stored, certificate)
 	if card == settings.CardAdministrator {
 		administrator = administratorCard(typedSettings(r)).withError(fieldError)
 	} else {
-		server = serverCard(typedSettings(r)).withError(fieldError)
+		server = serverCard(typedSettings(r), certificate).withError(fieldError)
 	}
 	site.showSettingsCards(w, r, actor, statusRefusedForm, administrator, server)
 }

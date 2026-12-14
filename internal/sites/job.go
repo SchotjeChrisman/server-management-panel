@@ -111,6 +111,9 @@ func (service *Service) takeOff(ctx context.Context, domain Domain) error {
 
 const (
 	noAnswer = "The server gave no answer."
+	// stillBusy is what the page says about a job that waited for the server in one of its
+	// steps, longer than a change waits.
+	stillBusy = "The server was busy with another change. Try again."
 	// stoppedByAdmin is what the page says about a job that Stop of Activity ended.
 	stoppedByAdmin = "An administrator stopped this before it was finished."
 )
@@ -119,6 +122,8 @@ const (
 func (step step) reasonFor(err error) string {
 	var refused *rootapi.RefusedError
 	switch {
+	case errors.Is(err, ErrBusy):
+		return stillBusy
 	case !errors.As(err, &refused):
 		return noAnswer
 	case step.refusalMeans != "":

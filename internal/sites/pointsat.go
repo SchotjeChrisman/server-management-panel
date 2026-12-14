@@ -3,6 +3,7 @@ package sites
 import (
 	"context"
 	"net/netip"
+	"slices"
 	"sync"
 	"time"
 
@@ -64,6 +65,39 @@ func (service *Service) WherePointersLead(ctx context.Context, owner accounts.Ac
 		lead[name] = pointsAt(addresses, address)
 	}
 	return lead, nil
+}
+
+// NamesPointingHere returns those of the names that point at the account's address, in their
+// order, and that address: one of a name's IPv4 addresses in DNS is the account's. DNS is asked
+// as for the pointers.
+func (service *Service) NamesPointingHere(ctx context.Context, owner accounts.Account, names []string) (here []string, address string, err error) {
+	address, _, err = service.addresses.AddressOf(ctx, owner)
+	if err != nil {
+		return nil, "", err
+	}
+	addresses := service.names.addressesOf(ctx, names)
+	for _, name := range names {
+		if pointsAt(addresses[name], address).IsHere {
+			here = append(here, name)
+		}
+	}
+	return here, address, nil
+}
+
+// PointsAtServer says whether a name of the server itself, such as its hostname, points at this
+// server: one of its IPv4 addresses in DNS is an address of the IP manager's list. DNS is asked
+// as for the pointers.
+func (service *Service) PointsAtServer(ctx context.Context, name string) (bool, error) {
+	listed, err := service.addresses.Addresses(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, address := range service.names.addressesOf(ctx, []string{name})[name] {
+		if slices.Contains(listed, address.Unmap().String()) {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // pointsAt compares the addresses of a name with the address of the account.

@@ -1,6 +1,6 @@
 {{/* "form" takes a Form. */}}
 {{define "form"}}
-<form class="pf-v6-c-form pf-m-limit-width panel-form panel-columns-{{.Columns}}" method="post" action="{{.Action}}">
+<form class="pf-v6-c-form{{if .IsCode}} panel-code-form{{else}} pf-m-limit-width{{end}} panel-form panel-columns-{{.Columns}}" method="post" action="{{.Action}}">
   {{range .Hidden}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
   {{if .Error}}<div class="pf-v6-c-form__alert">{{template "alert" .ErrorAlert}}</div>{{end}}
   <div class="panel-fields">
@@ -64,8 +64,9 @@
   {{if .Error}}<div class="pf-v6-c-form__alert">{{template "alert" .ErrorAlert}}</div>{{end}}
   {{/* The fields of a row share the 12 columns of PatternFly's grid from its md width on,
        each as wide as the next; below that width they stack. */}}
-  {{range .Rows}}
-  <div class="pf-v6-l-grid pf-m-gutter{{if eq (len .) 3}} pf-m-all-4-col-on-md{{else if eq (len .) 4}} pf-m-all-3-col-on-md{{end}}">{{range .}}{{template "field" .}}{{end}}</div>
+  {{range $index, $row := .Rows}}
+  <div class="pf-v6-l-grid pf-m-gutter{{if eq (len $row) 3}} pf-m-all-4-col-on-md{{else if eq (len $row) 4}} pf-m-all-3-col-on-md{{end}}">{{range $row}}{{template "field" .}}{{end}}</div>
+  {{if and (eq $index 0) $.Certificate.Path}}{{template "certificate-lines" $.Certificate}}{{end}}
   {{end}}
   <div class="pf-v6-c-form__group pf-m-action">
     <div class="pf-v6-c-form__group-control">
@@ -75,7 +76,33 @@
     </div>
   </div>
 </form>
+{{/* The button of the certificate lines posts this form, so that Enter in a field of the card
+     still saves the card. */}}
+{{if .Certificate.Path}}<form id="certificate-form" method="post" action="{{.Certificate.Path}}"></form>{{end}}
 {{template "card-end"}}
+{{end}}
+
+{{/* "certificate-lines" takes CertificateLines: the lines about the server's certificate and
+     the button that asks Let's Encrypt at once, with the reason it was refused beside it. */}}
+{{define "certificate-lines"}}
+<div class="pf-v6-c-form__group">
+  <div class="pf-v6-c-form__group-control pf-m-stack">
+    {{range .Lines}}<p>{{.}}</p>{{end}}
+    <div class="pf-v6-l-flex pf-m-align-items-center">
+      <button class="pf-v6-c-button pf-m-secondary" type="submit" form="certificate-form">
+        <span class="pf-v6-c-button__text">Request a certificate now</span>
+      </button>
+      {{if .Error}}
+      <div class="pf-v6-c-helper-text" aria-live="polite">
+        <div class="pf-v6-c-helper-text__item pf-m-error">
+          <span class="pf-v6-c-helper-text__item-icon">{{template "icon-failure"}}</span>
+          <span class="pf-v6-c-helper-text__item-text"><span class="pf-v6-screen-reader">Error:</span> {{.Error}}</span>
+        </div>
+      </div>
+      {{end}}
+    </div>
+  </div>
+</div>
 {{end}}
 
 {{/* "field" takes a Field. */}}
@@ -154,7 +181,7 @@
             <span class="pf-v6-c-form-control__toggle-icon">{{template "icon-select-caret"}}</span>
           </span>
           {{else}}
-          <input type="text" inputmode="numeric" id="field-{{.Name}}" name="{{.Name}}" value="{{.Value}}" autocomplete="off"{{template "field-attributes" .}}>
+          <input type="text" inputmode="numeric" id="field-{{.Name}}" name="{{.Name}}" value="{{.ShownValue}}" autocomplete="off"{{template "field-attributes" .}}>
           {{end}}
         </span>
         {{.After}}
@@ -165,7 +192,7 @@
   </div>
 </div>
 {{else}}
-<div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}">
+<div class="pf-v6-c-form__group{{if .Wide}} panel-field-wide{{end}}{{if gt .Span 1}} panel-span-{{.Span}}{{end}}">
   <div class="pf-v6-c-form__group-label{{if .HidesLabel}} pf-v6-screen-reader{{end}}">
     <label class="pf-v6-c-form__label" for="field-{{.Name}}">
       <span class="pf-v6-c-form__label-text">{{.Label}}</span>{{if .Required}}&nbsp;<span class="pf-v6-c-form__label-required" aria-hidden="true">&#42;</span>{{end}}
@@ -174,7 +201,7 @@
   <div class="pf-v6-c-form__group-control">
     {{if or .After .Before}}<div class="panel-control-with-after">{{end}}
     {{if .Before}}<span class="panel-before-control">{{.Before}}</span>{{end}}
-    <span class="pf-v6-c-form-control{{if .Required}} pf-m-required{{end}}{{if .Error}} pf-m-error{{end}}{{if eq .Kind "textarea"}} pf-m-textarea pf-m-resize-vertical{{end}}{{if .Disabled}} pf-m-disabled{{end}}">
+    <span class="pf-v6-c-form-control{{if .IsCode}} panel-code-field{{end}}{{if .Required}} pf-m-required{{end}}{{if .Error}} pf-m-error{{end}}{{if eq .Kind "textarea"}} pf-m-textarea pf-m-resize-vertical{{end}}{{if .Disabled}} pf-m-disabled{{end}}">
       {{if eq .Kind "select"}}
       <select id="field-{{.Name}}" name="{{.Name}}"{{template "field-attributes" .}}>
         {{range .Options}}<option value="{{.Value}}"{{if eq .Value $.Value}} selected{{end}}>{{.Label}}</option>{{end}}
@@ -183,9 +210,9 @@
       {{/* A browser drops one line feed right after the opening tag, so one is written there:
            a text that begins with a line feed keeps it. */}}
       <textarea id="field-{{.Name}}" name="{{.Name}}" rows="{{if .Rows}}{{.Rows}}{{else}}4{{end}}"{{template "field-attributes" .}}>
-{{.Value}}</textarea>
+{{.ShownValue}}</textarea>
       {{else}}
-      <input type="{{.Kind}}" id="field-{{.Name}}" name="{{.Name}}"{{if ne .Kind "password"}} value="{{.Value}}"{{end}}{{if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}{{if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}{{if .Numeric}} inputmode="numeric"{{end}}{{template "field-attributes" .}}>
+      <input type="{{.Kind}}" id="field-{{.Name}}" name="{{.Name}}"{{if ne .Kind "password"}} value="{{.ShownValue}}"{{end}}{{if .Placeholder}} placeholder="{{.Placeholder}}"{{end}}{{if .Autocomplete}} autocomplete="{{.Autocomplete}}"{{end}}{{if .Numeric}} inputmode="numeric"{{end}}{{template "field-attributes" .}}>
       {{end}}
       {{if or .Error (eq .Kind "select")}}
       <span class="pf-v6-c-form-control__utilities">

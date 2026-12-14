@@ -1,6 +1,10 @@
 package web
 
-import "slices"
+import (
+	"slices"
+
+	"serverpanel/internal/certrules"
+)
 
 // This file holds the data each part takes. A page hands one of these values
 // to the template of the same name, for example {{template "form" .Content}}.
@@ -28,10 +32,13 @@ const (
 // then the submit button. It is always sent with POST.
 type Form struct {
 	Action  string // the path the form is posted to
-	Columns int    // fields beside each other: 1, 2 or 3; 0 means 1
-	Fields  []Field
-	Error   string // a failure that belongs to no single field; empty: none
-	Submit  string // the text on the submit button
+	Columns int    // fields beside each other: 1, 2 or 3; 5 is a grid of five parts whose fields take Span of them; 0 means 1
+	// IsCode says the form's text boxes hold code, in letters of one width, and are as wide as the
+	// page.
+	IsCode bool
+	Fields []Field
+	Error  string // a failure that belongs to no single field; empty: none
+	Submit string // the text on the submit button
 	// OtherSubmits are further buttons that post the same fields, each to its own path.
 	OtherSubmits []Link
 	// LinkSubmits are buttons drawn as links that post to their own path whatever the fields
@@ -59,7 +66,7 @@ type Field struct {
 	Name  string // the name the value is posted under; for Checkboxes only the group's id; a Sentence has none
 	Label string // inside a Sentence: the words before the control
 
-	Value   string   // what was typed or chosen; a Password is never shown again
+	Value   string   // what was typed or chosen; a Password is never shown again, nor a private key (ShownValue)
 	Options []Option // Select and Radios: the choices
 	Checked bool     // Checkbox and Switch: ticked; a ticked box posts Name=on
 	Ticks   []Tick   // Checkboxes: the tick boxes
@@ -83,8 +90,22 @@ type Field struct {
 	Disabled     bool   // Text and Checkbox: shown and not changed; the browser posts nothing for it
 	Rows         int    // Textarea: the lines it shows before it scrolls; 0 means 4
 	Wide         bool   // spans all columns of the form
+	Span         int    // in a form of 5 Columns: how many of them the field takes; 0 means 1
+	IsCode       bool   // the box shows letters of one width
 	Autocomplete string // the autocomplete hint for browsers and password managers; empty: none
 	Autofocus    bool   // Text: has the focus when its page or its dialog opens
+	// IsFileText marks a Textarea that holds the text of a file, which is shown whole even with a
+	// private key in it: a part left out would be lost at the file's next save.
+	IsFileText bool
+}
+
+// ShownValue is the Value as the page shows it: nothing when it holds a private key, so that a
+// key typed or pasted into any field of any form is not shown again.
+func (field Field) ShownValue() string {
+	if !field.IsFileText && certrules.HoldsPrivateKey(field.Value) {
+		return ""
+	}
+	return field.Value
 }
 
 // Option is one choice of a Select or Radios field.

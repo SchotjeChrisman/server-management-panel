@@ -154,9 +154,10 @@ func TestDeleteTellsTheWatcherAndStops(t *testing.T) {
 	fixture.wantRows("")
 	watcher.want(t,
 		"begin one.example.org: Remove web server and PHP configuration of one.example.org, Reload PHP, Reload web server, "+
-			"Remove DNS zones of one.example.org, Reload name server, Remove folder /home/alice/domains/one.example.org",
+			"Remove DNS zones of one.example.org, Reload name server, Remove folder /home/alice/domains/one.example.org, "+
+			"Remove certificates of one.example.org",
 		"step 0 ended, failed false: ", "step 1 ended, failed false: ", "step 2 ended, failed false: ", "step 3 ended, failed false: ",
-		"step 4 ended, failed false: ", "step 5 ended, failed false: ",
+		"step 4 ended, failed false: ", "step 5 ended, failed false: ", "step 6 ended, failed false: ",
 		"end one.example.org, failed false",
 	)
 }

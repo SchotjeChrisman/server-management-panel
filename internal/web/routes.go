@@ -12,6 +12,7 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/certificates"
 	"serverpanel/internal/databases"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
@@ -58,6 +59,9 @@ type Parts struct {
 	// KeepCertificate sees to it that the panel's own certificate is one for these names. The
 	// page that saves the hostname calls it.
 	KeepCertificate func(hostnames []string) error
+	// Certificates keeps the server's two pairs for the hostname, which the page that saves the
+	// hostname has the root service do.
+	Certificates *certificates.Service
 	// Now is the clock.
 	Now func() time.Time
 	// SetupCodePath is only shown: the first-run page tells the person where to find the code.
@@ -86,6 +90,7 @@ type site struct {
 	siteLogs        sitelogs.Folder
 	perlModules     *perlmodules.List
 	keepCertificate func(hostnames []string) error
+	certificates    *certificates.Service
 	now             func() time.Time
 	setupCodePath   string
 }
@@ -100,7 +105,7 @@ func NewHandler(parts Parts) http.Handler {
 		accounts: parts.Accounts, sessions: parts.Sessions, firstRun: parts.FirstRun, settings: parts.Settings,
 		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity, tokens: parts.Tokens,
 		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, databases: parts.Databases, mail: parts.Mail, lostPassword: parts.LostPassword, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
-		keepCertificate: parts.KeepCertificate, now: parts.Now, setupCodePath: parts.SetupCodePath,
+		keepCertificate: parts.KeepCertificate, certificates: parts.Certificates, now: parts.Now, setupCodePath: parts.SetupCodePath,
 	}
 	mux := http.NewServeMux()
 	mux.Handle("GET "+staticPath, StaticFiles())

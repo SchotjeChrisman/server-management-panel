@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/x509/pkix"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -22,6 +24,8 @@ import (
 	"serverpanel/internal/activity"
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
+	"serverpanel/internal/certificates"
+	"serverpanel/internal/certrules"
 	"serverpanel/internal/databases"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
@@ -110,6 +114,14 @@ type fakeRootService struct {
 	// nil: done.
 	failMailText   error
 	failMailServer error
+	// failServerCertificate is what keep_server_certificate answers, and failStoreCertificate
+	// what store_certificate does; nil: done.
+	failServerCertificate error
+	failStoreCertificate  error
+	// failRequestCertificate is what request_certificate answers, with certbot's lines; nil:
+	// issued for the names asked. failServerRequest is the same for request_server_certificate.
+	failRequestCertificate error
+	failServerRequest      error
 	// mailUsage is what read_mail_usage answers, by mailbox name. That operation changes nothing
 	// and is not written down.
 	mailUsage map[string]int64
@@ -478,6 +490,80 @@ func (fake *fakeRootService) WriteMailServer(ctx context.Context, fields rootapi
 	return nil, fake.failMailServer
 }
 
+func (fake *fakeRootService) KeepServerCertificate(ctx context.Context, fields rootapi.ServerCertificateFields) (rootapi.ServerCertificates, []string, error) {
+	fake.noteDown("server certificate " + fields.Hostname)
+	return rootapi.ServerCertificates{}, nil, fake.failServerCertificate
+}
+
+func (fake *fakeRootService) MakeSelfSignedCertificate(ctx context.Context, fields rootapi.SubjectFields) (rootapi.CertificateFacts, []string, error) {
+	fake.noteDown("make self-signed certificate for " + fields.CommonName + " of " + fields.Domain)
+	return rootapi.CertificateFacts{
+		Fingerprint: "self-signed", IssuedBy: fields.Company, Names: []string{fields.Domain, "www." + fields.Domain},
+		ValidUntilUnix: time.Now().Add(365 * 24 * time.Hour).Unix(), IsSelfSigned: true,
+	}, nil, nil
+}
+
+func (fake *fakeRootService) MakeCertificateRequest(ctx context.Context, fields rootapi.SubjectFields) (rootapi.CertificateRequest, []string, error) {
+	fake.noteDown("make certificate request for " + fields.CommonName + " of " + fields.Domain)
+	key, err := certrules.NewKey(rand.Reader)
+	if err != nil {
+		return rootapi.CertificateRequest{}, nil, err
+	}
+	request, err := certrules.NewRequest(key, pkix.Name{}, []string{fields.CommonName}, rand.Reader)
+	return rootapi.CertificateRequest{Text: string(request)}, nil, err
+}
+
+// StoreCertificate refuses with failStoreCertificate, saying its reason as the root service
+// does: as the last line of the output.
+func (fake *fakeRootService) StoreCertificate(ctx context.Context, fields rootapi.CertificateTextFields) (rootapi.StoredCertificate, []string, error) {
+	fake.noteDown("store certificate of " + fields.Domain)
+	if fake.failStoreCertificate != nil {
+		return rootapi.StoredCertificate{}, []string{"The key does not belong to the certificate."}, fake.failStoreCertificate
+	}
+	return rootapi.StoredCertificate{Facts: rootapi.CertificateFacts{
+		Fingerprint: "pasted", IssuedBy: "Some Authority", Names: []string{fields.Domain}, ValidUntilUnix: time.Now().Add(90 * 24 * time.Hour).Unix(),
+	}}, nil, nil
+}
+
+func (fake *fakeRootService) RequestCertificate(ctx context.Context, fields rootapi.RequestCertificateFields) (rootapi.CertificateFacts, []string, error) {
+	fake.noteDown("request certificate for " + strings.Join(fields.Names, ", "))
+	if fake.failRequestCertificate != nil {
+		return rootapi.CertificateFacts{}, []string{"Challenge failed for www.example.org", "bad byte \x01 here"}, fake.failRequestCertificate
+	}
+	return rootapi.CertificateFacts{
+		Fingerprint: "issued", IssuedBy: "R11", Names: fields.Names, ValidUntilUnix: time.Now().Add(90 * 24 * time.Hour).Unix(), AuthorityCount: 1,
+	}, nil, nil
+}
+
+func (fake *fakeRootService) RequestServerCertificate(ctx context.Context, fields rootapi.RequestServerCertificateFields) (rootapi.CertificateFacts, []string, error) {
+	fake.noteDown("request certificate for " + fields.Hostname + " as the " + fields.Pair + "'s pair")
+	if fake.failServerRequest != nil {
+		return rootapi.CertificateFacts{}, []string{"Challenge failed for " + fields.Hostname}, fake.failServerRequest
+	}
+	return rootapi.CertificateFacts{
+		Fingerprint: "issued " + fields.Pair, IssuedBy: "R11", Names: []string{fields.Hostname}, ValidUntilUnix: time.Now().Add(90 * 24 * time.Hour).Unix(), AuthorityCount: 1,
+	}, nil, nil
+}
+
+// StoreCACertificates refuses a text with a key in it as the root service does, with its reason
+// as the last line of the output.
+func (fake *fakeRootService) StoreCACertificates(ctx context.Context, fields rootapi.CertificateTextFields) (rootapi.CertificateFacts, []string, error) {
+	fake.noteDown("store CA certificates of " + fields.Domain)
+	if strings.Contains(fields.Text, "PRIVATE KEY") {
+		return rootapi.CertificateFacts{}, []string{"Paste only CERTIFICATE blocks."}, &rootapi.RefusedError{Reason: rootapi.CodeInvalid}
+	}
+	return rootapi.CertificateFacts{Fingerprint: "pasted", Names: []string{fields.Domain}, AuthorityCount: strings.Count(fields.Text, "BEGIN CERTIFICATE")}, nil, nil
+}
+
+func (fake *fakeRootService) RemoveCertificate(ctx context.Context, fields rootapi.RemoveCertificateFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("remove certificate of %s with request %t", fields.Domain, fields.WithRequest))
+	return nil, nil
+}
+
+func (fake *fakeRootService) ReadCertificate(ctx context.Context, fields rootapi.DomainFields) (rootapi.SiteCertificate, error) {
+	return rootapi.SiteCertificate{HasPair: true, Authorities: "CA TEXT"}, nil
+}
+
 func (fake *fakeRootService) RemoveMailDomain(ctx context.Context, fields rootapi.DomainFields) ([]string, error) {
 	fake.noteDown("remove mail of " + fields.Domain + " of " + fields.Username)
 	return nil, nil
@@ -567,9 +653,11 @@ func (fake *fakeRootService) requests() string {
 	return strings.Join(fake.asked, ", ")
 }
 
-// addressesInTestDNS stands in for DNS: it knows two names and has no address for any other.
+// addressesInTestDNS stands in for DNS: it knows a few names and has no address for any other.
+// alice.example.org points at alice's address, its www. name does not; web-01.example.net points
+// at the server's first address.
 func addressesInTestDNS(ctx context.Context, name string) ([]netip.Addr, error) {
-	known := map[string]string{"here.example.net": fourthIP, "elsewhere.example.net": "192.0.2.8"}
+	known := map[string]string{"here.example.net": fourthIP, "elsewhere.example.net": "192.0.2.8", "alice.example.org": fourthIP, "web-01.example.net": serverIP}
 	address, isKnown := known[name]
 	if !isKnown {
 		return nil, errors.New("no such host")
@@ -650,7 +738,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema, mail.Schema, lostpassword.Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema, mail.Schema, lostpassword.Schema, sites.CertificateSchema, certificates.Schema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -713,7 +801,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	runUntilTheTestEnds(t, notifications)
 	lostPasswords := lostpassword.New(database, store, settingsStore, service.ResetPassword, mailService.Send, now)
 	runUntilTheTestEnds(t, lostPasswords)
-	certificates := &fakeCertificates{}
+	selfSigned := &fakeCertificates{}
 	siteLogs := sitelogs.Folder{Path: filepath.Join(folder, "site-logs"), Zone: serverZone}
 	perlFolder := filepath.Join(folder, "perl5")
 	handler := NewHandler(Parts{
@@ -737,7 +825,8 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		SiteLogs:        siteLogs,
 		PerlModules:     perlmodules.New([]string{perlFolder}, now),
 		API:             api.NewHandler(service, tokens, sessions, activityLog, now),
-		KeepCertificate: certificates.keepSelfSigned,
+		KeepCertificate: selfSigned.keepSelfSigned,
+		Certificates:    certificates.New(database, rootService, settingsStore, domains, now, func() error { return nil }),
 		Now:             now,
 		SetupCodePath:   setupCodePath,
 	})
@@ -756,7 +845,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		ips:           addresses,
 		sites:         domains,
 		webhooks:      webhooks,
-		certificates:  certificates,
+		certificates:  selfSigned,
 		rootService:   rootService,
 		home:          home,
 		setupCodePath: setupCodePath,

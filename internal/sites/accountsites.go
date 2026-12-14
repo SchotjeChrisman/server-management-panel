@@ -13,7 +13,7 @@ import (
 // RemoveSitesOf takes every domain of an account off the server before the account is deleted:
 // the mail leaves the mail servers, the web server configuration, the PHP pools, the root
 // service's records and the logs go, both services are reloaded, the zones leave the name
-// server, and then the rows. The folders go with the home folder, which the account's system
+// server, the certificates and keys go, and then the rows. The folders go with the home folder, which the account's system
 // user takes along.
 func (service *Service) RemoveSitesOf(ctx context.Context, username string) error {
 	ctx, end, err := service.begin(ctx)
@@ -35,6 +35,9 @@ func (service *Service) RemoveSitesOf(ctx context.Context, username string) erro
 	}
 	list = append(list, service.reloadPHP(), service.reloadWebServer())
 	list = append(list, service.zones.DomainsRemoved(domains).jobSteps()...)
+	for _, domain := range domains {
+		list = append(list, service.removeCertificates(domain))
+	}
 	finish := func(ctx context.Context) error { return service.removeAllOf(ctx, username) }
 	return run(ctx, nil, "", finish, list...)
 }
