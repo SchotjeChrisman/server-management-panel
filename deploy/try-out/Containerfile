@@ -8,12 +8,21 @@ RUN apt-get update \
     && apt-get install --yes --no-install-recommends systemd systemd-sysv ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
-# From here on the panel is installed the way README.md installs it on a real server.
-COPY --chmod=0755 build/panel-root build/panel-web /usr/local/bin/
+# From here on the panel is installed the way README.md installs it on a real server, but for
+# the order: the two programs come last, so that a rebuilt program does not install the web
+# server again.
 COPY --chmod=0644 server-panel.conf /etc/sysusers.d/
 COPY --chmod=0644 panel-root.service panel-web.service /etc/systemd/system/
 RUN systemd-sysusers /etc/sysusers.d/server-panel.conf \
     && systemctl enable panel-root.service panel-web.service
+
+# The package lists went with the first step, and nobody is there to answer a package's questions.
+RUN --mount=type=bind,source=install-web-server.sh,target=/install-web-server.sh \
+    apt-get update \
+    && DEBIAN_FRONTEND=noninteractive /install-web-server.sh \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --chmod=0755 build/panel-root build/panel-web /usr/local/bin/
 
 # Opened to the network as README.md does it, so that the published port reaches the panel.
 COPY --chmod=0644 listen-on-all-addresses.conf /etc/systemd/system/panel-web.service.d/

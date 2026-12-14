@@ -1,0 +1,65 @@
+#!/bin/sh
+# Checks that the machine it runs on is what the install steps of README.md leave behind, as
+# Apache and systemd themselves see it. Run as root; start.sh runs it in the try-out container.
+set -eu
+
+failures=0
+
+# The words after the description are a command that must succeed.
+check() {
+    description="$1"
+    shift
+    if ! "$@" >/dev/null 2>&1; then
+        echo "Not as installed: $description" >&2
+        failures=$((failures + 1))
+    fi
+}
+
+not() {
+    ! "$@"
+}
+
+# owner:group, mode, path
+is_folder_of() {
+    [ -d "$3" ] && [ "$(stat --format '%U:%G %a' "$3")" = "$1 $2" ]
+}
+
+# unit, property, one word of its value
+unit_has() {
+    systemctl show "$1" --property "$2" --value | tr ' ' '\n' | grep --quiet --line-regexp --fixed-strings -- "$3"
+}
+
+check "Apache runs" systemctl is-active --quiet apache2.service
+check "PHP-FPM 8.5 runs" systemctl is-active --quiet php8.5-fpm.service
+check "logrotate is installed" test -x /usr/sbin/logrotate
+
+for module in proxy_fcgi include suexec cgid; do
+    check "Apache's module $module is on" a2query -m "$module"
+done
+check "Apache's module status is off" not a2query -m status
+check "Ubuntu's default site is off" not a2query -s 000-default
+check "Ubuntu's /cgi-bin/ for every site is off" not a2query -c serve-cgi-bin
+
+suexec_settings="$(printf '%s\n' /home public_html/cgi-bin)"
+check "suexec runs scripts under /home" test "$(cat /etc/apache2/suexec/www-data)" = "$suexec_settings"
+
+check "/var/log/server-panel is for root and panel" is_folder_of root:panel 750 /var/log/server-panel
+check "/var/log/server-panel/sites is for root and panel" is_folder_of root:panel 750 /var/log/server-panel/sites
+check "/etc/server-panel/sites is root's" is_folder_of root:root 755 /etc/server-panel/sites
+check "/etc/server-panel/htpasswd is for root and www-data" is_folder_of root:www-data 750 /etc/server-panel/htpasswd
+
+check "panel-root may become an account (CAP_SETUID)" unit_has panel-root.service CapabilityBoundingSet cap_setuid
+check "panel-root may become an account (CAP_SETGID)" unit_has panel-root.service CapabilityBoundingSet cap_setgid
+check "panel-root may become an account (@setuid)" unit_has panel-root.service SystemCallFilter setuid
+check "panel-root may open the sockets of apache2ctl configtest" unit_has panel-root.service RestrictAddressFamilies AF_INET
+check "panel-root may write under /var/log" unit_has panel-root.service ReadWritePaths /var/log
+check "panel-root has no network" unit_has panel-root.service PrivateNetwork yes
+check "panel-root runs programs from /usr only" unit_has panel-root.service ExecPaths /usr
+check "panel-root runs nothing outside /usr" unit_has panel-root.service NoExecPaths /
+check "panel-root gets no memory that is writable and executable" unit_has panel-root.service MemoryDenyWriteExecute yes
+check "panel-web may ask for the server's addresses" unit_has panel-web.service RestrictAddressFamilies AF_NETLINK
+
+if [ "$failures" -gt 0 ]; then
+    exit 1
+fi
+echo "The web server is installed as the panel expects."

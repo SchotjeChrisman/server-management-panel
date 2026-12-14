@@ -1,10 +1,11 @@
 # The root service of the server panel. Installed as /etc/systemd/system/panel-root.service.
 #
-# Everything below "Restart" narrows what this root program can do to what useradd and userdel need.
-# The list was found by running both under it in the try-out container (see README.md); take a
-# line away or add one only after trying a create and a delete there.
+# Everything below "Restart" narrows what this root program can do to what it and the programs
+# it starts need: useradd, userdel, apache2ctl configtest, php-fpm8.5 --test, systemctl reload
+# and htpasswd. The list was found by running each of them under it in the try-out container
+# (see README.md); take a line away or add one only after trying them there.
 [Unit]
-Description=Server panel, root service (creates and deletes the system users of accounts)
+Description=Server panel, root service (system users, site folders, web server and PHP configuration)
 
 [Service]
 ExecStart=/usr/local/bin/panel-root
@@ -17,10 +18,13 @@ RuntimeDirectory=server-panel
 RuntimeDirectoryMode=0750
 
 # useradd and userdel write the user and group files in /etc and the home folders in /home, and
-# userdel removes the mailbox of a user from /var/mail. Everything else on the machine is
-# read-only or out of sight, and nothing in the three writable places can be run as a program.
+# userdel removes the mailbox of a user from /var/mail. The configuration of the sites is in
+# /etc too. /var/log holds the log folders of the sites, and php-fpm8.5 --test opens its own log
+# there for writing; the whole folder, because log rotation replaces that file. Everything else
+# on the machine is read-only or out of sight, and nothing in the four writable places can be
+# run as a program.
 ProtectSystem=strict
-ReadWritePaths=/etc /home /var/mail
+ReadWritePaths=/etc /home /var/mail /var/log
 NoExecPaths=/
 ExecPaths=/usr
 PrivateTmp=yes
@@ -35,14 +39,17 @@ ProtectKernelLogs=yes
 ProtectControlGroups=yes
 ProcSubset=pid
 
-# Root with four rights only. Without CAP_CHOWN useradd cannot write /etc/passwd, without
+# Root with six rights only. Without CAP_CHOWN useradd cannot write /etc/passwd, without
 # CAP_FOWNER a new home folder stays readable for everyone, without CAP_DAC_OVERRIDE userdel
 # cannot empty a home folder. CAP_SYS_PTRACE lets userdel see the processes of other users, so
 # that it still refuses to delete a user that has one running; the ptrace call itself is not
-# among the system calls allowed below.
-CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SYS_PTRACE
+# among the system calls allowed below. With CAP_SETUID and CAP_SETGID panel-root starts a copy
+# of itself as an account for the work inside that account's home folder.
+CapabilityBoundingSet=CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER CAP_SYS_PTRACE CAP_SETUID CAP_SETGID
 NoNewPrivileges=yes
-RestrictAddressFamilies=AF_UNIX
+# AF_INET because apache2ctl configtest opens a socket for every Listen line. PrivateNetwork
+# above stays, so such a socket reaches nothing.
+RestrictAddressFamilies=AF_UNIX AF_INET
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
@@ -52,6 +59,8 @@ SystemCallArchitectures=native
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources
 SystemCallFilter=@chown
+# To become the account, see CAP_SETUID above.
+SystemCallFilter=@setuid
 
 [Install]
 WantedBy=multi-user.target

@@ -6,6 +6,8 @@ What is here:
 - `panel-root.service`: the root service. It runs as root, as far restricted as useradd and userdel allow.
 - `panel-web.service`: the web program. It runs as `panel` and listens on 127.0.0.1:2222, over HTTPS.
 - `listen-on-all-addresses.conf`: a drop-in for `panel-web.service` that opens the panel to the network.
+- `install-web-server.sh`: installs and sets up Apache, PHP-FPM 8.5, suexec and logrotate for the sites of the
+  accounts.
 - `try-out/`: an Ubuntu 26.04 container with systemd to try the panel in.
 
 ## On a real server (Ubuntu 26.04)
@@ -20,7 +22,14 @@ Copy the `deploy` folder to the server. There, as root, inside that folder:
     install -m 0644 -D -t /etc/sysusers.d/ server-panel.conf
     install -m 0644 panel-root.service panel-web.service /etc/systemd/system/
     systemd-sysusers /etc/sysusers.d/server-panel.conf
+    apt-get update
+    ./install-web-server.sh
     systemctl enable --now panel-root.service panel-web.service
+
+`install-web-server.sh` takes Apache, PHP-FPM 8.5, suexec and logrotate from Ubuntu's archive, switches on the
+Apache modules the sites need, switches off Ubuntu's default site, its `/cgi-bin/` for every site and the
+`status` module, lets suexec run scripts under `/home`, and makes the folders for the sites' logs, records and
+password files. The comments in the script say why. Run it once.
 
 The panel now answers on the server itself only, over HTTPS. To reach it from your own machine:
 
@@ -79,7 +88,8 @@ with a fresh panel on port 2222 of this machine, on all its addresses, under the
 code. Running it again replaces the container, so the accounts made in it are gone.
 
 The image is installed with the same steps as a real server (see `try-out/Containerfile`), the drop-in that
-opens the panel to the network included, so that the published port reaches it.
+opens the panel to the network included, so that the published port reaches it. The script's last step runs
+`try-out/check-install.sh` in the container, which fails when the web server is not set up as the panel expects.
 
 A shell in the container: `podman exec -it server-panel-try bash`.
 

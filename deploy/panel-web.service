@@ -37,10 +37,11 @@ ProtectProc=invisible
 ProcSubset=pid
 
 # No rights of root at all, and of the kernel only what a web server with a database file asks:
-# the network for the pages, Unix sockets for panel-root.
+# the network for the pages, Unix sockets for panel-root, and netlink, over which Go asks the
+# kernel for the addresses the server carries.
 CapabilityBoundingSet=
 NoNewPrivileges=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 RestrictNamespaces=yes
 RestrictRealtime=yes
 RestrictSUIDSGID=yes
