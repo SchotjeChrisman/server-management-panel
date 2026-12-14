@@ -151,6 +151,7 @@ var siteFileLines = []*regexp.Regexp{
 	regexp.MustCompile(`^    </Directory>$`),
 	regexp.MustCompile(`^        Options IncludesNOEXEC( ExecCGI)?$`),
 	regexp.MustCompile(`^        AllowOverride None$`),
+	regexp.MustCompile(`^        AllowOverrideList <IfModule <Files <FilesMatch DirectoryIndex FallbackResource Redirect RedirectMatch RedirectPermanent RedirectTemp ErrorDocument Order Allow Deny$`),
 	regexp.MustCompile(`^        Require all granted$`),
 	regexp.MustCompile(`^        DirectoryIndex index\.html index\.shtml index\.php$`),
 	regexp.MustCompile(`^        <FilesMatch "\\\.php\$">$`),

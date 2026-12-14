@@ -373,6 +373,21 @@ func TestServerLogsNoPasswordAndNoText(t *testing.T) {
 			`"set_directory_user" "alice1" "example.org": failed: "request is not valid: `,
 		},
 		{
+			"an FTP password that is set",
+			`{"operation":"set_ftp_account","fields":{"username":"alice1","access":"domain","domain":"example.org","local":"anna","password":"` + secret + `-ftp","locked":false}}`,
+			`"set_ftp_account" "alice1" "example.org": ok` + "\n",
+		},
+		{
+			"an FTP password that breaks its rule",
+			`{"operation":"set_ftp_account","fields":{"username":"alice1","access":"domain","domain":"example.org","local":"anna","password":"` + secret + ` ftp","locked":false}}`,
+			`"set_ftp_account" "alice1" "example.org": failed: "Use only letters, digits and signs of an English keyboard, without spaces."` + "\n",
+		},
+		{
+			"an FTP password for a local part that breaks its rule",
+			`{"operation":"set_ftp_account","fields":{"username":"alice1","access":"domain","domain":"example.org","local":"anna:0:0","password":"` + secret + `-ftp","locked":false}}`,
+			`"set_ftp_account" "alice1" "example.org": failed:`,
+		},
+		{
 			"a text that is written",
 			`{"operation":"write_error_page","fields":{"username":"alice1","domain":"example.org","code":404,"text":"` + secret + `"}}`,
 			`"write_error_page" "alice1" "example.org": ok` + "\n",
@@ -390,8 +405,9 @@ func TestServerLogsNoPasswordAndNoText(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.about, func(t *testing.T) {
-			server, logged := newTestServer(t, &fakeSystem{callerUid: webUid, groupsOf: twoAccounts().groupsOf})
+			server, logged := newTestServer(t, &fakeSystem{callerUid: webUid, groupsOf: twoAccounts().groupsOf, commandOutput: ftpasswdAnswer})
 			writeFile(t, server.fileRoot+passwordFile(aliceDomain, 1), "")
+			prepareFTP(t, server.fileRoot)
 
 			line := answerLine(t, server, write(test.request+"\n"))
 

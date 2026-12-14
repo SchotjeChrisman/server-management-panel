@@ -81,14 +81,18 @@ func keepForPuttingBack(path string, fileExists bool) error {
 // ever sees half a file.
 func replaceFile(path string, content []byte, mode fs.FileMode) error {
 	newPath := path + newFileSuffix
-	if err := os.WriteFile(newPath, content, mode); err != nil {
-		return err
-	}
-	// WriteFile takes the umask off the mode, and leaves the mode of a file that was there.
-	if err := os.Chmod(newPath, mode); err != nil {
+	if err := writeFileWithMode(newPath, content, mode); err != nil {
 		return err
 	}
 	return os.Rename(newPath, path)
+}
+
+func writeFileWithMode(path string, content []byte, mode fs.FileMode) error {
+	if err := os.WriteFile(path, content, mode); err != nil {
+		return err
+	}
+	// WriteFile takes the umask off the mode, and leaves the mode of a file that was there.
+	return os.Chmod(path, mode)
 }
 
 // dropKept forgets what was kept: the staged files passed their test.

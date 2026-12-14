@@ -96,10 +96,13 @@ func TestEveryOperationIsDoneWithItsAcceptedFields(t *testing.T) {
 }
 
 // isOperationWithoutDomainFields names the operations tested elsewhere: the two on users
-// (operations_test.go) and the three reloads, which have no fields.
+// (operations_test.go), the three reloads, which have no fields, and the FTP operations
+// (ftpaccounts_test.go and ftpserver_test.go).
 func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 	switch operation {
-	case rootapi.CreateUser, rootapi.DeleteUser, rootapi.ReloadPHP, rootapi.ReloadWebServer, rootapi.ReloadNameServer:
+	case rootapi.CreateUser, rootapi.DeleteUser, rootapi.ReloadPHP, rootapi.ReloadWebServer, rootapi.ReloadNameServer,
+		rootapi.SetFTPAccount, rootapi.RemoveFTPAccounts, rootapi.RemoveAllFTP, rootapi.LockFTP, rootapi.EndAccountProcesses,
+		rootapi.WriteFTPServer:
 		return true
 	}
 	return false

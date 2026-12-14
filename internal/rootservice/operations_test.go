@@ -36,6 +36,9 @@ type fakeSystem struct {
 	// doWork does the account work; without it the work succeeds with workResult.
 	doWork     func(AccountTask) (jsontext.Value, error)
 	workResult jsontext.Value
+	// startHome starts the copy of a home operation; without it the copy is this test program
+	// running the real account work as whoever runs the tests (homework_test.go).
+	startHome func(Account) (*HomeCopy, error)
 
 	lock      sync.Mutex // the server calls from its own goroutines
 	commands  [][]string
@@ -116,6 +119,13 @@ func (system *fakeSystem) AccountWork(account Account, task AccountTask) (jsonte
 		return system.doWork(task)
 	}
 	return system.workResult, nil
+}
+
+func (system *fakeSystem) StartHomeWork(account Account) (*HomeCopy, error) {
+	if system.startHome != nil {
+		return system.startHome(account)
+	}
+	return startRealHomeCopy()
 }
 
 func (system *fakeSystem) commandsRun() [][]string {

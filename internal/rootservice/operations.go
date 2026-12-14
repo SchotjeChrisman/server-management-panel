@@ -27,6 +27,8 @@ const (
 var (
 	errNotMadeByPanel = errors.New("that system user was not made by the panel")
 	errUserHasDomains = errors.New("that system user still has a domain")
+	// errUserHasFTPAccounts asks for remove_all_ftp first.
+	errUserHasFTPAccounts = errors.New("that system user still has a line in the FTP account file")
 )
 
 // operation runs one operation on the raw fields of a request and returns the result of one
@@ -59,6 +61,12 @@ var operations = map[rootapi.Operation]operation{
 	rootapi.WriteZones:            changing((*job).writeZones),
 	rootapi.RemoveZones:           changing((*job).removeZones),
 	rootapi.ReloadNameServer:      changing((*job).reloadNameServer),
+	rootapi.SetFTPAccount:         changing((*job).setFTPAccount),
+	rootapi.RemoveFTPAccounts:     changing((*job).removeFTPAccounts),
+	rootapi.RemoveAllFTP:          changing((*job).removeAllFTP),
+	rootapi.LockFTP:               changing((*job).lockFTP),
+	rootapi.EndAccountProcesses:   changing((*job).endAccountProcesses),
+	rootapi.WriteFTPServer:        changing((*job).writeFTPServer),
 }
 
 // operate runs one request.
@@ -161,6 +169,15 @@ func (job *job) deleteUser(fields rootapi.UserFields) error {
 	if hasDomains {
 		return errUserHasDomains
 	}
+	// A username is given again after a delete, and an old line would open the new account's
+	// home with the old password.
+	hasFTPAccounts, err := job.hasFTPAccounts(name)
+	if err != nil {
+		return err
+	}
+	if hasFTPAccounts {
+		return errUserHasFTPAccounts
+	}
 	userExists, err := job.system.UserExists(name)
 	if err != nil {
 		return err
@@ -194,7 +211,12 @@ func (job *job) endProcessesOf(name string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := job.accountWork(account, AccountTask{Operation: rootapi.DeleteUser}); err != nil {
+	return job.endProcesses(name, account, rootapi.DeleteUser)
+}
+
+// endProcesses has the account-work copy of the operation end every process of the account.
+func (job *job) endProcesses(name string, account Account, operation rootapi.Operation) error {
+	if _, err := job.accountWork(account, AccountTask{Operation: operation}); err != nil {
 		return fmt.Errorf("end the processes of the account: %w", err)
 	}
 	job.say("ended the processes of %s", name)

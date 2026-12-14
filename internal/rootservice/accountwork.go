@@ -27,7 +27,7 @@ type AccountTask struct {
 	Uid  uint32 `json:"uid"`
 	Home string `json:"home"`
 	// Operation is the operation of the root service this work is the part of. For delete_user
-	// the work is to end every process of the account.
+	// and end_account_processes the work is to end every process of the account.
 	Operation rootapi.Operation `json:"operation"`
 	Domain    string            `json:"domain,omitempty"`
 	Label     string            `json:"label,omitempty"`
@@ -99,7 +99,7 @@ func checkCopyRunsAs(ownUid int, taskUid uint32) error {
 
 // doAccountTask returns the result of work that reads, and nil for work that changes.
 func doAccountTask(task AccountTask, endProcesses func() error) (result any, err error) {
-	if task.Operation == rootapi.DeleteUser {
+	if task.Operation == rootapi.DeleteUser || task.Operation == rootapi.EndAccountProcesses {
 		return nil, endProcesses()
 	}
 	home, err := os.OpenRoot(task.Home)
@@ -126,6 +126,8 @@ func doAccountTask(task AccountTask, endProcesses func() error) (result any, err
 		return nil, removeErrorPage(home, task.Domain, task.Code)
 	case rootapi.ListFolders:
 		return listFolders(home, task.Domain, task.Path)
+	case rootapi.SetFTPAccount:
+		return nil, makeFTPFolder(home, task.Path)
 	}
 	return nil, errors.New("unknown account work")
 }

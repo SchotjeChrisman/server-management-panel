@@ -25,6 +25,11 @@ const (
 	zoneListFileName = "zones.conf"
 	zoneListFile     = nameServerFolder + "/" + zoneListFileName
 	zoneFileSuffix   = ".db"
+	// The FTP server's part, which the install step makes and nothing of Ubuntu's package reads:
+	// the server's whole configuration and the file of FTP accounts it reads at every sign-in.
+	ftpFolder      = "/etc/proftpd/server-panel"
+	ftpServerFile  = ftpFolder + "/proftpd.conf"
+	ftpAccountFile = ftpFolder + "/ftpd.passwd"
 
 	panelFilePrefix      = "panel-"
 	configurationSuffix  = ".conf"

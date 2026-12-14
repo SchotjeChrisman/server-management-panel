@@ -211,6 +211,70 @@ func TestAccountWorkMakesASubdomainFolderOrUsesTheOneThatIsThere(t *testing.T) {
 	}
 }
 
+func TestAccountWorkMakesTheFolderOfAnFTPAccountOrUsesTheOneThatIsThere(t *testing.T) {
+	for _, folder := range []string{"domains/example.org/public_ftp", "domains/example.org/public_html/anna"} {
+		t.Run(folder, func(t *testing.T) {
+			home := t.TempDir()
+			mustWork(t, home, AccountTask{Operation: rootapi.MakeSiteFolders, Domain: aliceDomain})
+			task := AccountTask{Operation: rootapi.SetFTPAccount, Path: folder}
+
+			mustWork(t, home, task)
+			if mode := modeOf(t, filepath.Join(home, folder)); mode != fs.ModeDir|0o755 {
+				t.Errorf("the folder has mode %v, want 0755", mode)
+			}
+			writeFile(t, filepath.Join(home, folder, "kept"), "kept\n")
+
+			mustWork(t, home, task)
+			if kept := readFile(t, filepath.Join(home, folder, "kept")); kept != "kept\n" {
+				t.Errorf("the folder that was there holds %q, want it as it was", kept)
+			}
+		})
+	}
+}
+
+// The account may have renamed public_html in the file manager.
+func TestAccountWorkMakesTheFoldersAboveAnFTPAccountsFolder(t *testing.T) {
+	home := t.TempDir()
+
+	mustWork(t, home, AccountTask{Operation: rootapi.SetFTPAccount, Path: "domains/example.org/public_html/anna"})
+
+	if info, err := os.Lstat(filepath.Join(home, "domains/example.org/public_html/anna")); err != nil || !info.IsDir() {
+		t.Errorf("the folder is not there: %v", err)
+	}
+}
+
+func TestAccountWorkRefusesWhatStandsWhereAnFTPAccountsFolderGoes(t *testing.T) {
+	outside := t.TempDir()
+	tests := []struct {
+		about   string
+		prepare func(folder string) error
+	}{
+		{"a file", func(folder string) error { return os.WriteFile(folder, nil, 0o644) }},
+		{"a link to a folder outside the home", func(folder string) error { return os.Symlink(outside, folder) }},
+		{"a link to a folder inside the home", func(folder string) error { return os.Symlink("..", folder) }},
+	}
+	for _, test := range tests {
+		t.Run(test.about, func(t *testing.T) {
+			home := t.TempDir()
+			mustWork(t, home, AccountTask{Operation: rootapi.MakeSiteFolders, Domain: aliceDomain})
+			if err := test.prepare(filepath.Join(home, "domains/example.org/public_html/anna")); err != nil {
+				t.Fatal(err)
+			}
+			before := treeOf(t, home)
+
+			if _, err := work[any](t, home, AccountTask{Operation: rootapi.SetFTPAccount, Path: "domains/example.org/public_html/anna"}); err == nil {
+				t.Error("got no error, want one")
+			}
+			if after := treeOf(t, home); !slices.Equal(after, before) {
+				t.Errorf("the refused work left the home as %q, want it as it was: %q", after, before)
+			}
+			if entries, _ := os.ReadDir(outside); len(entries) != 0 {
+				t.Errorf("something was made outside the home: %v", entries)
+			}
+		})
+	}
+}
+
 // Folders without write permission are what some programs leave (Go's module cache, some
 // installers); a delete that could not remove them would fail at every repeat.
 func TestAccountWorkRemovesATreeWithFoldersThatCannotBeWritten(t *testing.T) {
@@ -574,7 +638,7 @@ func TestTheCopyDoesNothingAsAnyoneButTheAccountOfItsTask(t *testing.T) {
 		{"root, for a task that names root", 0, 0},
 	}
 	for _, test := range tests {
-		for _, operation := range []rootapi.Operation{rootapi.MakeSiteFolders, rootapi.DeleteUser} {
+		for _, operation := range []rootapi.Operation{rootapi.MakeSiteFolders, rootapi.DeleteUser, rootapi.EndAccountProcesses} {
 			t.Run(test.about+", "+string(operation), func(t *testing.T) {
 				home := t.TempDir()
 				hasEndedProcesses := false
@@ -617,6 +681,7 @@ func TestTheCopyAnswersOneLine(t *testing.T) {
 		{"work that fails", taskLine(t, AccountTask{Uid: 1001, Home: home, Operation: rootapi.MakeSubdomainFolder, Domain: "missing.example", Label: "blog"}), `{"error":"mkdirat domains/missing.example/public_html/blog: no such file or directory"}`},
 		{"work it does not know", taskLine(t, AccountTask{Uid: 1001, Home: home, Operation: rootapi.WriteSite}), `{"error":"unknown account work"}`},
 		{"the processes of the account", taskLine(t, AccountTask{Uid: 1001, Home: "/nonexistent", Operation: rootapi.DeleteUser}), `{}`},
+		{"the processes of a kept-out account", taskLine(t, AccountTask{Uid: 1001, Home: "/nonexistent", Operation: rootapi.EndAccountProcesses}), `{}`},
 		{"no task", bytes.NewBufferString(""), `{"error":"no task: EOF"}`},
 		{"a task with a member it does not know", bytes.NewBufferString(`{"uid":1001,"shell":"x"}` + "\n"), ""},
 	}

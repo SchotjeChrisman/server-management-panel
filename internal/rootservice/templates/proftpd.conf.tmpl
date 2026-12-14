@@ -1,0 +1,74 @@
+{{- /*
+The FTP server's whole configuration. ProFTPD is started on this file and on no other, so
+nothing of Ubuntu's own configuration loads a module or lets a system user in. One block per
+domain with anonymous FTP, on the account's own address.
+*/ -}}
+# Written by the server panel. A change made by hand is overwritten.
+ModulePath /usr/lib/proftpd
+LoadModule mod_ls.c
+LoadModule mod_xfer.c
+LoadModule mod_delay.c
+LoadModule mod_vroot.c
+ServerName "FTP server"
+ServerType standalone
+DefaultServer on
+DefaultAddress 127.0.0.1
+UseIPv6 off
+UseReverseDNS off
+ControlsEngine off
+Port 21
+User proftpd
+Group nogroup
+MaxInstances 100
+TimeoutIdle 1200
+TimeoutNoTransfer 600
+SystemLog /var/log/proftpd/proftpd.log
+TransferLog /var/log/proftpd/xferlog
+<Global>
+  AuthOrder mod_auth_file.c
+  AuthUserFile /etc/proftpd/server-panel/ftpd.passwd id 1000-60000 home ^/home/
+  RequireValidShell off
+  VRootEngine on
+  DefaultRoot ~
+  AllowChrootSymlinks off
+  RootRevoke on
+  CapabilitiesEngine off
+  Umask 022 022
+  AllowOverwrite on
+  PassivePorts 49152 65534
+  TimeoutStalled {{.StallSeconds}}
+  TimeoutLogin 30
+  MaxConnectionsPerHost 10
+  MaxClients 30
+</Global>
+{{- range .Anonymous}}
+<VirtualHost {{.Address}}>
+  ServerName "{{.Domain}}"
+  Port 21
+  <Anonymous {{.Folder}}>
+    User anonymous@{{.Domain}}
+    UserAlias anonymous anonymous@{{.Domain}}
+    UserAlias ftp anonymous@{{.Domain}}
+    MaxClients 10
+    StoreUniquePrefix {{$.StoreUniquePrefix}}
+    DisplayLogin welcome.msg
+    <Limit WRITE SITE_CHMOD SITE_CHGRP>
+      DenyAll
+    </Limit>
+{{- if .Upload}}
+    <Directory /incoming>
+      AllowOverwrite off
+      AllowStoreRestart off
+      MaxStoreFileSize {{$.AnonymousUploadBytes}} B
+      DeleteAbortedStores on
+      <Limit READ DIRS>
+        DenyAll
+      </Limit>
+      <Limit STOR CWD>
+        AllowAll
+      </Limit>
+    </Directory>
+{{- end}}
+  </Anonymous>
+</VirtualHost>
+{{- end}}

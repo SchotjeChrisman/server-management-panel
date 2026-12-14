@@ -33,8 +33,14 @@ type Server struct {
 	fileRoot     string
 	userdelPause time.Duration
 	// operationLock lets one operation run at a time, so two requests cannot both pass the checks
-	// for the same name before either has changed the system.
+	// for the same name before either has changed the system. A home operation holds it only while
+	// it is checked and its copy started.
 	operationLock sync.Mutex
+	// room counts the copies of home operations that run.
+	room *room
+	// homeWorkLimit and killGrace are a home operation's: see there. Only tests give them other values.
+	homeWorkLimit time.Duration
+	killGrace     time.Duration
 }
 
 // NewServer makes a server that takes requests from the user with allowedUid and from nobody else.
@@ -45,6 +51,9 @@ func NewServer(allowedUid uint32, system System, logger *log.Logger) *Server {
 		logger:         logger,
 		requestTimeout: requestTimeout,
 		userdelPause:   userdelPause,
+		room:           newRoom(),
+		homeWorkLimit:  homeWorkLimit,
+		killGrace:      killGrace,
 	}
 }
 
@@ -59,7 +68,8 @@ func (server *Server) Serve(listener *net.UnixListener) error {
 	}
 }
 
-// handle takes the one request of a connection and answers it with one line.
+// handle takes the one request of a connection and answers it with one line, or, for a home
+// operation that is a conversation, with the last line of it.
 func (server *Server) handle(conn *net.UnixConn) {
 	defer conn.Close()
 	line, err := lineOfAnswer(server.serveRequest(conn))
@@ -99,6 +109,9 @@ func (server *Server) serveRequest(conn *net.UnixConn) rootapi.Answer {
 		// %q keeps what the caller sent from writing log lines of its own.
 		server.logger.Printf("refused a request: %q", err)
 		return refusal(err)
+	}
+	if check, isHomeOperation := homeChecks[request.Operation]; isHomeOperation {
+		return server.serveHomeOperation(conn, request, check)
 	}
 	return server.operateOneAtATime(request)
 }

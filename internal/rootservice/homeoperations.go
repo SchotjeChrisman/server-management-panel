@@ -2,9 +2,7 @@ package rootservice
 
 import (
 	"encoding/json/jsontext"
-	"errors"
 	"os"
-	"syscall"
 
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/siterules"
@@ -31,14 +29,10 @@ func (job *job) makeSiteFolders(fields rootapi.DomainFields) error {
 
 // openHomeForWebServer is done as root: the account cannot give its home to a group it is not in.
 func (job *job) openHomeForWebServer(account Account) error {
-	home := job.path(account.Home)
-	info, err := os.Lstat(home)
-	if err != nil {
+	if err := job.checkHomeFolder(account); err != nil {
 		return err
 	}
-	if !info.IsDir() || info.Sys().(*syscall.Stat_t).Uid != account.Uid {
-		return errors.New("the home folder is not a folder of that account")
-	}
+	home := job.path(account.Home)
 	if err := job.system.SetGroup(home, webServerGroup); err != nil {
 		return err
 	}

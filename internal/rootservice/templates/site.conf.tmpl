@@ -58,12 +58,17 @@ which let in no quote, backslash, line break or "${".
 {{- end}}
 {{/*
 The <Directory> blocks of the domain. Every site of the file gets them word for word: a block
-inside one site does not count for another.
+inside one site does not count for another. A .htaccess may hold only the directives of
+AllowOverrideList, and anything else in it makes Apache answer 500 for that folder. Rewrite
+rules, Require, handlers and types can each reach another account's files or pool. AllowOverride
+stays None because any category there also lets in every directive Apache allows for all of
+them, <If "-f ..."> and <IfFile> among them, which tell one account which files another has.
 */ -}}
 {{define "folders"}}
     <Directory "{{.PublicFolder}}">
         Options IncludesNOEXEC{{if .RunsCGIByExtension}} ExecCGI{{end}}
         AllowOverride None
+        AllowOverrideList <IfModule <Files <FilesMatch DirectoryIndex FallbackResource Redirect RedirectMatch RedirectPermanent RedirectTemp ErrorDocument Order Allow Deny
         Require all granted
         DirectoryIndex index.html index.shtml index.php
         <FilesMatch "\.php$">

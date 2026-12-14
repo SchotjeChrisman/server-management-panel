@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"slices"
 )
 
@@ -125,6 +126,17 @@ func makeFolder(home *os.Root, name string, mode fs.FileMode) (isNew bool, err e
 		return false, fmt.Errorf("%s is there already and is not a folder", name)
 	}
 	return false, nil
+}
+
+// makeFTPFolder makes the folder of an FTP account with any folder above it that is missing, as
+// the account may have renamed or removed public_html. A folder there already is used; anything
+// else of that name, a link included, refuses the FTP account.
+func makeFTPFolder(home *os.Root, name string) error {
+	if err := home.MkdirAll(path.Dir(name), siteFolderMode); err != nil {
+		return err
+	}
+	_, err := makeFolder(home, name, siteFolderMode)
+	return err
 }
 
 func removeSiteFolders(home *os.Root, domain string) error {

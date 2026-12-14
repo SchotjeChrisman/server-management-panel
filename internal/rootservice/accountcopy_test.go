@@ -10,15 +10,23 @@ import (
 	"testing"
 	"time"
 
+	"serverpanel/internal/accountwork"
 	"serverpanel/internal/rootapi"
 )
 
 // TestMain makes the test program stand in for panel-root's account-work copy when it is
 // started with that one argument, so the tests can start a real copy. This copy never ends the
-// processes of its user, which is whoever runs the tests.
+// processes of its user, which is whoever runs the tests. Started with HomeWorkArgument it is the
+// real copy of a home operation.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 2 && os.Args[1] == AccountWorkArgument {
 		if err := runAccountWork(os.Stdin, os.Stdout, os.Getuid(), neverEndProcesses); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	if len(os.Args) == 2 && os.Args[1] == HomeWorkArgument {
+		if err := accountwork.Run(os.Stdin, os.Stdout); err != nil {
 			os.Exit(1)
 		}
 		os.Exit(0)

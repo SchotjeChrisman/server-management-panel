@@ -36,6 +36,9 @@ type System interface {
 	// AccountWork has a second copy of this program do the task as the account and returns what
 	// the copy answered. Whatever the account itself could not do fails there.
 	AccountWork(account Account, task AccountTask) (result jsontext.Value, err error)
+	// StartHomeWork starts the account-work copy of a home operation as the account; the root
+	// service then talks with it over its two pipes.
+	StartHomeWork(account Account) (*HomeCopy, error)
 }
 
 // Account is a system user as the system knows it.
