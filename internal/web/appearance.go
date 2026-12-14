@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 )
 
 // This file holds the Appearance entry of the user menu: it turns the account's appearance
@@ -17,7 +18,8 @@ const (
 )
 
 func (site *site) turnAppearance(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	if err := site.accounts.TurnAppearance(r.Context(), actor); err != nil {
+	turned := !prefersDark(r)
+	if err := site.callAPI(r, http.MethodPatch, "/api/v1/account", api.AccountChangeOwn{PrefersDark: &turned}, nil); err != nil {
 		fail(w, err)
 		return
 	}

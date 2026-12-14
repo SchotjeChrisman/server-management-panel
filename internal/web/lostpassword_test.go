@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"serverpanel/internal/api"
 	"serverpanel/internal/passwords"
 	"serverpanel/internal/settings"
 )
@@ -64,7 +65,7 @@ func TestALostPasswordIsResetThroughTheMailedLink(t *testing.T) {
 
 	answer := stranger.post("/forgot-password", url.Values{"username": {"alice"}})
 	wantStatus(t, answer, http.StatusOK)
-	wantAll(t, answer.Body.String(), linkSentText, `href="/sign-in">Back to sign in</a>`)
+	wantAll(t, answer.Body.String(), api.MessageLinkSent, `href="/sign-in">Back to sign in</a>`)
 	mailed := panel.waitForMailTo("alice@example.com")
 	if !strings.Contains(mailed, "|Choose a new password|") {
 		t.Errorf("mailed %q, want the subject of a link", mailed)

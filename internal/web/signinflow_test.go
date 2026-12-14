@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"serverpanel/internal/api"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 )
@@ -252,10 +253,10 @@ func TestWrongCodesAreAnsweredWithTooManyRequests(t *testing.T) {
 	const elsewhere = "198.51.100.200:1000"
 	byCode := secondStep(elsewhere, "/sign-in/code", url.Values{"code": {clock.nextCode(key)}})
 	wantStatus(t, byCode, http.StatusTooManyRequests)
-	wantAll(t, byCode.Body.String(), blockedAccountMessage, "Enter your code")
+	wantAll(t, byCode.Body.String(), api.MessageAccountBlocked, "Enter your code")
 	byRecoveryCode := secondStep(elsewhere, "/sign-in/recovery-code", url.Values{"recovery_code": {recoveryCodes[0]}})
 	wantStatus(t, byRecoveryCode, http.StatusTooManyRequests)
-	wantAll(t, byRecoveryCode.Body.String(), blockedAccountMessage, "Enter a recovery code")
+	wantAll(t, byRecoveryCode.Body.String(), api.MessageAccountBlocked, "Enter a recovery code")
 	for _, cookie := range append(byCode.Result().Cookies(), byRecoveryCode.Result().Cookies()...) {
 		if cookie.Name == sessionCookieName {
 			t.Fatal("the right code got a session while the brake of the account holds")
@@ -273,7 +274,7 @@ func TestWrongCodesAreAnsweredWithTooManyRequests(t *testing.T) {
 	password.RemoteAddr = oneAddress
 	blocked := visitor.send(password)
 	wantStatus(t, blocked, http.StatusTooManyRequests)
-	wantAll(t, blocked.Body.String(), blockedAddressMessage)
+	wantAll(t, blocked.Body.String(), api.MessageAddressBlocked)
 }
 
 // The brake of an account holds for everything that asks for one of its secrets, whatever kind

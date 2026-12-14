@@ -3,10 +3,12 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/signin"
 )
 
@@ -79,14 +81,14 @@ func (site *site) passwordForm(w http.ResponseWriter, r *http.Request, actor acc
 }
 
 func (site *site) showOwnSignIn(w http.ResponseWriter, r *http.Request, status int, actor accounts.Account, password Form) {
-	twoStep, err := site.sessions.TwoStep(r.Context(), actor.Username)
-	if err != nil {
-		fail(w, err)
+	var twoStep api.TwoStep
+	if err := site.callAPI(r, http.MethodGet, "/api/v1/account/two-step", nil, &twoStep); err != nil {
+		answerServiceError(w, err)
 		return
 	}
-	devices, err := site.sessions.Devices(r.Context(), actor.Username)
-	if err != nil {
-		fail(w, err)
+	var devices api.DeviceList
+	if err := site.callAPI(r, http.MethodGet, "/api/v1/sessions", nil, &devices); err != nil {
+		answerServiceError(w, err)
 		return
 	}
 	showInFrame(w, r, status, actor, accounts.LevelUser, "user-password", Page{
@@ -96,17 +98,17 @@ func (site *site) showOwnSignIn(w http.ResponseWriter, r *http.Request, status i
 			Password:          password,
 			TwoStep:           twoStepLines(twoStep),
 			TwoStepPath:       twoStepPath,
-			Devices:           deviceRows(devices, sessionOf(r).PublicID),
+			Devices:           deviceRows(devices.Devices),
 			SignOutOthersPath: signOutOthersPath,
 		},
 	})
 }
 
-func twoStepLines(state signin.TwoStepState) []Detail {
+func twoStepLines(state api.TwoStep) []Detail {
 	if !state.IsOn {
 		return []Detail{{Term: columnStatus, Value: Cell{Status: Off}}}
 	}
-	codesLeft := strconv.Itoa(state.RecoveryCodesLeft) + " of " + strconv.Itoa(signin.RecoveryCodeCount) + " left"
+	codesLeft := strconv.Itoa(state.RecoveryCodesLeft) + " of " + strconv.Itoa(state.RecoveryCodeCount) + " left"
 	return []Detail{
 		{Term: columnStatus, Value: Cell{Status: On}},
 		figure("Method", "Authenticator app"),
@@ -119,7 +121,7 @@ const momentLayout = "2 January 15:04"
 
 // deviceRows turns the account's sessions into the lines of the list. The address stands where
 // the drawing has a town: a town needs an address database the panel does not have.
-func deviceRows(devices []signin.SignedInDevice, currentSession string) []DeviceRow {
+func deviceRows(devices []api.Device) []DeviceRow {
 	var rows []DeviceRow
 	for _, device := range devices {
 		row := DeviceRow{
@@ -131,11 +133,11 @@ func deviceRows(devices []signin.SignedInDevice, currentSession string) []Device
 			row.Device = device.ActingFor + ", signed in as you"
 		}
 		row.Menu = RowMenu{
-			ID:    "device-menu-" + device.PublicID,
+			ID:    "device-menu-" + device.ID,
 			Label: "Actions for " + row.Device,
-			Items: []MenuItem{{Label: "Sign out", PostsTo: signOutDevicePath, Field: fieldSession, Value: device.PublicID}},
+			Items: []MenuItem{{Label: "Sign out", PostsTo: signOutDevicePath, Field: fieldSession, Value: device.ID}},
 		}
-		if device.PublicID == currentSession {
+		if device.IsCurrent {
 			row.Device += " (this device)"
 			row.LastActive = "Now"
 		}
@@ -145,17 +147,15 @@ func deviceRows(devices []signin.SignedInDevice, currentSession string) []Device
 }
 
 func (site *site) changeOwnPassword(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	newPassword := accounts.NewPassword{
-		Password: r.PostFormValue(accounts.FieldPassword),
-		Repeat:   r.PostFormValue(accounts.FieldRepeatPassword),
+	change := api.PasswordChange{
+		CurrentPassword: r.PostFormValue(accounts.FieldCurrentPassword),
+		Password:        r.PostFormValue(accounts.FieldPassword),
+		RepeatPassword:  r.PostFormValue(accounts.FieldRepeatPassword),
 	}
-	err := site.sessions.Attempt(actor.Username, func(time.Time) (secretWasWrong bool, err error) {
-		err = site.accounts.ChangeOwnPassword(r.Context(), actor, r.PostFormValue(accounts.FieldCurrentPassword), newPassword)
-		return isWrongCurrentPassword(err), err
-	})
+	err := site.callAPI(r, http.MethodPut, "/api/v1/account/password", change, nil)
 	if errors.Is(err, signin.ErrAccountBlocked) {
 		form := ownPasswordForm()
-		form.Error = blockedAccountMessage
+		form.Error = api.MessageAccountBlocked
 		site.showOwnSignIn(w, r, http.StatusTooManyRequests, actor, form)
 		return
 	}
@@ -170,26 +170,22 @@ func (site *site) changeOwnPassword(w http.ResponseWriter, r *http.Request, acto
 	http.Redirect(w, r, signInPath, http.StatusSeeOther)
 }
 
-// isWrongCurrentPassword says whether a form was refused because the current password it gave
-// was not right, which is what the account's brake counts.
-func isWrongCurrentPassword(err error) bool {
-	var fieldError *accounts.FieldError
-	return errors.As(err, &fieldError) && fieldError.Field == accounts.FieldCurrentPassword
-}
-
 func (site *site) signOutDevice(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	// The session is named by its public id and ended only when it is one of the actor's own.
-	if err := site.sessions.SignOutDevice(r.Context(), actor.Username, r.PostFormValue(fieldSession)); err != nil {
-		fail(w, err)
-		return
+	// An empty id names no session, as an unknown one does, and is no address of the API.
+	if id := r.PostFormValue(fieldSession); id != "" {
+		if err := site.callAPI(r, http.MethodDelete, "/api/v1/sessions/"+url.PathEscape(id), nil, nil); err != nil {
+			answerServiceError(w, err)
+			return
+		}
 	}
 	sendOnWithNotice(w, r, passwordPath, noticeDeviceSignedOut)
 }
 
 func (site *site) signOutEverywhereElse(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	err := site.sessions.SignOutEverywhereElse(r.Context(), actor.Username, sessionToken(r), cookieValue(r, deviceCookieName))
-	if err != nil {
-		fail(w, err)
+	form := api.SignOutOthersForm{DeviceToken: cookieValue(r, deviceCookieName)}
+	if err := site.callAPI(r, http.MethodPost, "/api/v1/sessions/sign-out-others", form, nil); err != nil {
+		answerServiceError(w, err)
 		return
 	}
 	sendOnWithNotice(w, r, passwordPath, noticeOthersSignedOut)

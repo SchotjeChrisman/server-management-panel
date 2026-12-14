@@ -8,6 +8,7 @@ import (
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
+	"serverpanel/internal/api"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sshkeys"
@@ -233,7 +234,7 @@ func (site *site) addSSHKey(w http.ResponseWriter, r *http.Request, actor accoun
 		}
 	}
 	if errors.Is(err, signin.ErrAccountBlocked) {
-		showAgain(http.StatusTooManyRequests, &accounts.FieldError{Message: blockedAccountMessage})
+		showAgain(http.StatusTooManyRequests, &accounts.FieldError{Message: api.MessageAccountBlocked})
 		return
 	}
 	site.answerSSHChange(w, r, err, noticeKeyAdded, showAgain)

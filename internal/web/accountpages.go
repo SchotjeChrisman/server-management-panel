@@ -73,7 +73,7 @@ func (pages accountPages) addRoutes(mux *http.ServeMux) {
 	}
 	// Nobody signs in as an admin.
 	if pages.role != accounts.RoleAdmin {
-		mux.Handle("POST "+pages.signInAsPath("{username}"), at(pages.signInAs))
+		mux.Handle("POST "+pages.signInAsPath("{username}"), pages.site.through(pages.level, pages.signInAs))
 	}
 	if pages.hasAccountPages {
 		mux.Handle("GET "+pages.accountPath("{username}"), at(pages.showAccount))

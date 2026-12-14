@@ -80,11 +80,11 @@ func deploymentsAddress(domain string) string {
 }
 
 // Rule: the POST starts what "Deploy now" starts, for the domain's account, answers 202 with
-// the number, names the token as who started it and writes no Activity entry; the GET answers
-// commit, message, started, took and result.
+// the number, names the token as who started it and writes one Activity entry, as every change
+// of a token does; the GET answers commit, message, started, took and result.
 func TestATokenStartsADeploymentAndFollowsIt(t *testing.T) {
 	fixture := newFixture(t)
-	started := decodeAt[startedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), bearer(fixture.writeToken)), http.StatusAccepted)
+	started := decodeAt[StartedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), bearer(fixture.writeToken)), http.StatusAccepted)
 	fixture.deployments.Wait()
 
 	if started.Number != 1 {
@@ -97,12 +97,12 @@ func TestATokenStartsADeploymentAndFollowsIt(t *testing.T) {
 	if err != nil || run.StartedBy != "boss (token Deploy from CI)" {
 		t.Errorf("the deployment was started by %q (%v), want the token as Activity names it", run.StartedBy, err)
 	}
-	if entries := fixture.entries(); len(entries) != 0 {
+	if entries := fixture.entries(); len(entries) != 1 || entries[0].What != "Deploy "+deployedDomain || entries[0].For != "alice" {
 		t.Errorf("a deployment wrote to Activity: %+v", entries)
 	}
 
-	shown := decodeAt[deployment](t, fixture.call("GET", deploymentsAddress(deployedDomain)+"/1", bearer(fixture.writeToken)), http.StatusOK)
-	want := deployment{Number: 1, Commit: deployedCommit, Message: "<b>Fix</b> header", Started: testNow, Took: 0, Result: "ended well"}
+	shown := decodeAt[Deployment](t, fixture.call("GET", deploymentsAddress(deployedDomain)+"/1", bearer(fixture.writeToken)), http.StatusOK)
+	want := Deployment{Number: 1, Commit: deployedCommit, Message: "<b>Fix</b> header", Started: testNow, Took: 0, Result: "ended well"}
 	if shown != want {
 		t.Errorf("the deployment is %+v, want %+v", shown, want)
 	}
@@ -125,28 +125,14 @@ func TestADeploymentOfAnAccountOverItsDiskLimitIsRefused(t *testing.T) {
 	}
 }
 
-// Rule: a POST route that the table of routes that add data does not name answers 500 before
-// its handler runs.
-func TestARouteTheTableDoesNotNameFails(t *testing.T) {
-	fixture := newFixture(t)
-	fixture.unnamed[startDeploymentPath] = true
-
-	wantError(t, "a route the table does not name", fixture.call("POST", deploymentsAddress(deployedDomain), bearer(fixture.writeToken)), http.StatusInternalServerError)
-	fixture.deployments.Wait()
-	if deployed := fixture.rootService.deployedDomains(); len(deployed) != 0 {
-		t.Errorf("the root service deployed %v through a route the table does not name", deployed)
-	}
-	wantError(t, "a path without a route", fixture.call("POST", "/api/v1/nothing", bearer(fixture.writeToken)), http.StatusNotFound)
-}
-
 // Rule: a deploy token reaches the two routes of exactly its domain and gets 403 on every other
-// address under /api/.
+// route under /api/; an address of no route is 404, as for any token.
 func TestADeployTokenReachesItsOwnDomainAlone(t *testing.T) {
 	fixture := newFixture(t)
 	deploy := bearer(fixture.deployToken)
-	decodeAt[startedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), deploy), http.StatusAccepted)
+	decodeAt[StartedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), deploy), http.StatusAccepted)
 	fixture.deployments.Wait()
-	decodeAt[deployment](t, fixture.call("GET", deploymentsAddress(deployedDomain)+"/1", deploy), http.StatusOK)
+	decodeAt[Deployment](t, fixture.call("GET", deploymentsAddress(deployedDomain)+"/1", deploy), http.StatusOK)
 
 	for _, request := range []struct{ method, path string }{
 		{"POST", deploymentsAddress(otherDeployedDomain)},
@@ -154,12 +140,18 @@ func TestADeployTokenReachesItsOwnDomainAlone(t *testing.T) {
 		{"POST", deploymentsAddress("ALICE.EXAMPLE")},
 		{"GET", "/api/v1/accounts"},
 		{"GET", "/api/v1/accounts/alice"},
-		{"POST", "/api/v1/accounts/alice/suspend"},
+		{"PATCH", "/api/v1/accounts/alice"},
+		{"GET", "/api/v1/tokens"},
+		{"GET", "/api/v1/session"},
+	} {
+		wantError(t, "a deploy token at "+request.method+" "+request.path, fixture.call(request.method, request.path, deploy), http.StatusForbidden)
+	}
+	for _, request := range []struct{ method, path string }{
 		{"GET", "/api/v1/nothing"},
 		{"DELETE", deploymentsAddress(deployedDomain)},
 		{"GET", deploymentsAddress(deployedDomain)},
 	} {
-		wantError(t, "a deploy token at "+request.method+" "+request.path, fixture.call(request.method, request.path, deploy), http.StatusForbidden)
+		wantError(t, "a deploy token at "+request.method+" "+request.path, fixture.call(request.method, request.path, deploy), http.StatusNotFound)
 	}
 	if fixture.isSuspended("alice") {
 		t.Error("a deploy token suspended alice")
@@ -169,15 +161,15 @@ func TestADeployTokenReachesItsOwnDomainAlone(t *testing.T) {
 	}
 }
 
-// Rule: a token that only reads neither starts nor reads deployments.
+// Rule: a token that only reads reads deployments and starts none.
 func TestAReadTokenCannotDeploy(t *testing.T) {
 	fixture := newFixture(t)
-	decodeAt[startedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), bearer(fixture.writeToken)), http.StatusAccepted)
+	decodeAt[StartedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), bearer(fixture.writeToken)), http.StatusAccepted)
 	fixture.deployments.Wait()
 
 	read := bearer(fixture.readToken)
 	wantError(t, "a read token starts a deployment", fixture.call("POST", deploymentsAddress(deployedDomain), read), http.StatusForbidden)
-	wantError(t, "a read token reads a deployment", fixture.call("GET", deploymentsAddress(deployedDomain)+"/1", read), http.StatusForbidden)
+	decodeAt[Deployment](t, fixture.call("GET", deploymentsAddress(deployedDomain)+"/1", read), http.StatusOK)
 	if deployed := fixture.rootService.deployedDomains(); len(deployed) != 1 {
 		t.Errorf("the root service deployed %v, want only the deployment of the token that does everything", deployed)
 	}
@@ -188,7 +180,7 @@ func TestAReadTokenCannotDeploy(t *testing.T) {
 func TestWhatADeploymentRouteRefuses(t *testing.T) {
 	fixture := newFixture(t)
 	write := bearer(fixture.writeToken)
-	decodeAt[startedDeployment](t, fixture.call("POST", deploymentsAddress(otherDeployedDomain), write), http.StatusAccepted)
+	decodeAt[StartedDeployment](t, fixture.call("POST", deploymentsAddress(otherDeployedDomain), write), http.StatusAccepted)
 	fixture.deployments.Wait()
 
 	for why, request := range map[string]struct{ method, path string }{
@@ -217,7 +209,7 @@ func TestWhatADeploymentRouteRefuses(t *testing.T) {
 func TestADeployTokenOfAKeptOutAccountReadsNoDeployment(t *testing.T) {
 	fixture := newFixture(t)
 	deploy := bearer(fixture.deployToken)
-	decodeAt[startedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), deploy), http.StatusAccepted)
+	decodeAt[StartedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), deploy), http.StatusAccepted)
 	fixture.deployments.Wait()
 
 	fixture.exec("UPDATE accounts SET suspended = 1 WHERE username = 'alice'")
@@ -233,7 +225,7 @@ func TestADeployTokenOfAKeptOutAccountReadsNoDeployment(t *testing.T) {
 func TestATokenThatDoesEverythingReadsNoDeploymentOfAKeptOutAccount(t *testing.T) {
 	fixture := newFixture(t)
 	everything := bearer(fixture.writeToken)
-	decodeAt[startedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), everything), http.StatusAccepted)
+	decodeAt[StartedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), everything), http.StatusAccepted)
 	fixture.deployments.Wait()
 
 	fixture.exec("UPDATE accounts SET suspended = 1 WHERE username = 'alice'")
@@ -253,7 +245,7 @@ func TestATokenThatDoesEverythingReadsNoDeploymentOfAKeptOutAccount(t *testing.T
 func TestASecondDeploymentOfTheAccountIsBusy(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.rootService.isHolding = true
-	decodeAt[startedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), bearer(fixture.writeToken)), http.StatusAccepted)
+	decodeAt[StartedDeployment](t, fixture.call("POST", deploymentsAddress(deployedDomain), bearer(fixture.writeToken)), http.StatusAccepted)
 
 	answer := fixture.call("POST", deploymentsAddress(otherDeployedDomain), bearer(fixture.writeToken))
 	close(fixture.rootService.release)

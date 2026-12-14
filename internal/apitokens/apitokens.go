@@ -1,5 +1,5 @@
-// Package apitokens holds the API tokens of admins: credentials of their own with which a script
-// does what its owner can do in the panel, only reads, or only deploys one site. A token is shown
+// Package apitokens holds the API tokens of the accounts: credentials of their own with which a
+// script does what its owner can do in the panel, only reads, or only deploys one site. A token is shown
 // once, when it is made; the database keeps its SHA-256, so reading the database gives nobody a
 // token.
 package apitokens
@@ -84,7 +84,7 @@ const (
 var daysOf = map[string]int{"30": 30, DefaultLasts: 90, "365": 365}
 
 const (
-	// MaxPerOwner is how many tokens an admin can have, ended ones included.
+	// MaxPerOwner is how many tokens an account can have, ended ones included.
 	MaxPerOwner = 20
 	// secretPrefix marks a text as a token of this panel, for people and for secret scanners.
 	secretPrefix = "spt_"
@@ -105,7 +105,7 @@ const (
 var nameRule = plaintext.Rule{MinLength: 1, MaxLength: 64}
 
 // ErrNoToken is the one answer to a token that does not count: missing, unknown, revoked, ended,
-// or of an owner that is no admin who can sign in. It does not say which.
+// or of an owner that cannot sign in. It does not say which.
 var ErrNoToken = errors.New("no API token that counts")
 
 // Token is one token as its owner's list shows it. The token itself is not in it.
@@ -152,13 +152,10 @@ func New(database *sql.DB, store *accounts.Store, now func() time.Time) *Service
 	return &Service{database: database, accounts: store, now: now}
 }
 
-// Create makes a token for an admin and returns it together with the secret, which is shown this
-// once. It answers with a *accounts.FieldError for a form that is refused, and ErrNotAllowed
-// for an owner that is no admin.
+// Create makes a token for an account and returns it together with the secret, which is shown
+// this once. It answers with a *accounts.FieldError for a form that is refused. Whether the owner
+// may deploy the domain of a deploy token is for the caller to check: this package knows no levels.
 func (service *Service) Create(ctx context.Context, owner accounts.Account, form NewToken) (Token, string, error) {
-	if owner.Role != accounts.RoleAdmin {
-		return Token{}, "", accounts.ErrNotAllowed
-	}
 	now := service.now()
 	token, err := checkNewToken(owner.Username, form, now)
 	if err != nil {
@@ -185,7 +182,7 @@ func (service *Service) Create(ctx context.Context, owner accounts.Account, form
 		if err != nil {
 			return Token{}, "", fmt.Errorf("store an API token of %s: %w", owner.Username, err)
 		}
-		return Token{}, "", &accounts.FieldError{Message: fmt.Sprintf("You have %d tokens, which is the most an admin can have. Revoke one first.", MaxPerOwner)}
+		return Token{}, "", &accounts.FieldError{Message: fmt.Sprintf("You have %d tokens, which is the most an account can have. Revoke one first.", MaxPerOwner)}
 	}
 	if token.ID, err = result.LastInsertId(); err != nil {
 		return Token{}, "", fmt.Errorf("store an API token of %s: %w", owner.Username, err)
@@ -237,7 +234,7 @@ func (service *Service) checkIsFinishedDomain(ctx context.Context, domain string
 
 const tokenColumns = "id, owner, name, can, domain, created, last_used, ends"
 
-// Tokens lists an admin's own tokens, newest first. Ended ones stay listed.
+// Tokens lists an account's own tokens, newest first. Ended ones stay listed.
 func (service *Service) Tokens(ctx context.Context, owner accounts.Account) ([]Token, error) {
 	const query = "SELECT " + tokenColumns + " FROM api_tokens WHERE owner = ? ORDER BY created DESC, id DESC"
 	rows, err := service.database.QueryContext(ctx, query, owner.Username)
@@ -285,7 +282,7 @@ func scanToken(row rowScanner) (Token, error) {
 }
 
 // Revoke removes one of the owner's own tokens and returns what it was. The id of another
-// admin's token, or of none, is answered with ErrNotAllowed and changes nothing.
+// account's token, or of none, is answered with ErrNotAllowed and changes nothing.
 func (service *Service) Revoke(ctx context.Context, owner accounts.Account, id int64) (Token, error) {
 	const statement = "DELETE FROM api_tokens WHERE id = ? AND owner = ? RETURNING " + tokenColumns
 	token, err := scanToken(service.database.QueryRowContext(ctx, statement, id, owner.Username))
@@ -299,8 +296,9 @@ func (service *Service) Revoke(ctx context.Context, owner accounts.Account, id i
 }
 
 // Authenticate returns the token a request came with and its owner as the account stands at
-// this moment, or ErrNoToken. The token must be known and not ended, and its owner a finished
-// admin that is not suspended. A password change does not end a token.
+// this moment, or ErrNoToken. The token must be known and not ended, and its owner an account
+// that could sign in: finished and not kept out, by its own suspension or its creator's. A password
+// change does not end a token.
 func (service *Service) Authenticate(ctx context.Context, secret string) (Token, accounts.Account, error) {
 	if !strings.HasPrefix(secret, secretPrefix) {
 		return Token{}, accounts.Account{}, ErrNoToken
@@ -321,7 +319,14 @@ func (service *Service) Authenticate(ctx context.Context, secret string) (Token,
 	if err != nil {
 		return Token{}, accounts.Account{}, err
 	}
-	if !found || owner.Role != accounts.RoleAdmin || owner.NotFinished || owner.Suspended {
+	if !found || owner.NotFinished {
+		return Token{}, accounts.Account{}, ErrNoToken
+	}
+	creator, err := service.accounts.Creator(ctx, owner)
+	if err != nil {
+		return Token{}, accounts.Account{}, err
+	}
+	if accounts.KeptOut(owner, creator) {
 		return Token{}, accounts.Account{}, ErrNoToken
 	}
 	const noteUse = "UPDATE api_tokens SET last_used = ? WHERE id = ? AND (last_used IS NULL OR last_used < ?)"

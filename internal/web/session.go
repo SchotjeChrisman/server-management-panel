@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/signin"
 )
 
@@ -58,12 +59,12 @@ func cookieValue(r *http.Request, name string) string {
 
 // setSessionCookie hands the browser the token of a session that has just begun. A session that
 // is kept gets a cookie that lasts as long as the session can; any other cookie has no end date.
-func setSessionCookie(w http.ResponseWriter, signedIn signin.SignedIn) {
+func setSessionCookie(w http.ResponseWriter, token string, isKept bool) {
 	lasts := untilBrowserCloses
-	if signedIn.IsKept {
+	if isKept {
 		lasts = signin.KeptSessionLasts
 	}
-	setCookie(w, sessionCookieName, signedIn.SessionToken, lasts)
+	setCookie(w, sessionCookieName, token, lasts)
 }
 
 func clearSessionCookie(w http.ResponseWriter) {
@@ -73,15 +74,6 @@ func clearSessionCookie(w http.ResponseWriter) {
 // sessionToken returns the token the browser sent, or "" when it sent none.
 func sessionToken(r *http.Request) string {
 	return cookieValue(r, sessionCookieName)
-}
-
-// browserOf gathers what the sign-in pages tell signin about the browser of a request.
-func browserOf(r *http.Request) signin.Browser {
-	return signin.Browser{
-		RemoteAddr:  r.RemoteAddr,
-		UserAgent:   r.UserAgent(),
-		DeviceToken: cookieValue(r, deviceCookieName),
-	}
 }
 
 // levelHandler handles a request to a page of one level. actor is the signed-in account, read
@@ -113,6 +105,17 @@ func prefersDark(r *http.Request) bool {
 // A POST at User level passes the guard of the disk space limit (diskguard.go), and what a POST
 // does is written to the Activity log (activitylog.go).
 func (site *site) at(level accounts.Level, handler levelHandler) http.Handler {
+	return site.guard(level, handler, false)
+}
+
+// through guards a route of a level whose handler does what it does through the API: as at, but
+// the API writes the Activity log and holds the disk space limit, so the guard does neither.
+func (site *site) through(level accounts.Level, handler levelHandler) http.Handler {
+	return site.guard(level, handler, true)
+}
+
+// guard is at, or with isThroughAPI through.
+func (site *site) guard(level accounts.Level, handler levelHandler, isThroughAPI bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, err := site.sessions.Session(r.Context(), sessionToken(r), r.RemoteAddr)
 		if errors.Is(err, signin.ErrNotSignedIn) {
@@ -136,7 +139,7 @@ func (site *site) at(level accounts.Level, handler levelHandler) http.Handler {
 		ctx = context.WithValue(ctx, appearanceKey{}, isDark)
 		ctx = context.WithValue(ctx, waitingKey{}, site.waitingCountOf(r, session.Account))
 		ctx = context.WithValue(ctx, bellKey{}, site.bellOf(r, session.Account))
-		if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost && !isThroughAPI {
 			if level == accounts.LevelUser && site.isRefusedForDisk(w, r.WithContext(ctx), session.Account) {
 				return
 			}
@@ -167,7 +170,7 @@ func (site *site) atHighestLevel(level accounts.Level, handler levelHandler) htt
 // asItself guards a route about the account's own way in: its password, its second step and
 // its devices. Those are for the account's owner and not for somebody who signed in as it.
 func (site *site) asItself(handler levelHandler) http.Handler {
-	return site.at(accounts.LevelUser, func(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	return site.through(accounts.LevelUser, func(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 		if sessionOf(r).IsActing() {
 			refuse(w)
 			return
@@ -179,12 +182,12 @@ func (site *site) asItself(handler levelHandler) http.Handler {
 // sendToSignIn sends a visitor without a session to the sign-in page, or to first run while
 // there is no account to sign in to.
 func (site *site) sendToSignIn(w http.ResponseWriter, r *http.Request) {
-	isOpen, err := site.firstRun.IsOpen(r.Context())
-	if err != nil {
+	var firstRun api.FirstRun
+	if err := site.callAPI(r, http.MethodGet, "/api/v1/first-run", nil, &firstRun); err != nil {
 		fail(w, err)
 		return
 	}
-	if isOpen {
+	if firstRun.IsOpen {
 		http.Redirect(w, r, "/first-run", http.StatusSeeOther)
 		return
 	}

@@ -84,12 +84,12 @@ func TestTheRoutesThatMakeSomethingAddData(t *testing.T) {
 		"POST /user/domains/{domain}/error-pages/{code}", "POST /user/domains/{domain}/ftp/create", "POST /user/domains/{domain}/ftp/anonymous",
 		"POST /user/databases/create", "POST /user/databases/{database}/export",
 	} {
-		if isAddingData, _ := RouteAddsData(pattern); !isAddingData {
+		if isAddingData, _ := routeAddsData(pattern); !isAddingData {
 			t.Errorf("%s adds no data, says the table", pattern)
 		}
 	}
 	for _, pattern := range []string{"POST /user/files/rename", "POST /user/files/move"} {
-		if isAddingData, _ := RouteAddsData(pattern); isAddingData {
+		if isAddingData, _ := routeAddsData(pattern); isAddingData {
 			t.Errorf("%s adds data, says the table", pattern)
 		}
 	}

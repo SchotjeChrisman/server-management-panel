@@ -117,7 +117,7 @@ func TestDeletingAnAccountTakesItsCommentAndAppearance(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, account := range []Account{hostco, webco} {
-		if err := service.TurnAppearance(ctx, account); err != nil {
+		if err := service.SetAppearance(ctx, account, true); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -159,7 +159,7 @@ func commentRows(t *testing.T, store *Store) string {
 	return text.String()
 }
 
-func TestTurnAppearance(t *testing.T) {
+func TestSetAppearance(t *testing.T) {
 	ctx := context.Background()
 	service, _, _ := newPopulatedService(t)
 	prefersDark := func(account Account) bool {
@@ -173,15 +173,15 @@ func TestTurnAppearance(t *testing.T) {
 	if prefersDark(alice) {
 		t.Fatal("an account that chose nothing has the dark appearance")
 	}
-	for _, want := range []bool{true, false, true} {
-		if err := service.TurnAppearance(ctx, alice); err != nil {
+	for _, want := range []bool{true, true, false, false, true} {
+		if err := service.SetAppearance(ctx, alice, want); err != nil {
 			t.Fatal(err)
 		}
 		if prefersDark(alice) != want {
-			t.Fatalf("after a turn the dark appearance is %v, want %v", !want, want)
+			t.Fatalf("after setting it to %v the dark appearance is %v", want, !want)
 		}
 	}
 	if prefersDark(bob) || prefersDark(hostco) {
-		t.Error("turning the appearance of alice turned that of another account")
+		t.Error("setting the appearance of alice set that of another account")
 	}
 }

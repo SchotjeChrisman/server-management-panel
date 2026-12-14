@@ -142,9 +142,9 @@ func TestUserHomeLeadsToPagesThatExist(t *testing.T) {
 			wantStatus(t, visitor.get(link[1]), http.StatusOK)
 		}
 	}
-	follow(panel.visitorAs("alice"), 10)
+	follow(panel.visitorAs("alice"), 11)
 	withDomain := panel.aliceWithDomains("alice.example.org")
 	// The folder of the site is there once the domain is made.
 	panel.home.put("alice", "domains/alice.example.org/public_html")
-	follow(withDomain, 28)
+	follow(withDomain, 29)
 }

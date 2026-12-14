@@ -20,12 +20,12 @@ func (service *Service) PrefersDark(ctx context.Context, actor Account) (bool, e
 	return service.store.prefersDark(ctx, actor.Username)
 }
 
-// TurnAppearance turns the actor's own appearance around: light becomes dark, dark becomes light.
-func (service *Service) TurnAppearance(ctx context.Context, actor Account) error {
+// SetAppearance sets the actor's own appearance: dark, or light.
+func (service *Service) SetAppearance(ctx context.Context, actor Account, isDark bool) error {
 	service.changes.Lock()
 	defer service.changes.Unlock()
 
-	return service.store.turnAppearance(ctx, actor.Username)
+	return service.store.setAppearance(ctx, actor.Username, isDark)
 }
 
 func (store *Store) prefersDark(ctx context.Context, username string) (bool, error) {
@@ -41,11 +41,10 @@ func (store *Store) prefersDark(ctx context.Context, username string) (bool, err
 	return prefersDark, nil
 }
 
-// turnAppearance is one statement, so two clicks at the same moment turn it around twice.
-func (store *Store) turnAppearance(ctx context.Context, username string) error {
-	const statement = `INSERT INTO preferences (username, dark_appearance) VALUES (?, 1)
-		ON CONFLICT (username) DO UPDATE SET dark_appearance = 1 - dark_appearance`
-	if _, err := store.database.ExecContext(ctx, statement, username); err != nil {
+func (store *Store) setAppearance(ctx context.Context, username string, isDark bool) error {
+	const statement = `INSERT INTO preferences (username, dark_appearance) VALUES (?, ?)
+		ON CONFLICT (username) DO UPDATE SET dark_appearance = excluded.dark_appearance`
+	if _, err := store.database.ExecContext(ctx, statement, username, isDark); err != nil {
 		return fmt.Errorf("write the appearance of %s: %w", username, err)
 	}
 	return nil

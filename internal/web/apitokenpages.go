@@ -7,21 +7,42 @@ import (
 	"time"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/signin"
 )
 
-// This file holds the API tokens of Admin level: the admin's own tokens, the form that makes
-// one, and the answer to it, which shows the token this once. The tokens themselves are in
-// the package apitokens, what a script does with one in the package api.
+// This file holds the API tokens of an account: its own tokens, the form that makes one, and the
+// answer to it, which shows the token this once. An admin has the pages at Admin level, under
+// Settings; every account has them at User level. The tokens themselves are in the package
+// apitokens, what a script does with one in the package api.
 
-var (
-	tokensPage      = Link{Name: "API tokens", Path: "/admin/api-tokens"}
-	createTokenPage = Link{Name: "Create token", Path: tokensPage.Path + "/create"}
-)
+// tokenPages are the token pages of one level.
+type tokenPages struct {
+	site  *site
+	level accounts.Level
+	// list is the page of the tokens; the others are below it.
+	list Link
+}
+
+var tokensPage = Link{Name: "API tokens", Path: "/admin/api-tokens"}
+
+// userTokensPage is the token pages at User level, for every account.
+var userTokensPage = Link{Name: "API tokens", Path: "/user/api-tokens"}
+
+func (pages tokenPages) createPage() Link {
+	return Link{Name: "Create token", Path: pages.list.Path + "/create"}
+}
+
+func (pages tokenPages) revokePath() string {
+	return pages.list.Path + "/revoke"
+}
+
+func (pages tokenPages) levelLink() Link {
+	return levelLink(pages.level)
+}
 
 const (
-	revokeTokenPath = "/admin/api-tokens/revoke"
 	// fieldToken is the field the row menu names the token to revoke in, by its id.
 	fieldToken = "token"
 	// dateLayout is how a day is written out: "12 May 2026", in the server's time zone.
@@ -29,17 +50,24 @@ const (
 	neverText  = "Never"
 )
 
-// addTokenRoutes registers the pages:
+// addTokenRoutes registers the pages of both levels:
 //
 //	GET  /admin/api-tokens          the admin's own tokens
 //	GET  /admin/api-tokens/create   the Create token form
 //	POST /admin/api-tokens/create   make the token and show it once
 //	POST /admin/api-tokens/revoke   revoke the token the form names
+//
+// and the same under /user/api-tokens.
 func (site *site) addTokenRoutes(mux *http.ServeMux) {
-	mux.Handle("GET "+tokensPage.Path, site.at(accounts.LevelAdmin, site.showTokens))
-	mux.Handle("GET "+createTokenPage.Path, site.at(accounts.LevelAdmin, site.createTokenForm))
-	mux.Handle("POST "+createTokenPage.Path, site.at(accounts.LevelAdmin, site.createToken))
-	mux.Handle("POST "+revokeTokenPath, site.at(accounts.LevelAdmin, site.revokeToken))
+	for _, pages := range []tokenPages{
+		{site: site, level: accounts.LevelAdmin, list: tokensPage},
+		{site: site, level: accounts.LevelUser, list: userTokensPage},
+	} {
+		mux.Handle("GET "+pages.list.Path, site.through(pages.level, pages.showTokens))
+		mux.Handle("GET "+pages.createPage().Path, site.through(pages.level, pages.createTokenForm))
+		mux.Handle("POST "+pages.createPage().Path, site.through(pages.level, pages.createToken))
+		mux.Handle("POST "+pages.revokePath(), site.through(pages.level, pages.revokeToken))
+	}
 }
 
 // scopeText is a kind of token as the Create token form offers it.
@@ -54,11 +82,19 @@ func scopeText(can apitokens.Scope) string {
 }
 
 // canText is what a token can do as its list shows it, with the domain of a deploy token.
-func canText(token apitokens.Token) string {
-	if token.Can == apitokens.CanDeploy {
+func canText(token api.Token) string {
+	if apitokens.Scope(token.Can) == apitokens.CanDeploy {
 		return "Deploy " + token.Domain + " only"
 	}
-	return scopeText(token.Can)
+	return scopeText(apitokens.Scope(token.Can))
+}
+
+// momentOf is a moment the API leaves out when it never was, as the zero time.
+func momentOf(moment *time.Time) time.Time {
+	if moment == nil {
+		return time.Time{}
+	}
+	return *moment
 }
 
 func dateText(moment time.Time) string {
@@ -66,83 +102,87 @@ func dateText(moment time.Time) string {
 }
 
 // tokenList describes the tokens to the list view. They come newest first.
-func (site *site) tokenList() list[apitokens.Token] {
-	lastUsed := func(token apitokens.Token) Cell {
-		if token.LastUsed.IsZero() {
+func (pages tokenPages) tokenList() list[api.Token] {
+	lastUsed := func(token api.Token) Cell {
+		if token.LastUsed == nil {
 			return Cell{Text: neverText}
 		}
-		return Cell{Text: momentText(token.LastUsed)}
+		return Cell{Text: momentText(*token.LastUsed)}
 	}
-	expires := func(token apitokens.Token) Cell {
+	expires := func(token api.Token) Cell {
 		switch {
-		case token.Ends.IsZero():
+		case token.Ends == nil:
 			return Cell{Text: neverText}
-		case token.HasEnded(site.now()):
+		case !pages.site.now().Before(*token.Ends):
 			return Cell{Status: Expired}
 		}
-		return Cell{Text: dateText(token.Ends)}
+		return Cell{Text: dateText(*token.Ends)}
 	}
-	byMoment := func(moment func(apitokens.Token) time.Time) func(a, b apitokens.Token) int {
-		return func(a, b apitokens.Token) int { return moment(a).Compare(moment(b)) }
+	byMoment := func(moment func(api.Token) time.Time) func(a, b api.Token) int {
+		return func(a, b api.Token) int { return moment(a).Compare(moment(b)) }
 	}
-	return list[apitokens.Token]{
-		Path:     tokensPage.Path,
-		SearchIn: func(token apitokens.Token) string { return token.Name },
-		Columns: []listColumn[apitokens.Token]{
-			{Key: "name", Title: "Name", Cell: func(token apitokens.Token) Cell { return Cell{Text: token.Name} }},
-			{Key: "can", Title: "Can", Cell: func(token apitokens.Token) Cell { return Cell{Text: canText(token)} }},
+	return list[api.Token]{
+		Path:     pages.list.Path,
+		SearchIn: func(token api.Token) string { return token.Name },
+		Columns: []listColumn[api.Token]{
+			{Key: "name", Title: "Name", Cell: func(token api.Token) Cell { return Cell{Text: token.Name} }},
+			{Key: "can", Title: "Can", Cell: func(token api.Token) Cell { return Cell{Text: canText(token)} }},
 			{
 				Key: "created", Title: "Created",
-				Cell:    func(token apitokens.Token) Cell { return Cell{Text: dateText(token.Created)} },
-				Compare: byMoment(func(token apitokens.Token) time.Time { return token.Created }),
+				Cell:    func(token api.Token) Cell { return Cell{Text: dateText(token.Created)} },
+				Compare: byMoment(func(token api.Token) time.Time { return token.Created }),
 			},
 			{
 				Key: "used", Title: "Last used", Cell: lastUsed,
-				Compare: byMoment(func(token apitokens.Token) time.Time { return token.LastUsed }),
+				Compare: byMoment(func(token api.Token) time.Time { return momentOf(token.LastUsed) }),
 			},
 			{
 				Key: "expires", Title: "Expires", Cell: expires,
-				Compare: byMoment(func(token apitokens.Token) time.Time { return token.Ends }),
+				Compare: byMoment(func(token api.Token) time.Time { return momentOf(token.Ends) }),
 			},
 		},
 	}
 }
 
-func (site *site) showTokens(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	tokens, err := site.tokens.Tokens(r.Context(), actor)
-	if err != nil {
+func (pages tokenPages) showTokens(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	var tokens api.TokenList
+	if err := pages.site.callAPI(r, http.MethodGet, "/api/v1/tokens", nil, &tokens); err != nil {
 		answerServiceError(w, err)
 		return
 	}
-	list := site.tokenList()
-	shown := list.show(list.query(r), tokens)
-	table := Table{Label: tokensPage.Name, Columns: shown.Columns}
+	list := pages.tokenList()
+	shown := list.show(list.query(r), tokens.Tokens)
+	table := Table{Label: pages.list.Name, Columns: shown.Columns}
 	for _, token := range shown.Items {
 		id := strconv.FormatInt(token.ID, 10)
 		table.Rows = append(table.Rows, Row{
 			Cells: list.cells(token),
 			Menu: RowMenu{
 				ID: "row-menu-" + id, Label: "Actions for " + token.Name,
-				Items: []MenuItem{{Label: "Revoke", PostsTo: revokeTokenPath, Field: fieldToken, Value: id}},
+				Items: []MenuItem{{Label: "Revoke", PostsTo: pages.revokePath(), Field: fieldToken, Value: id}},
 			},
 		})
 	}
-	showInFrame(w, r, http.StatusOK, actor, accounts.LevelAdmin, "plain-list", Page{
-		Title:       tokensPage.Name,
+	showInFrame(w, r, http.StatusOK, actor, pages.level, "plain-list", Page{
+		Title:       pages.list.Name,
 		Description: "A token lets a script do what you can do in the panel, limited to what you pick here.",
-		Breadcrumb:  []Link{AdminLevel},
+		Breadcrumb:  []Link{pages.levelLink()},
 		Content: PlainList{
-			Toolbar: Toolbar{Buttons: []ToolbarButton{{Label: createTokenPage.Name, Path: createTokenPage.Path}}, Paging: shown.Paging},
+			Toolbar: Toolbar{Buttons: []ToolbarButton{{Label: pages.createPage().Name, Path: pages.createPage().Path}}, Paging: shown.Paging},
 			Table:   table,
 		},
 	})
 }
 
 // createTokenFormOf builds the Create token form, holding what typed holds, with the finished
-// domains of the server to choose from for a deploy token. A failure to read them is answered
-// here. The password is never shown again.
-func (site *site) createTokenFormOf(w http.ResponseWriter, r *http.Request, typed apitokens.NewToken) (form Form, isBuilt bool) {
-	all, err := site.sites.All(r.Context())
+// domains to choose from for a deploy token: every one of the server at Admin level, the
+// account's own at User level. A failure to read them is answered here. The password is never
+// shown again.
+func (pages tokenPages) createTokenFormOf(w http.ResponseWriter, r *http.Request, actor accounts.Account, typed api.NewToken) (form Form, isBuilt bool) {
+	all, err := pages.site.sites.All(r.Context())
+	if pages.level != accounts.LevelAdmin {
+		all, err = pages.site.sites.Of(r.Context(), actor.Username)
+	}
 	if err != nil {
 		fail(w, err)
 		return Form{}, false
@@ -155,9 +195,9 @@ func (site *site) createTokenFormOf(w http.ResponseWriter, r *http.Request, type
 		typed.Lasts = apitokens.DefaultLasts
 	}
 	return Form{
-		Action:     createTokenPage.Path,
-		Submit:     createTokenPage.Name,
-		CancelPath: tokensPage.Path,
+		Action:     pages.createPage().Path,
+		Submit:     pages.createPage().Name,
+		CancelPath: pages.list.Path,
 		Fields: []Field{
 			{
 				Kind: Text, Name: apitokens.FieldName, Label: "Name", Value: typed.Name, Required: true, Autocomplete: "off",
@@ -186,17 +226,17 @@ func (site *site) createTokenFormOf(w http.ResponseWriter, r *http.Request, type
 	}, true
 }
 
-func (site *site) createTokenForm(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	if form, isBuilt := site.createTokenFormOf(w, r, apitokens.NewToken{}); isBuilt {
-		site.showCreateTokenForm(w, r, actor, http.StatusOK, form)
+func (pages tokenPages) createTokenForm(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	if form, isBuilt := pages.createTokenFormOf(w, r, actor, api.NewToken{}); isBuilt {
+		pages.showCreateTokenForm(w, r, actor, http.StatusOK, form)
 	}
 }
 
-func (site *site) showCreateTokenForm(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, form Form) {
-	showInFrame(w, r, status, actor, accounts.LevelAdmin, "one-form", Page{
-		Title:       createTokenPage.Name,
+func (pages tokenPages) showCreateTokenForm(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, form Form) {
+	showInFrame(w, r, status, actor, pages.level, "one-form", Page{
+		Title:       pages.createPage().Name,
 		Description: "The token is shown once, in the answer to this form.",
-		Breadcrumb:  []Link{AdminLevel, tokensPage},
+		Breadcrumb:  []Link{pages.levelLink(), pages.list},
 		Content:     form,
 	})
 }
@@ -207,59 +247,53 @@ type TokenCreated struct {
 	DonePath string
 }
 
-// createToken makes a token when the current password is right. The password check shares the
-// account's brake with the other forms that ask for it.
-func (site *site) createToken(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	typed := apitokens.NewToken{
-		Name:   r.PostFormValue(apitokens.FieldName),
-		Can:    r.PostFormValue(apitokens.FieldCan),
-		Domain: r.PostFormValue(apitokens.FieldDomain),
-		Lasts:  r.PostFormValue(apitokens.FieldLasts),
+// createToken makes a token when the current password is right, which the API checks behind the
+// account's brake.
+func (pages tokenPages) createToken(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	typed := api.NewToken{
+		Name:            r.PostFormValue(apitokens.FieldName),
+		Can:             r.PostFormValue(apitokens.FieldCan),
+		Domain:          r.PostFormValue(apitokens.FieldDomain),
+		Lasts:           r.PostFormValue(apitokens.FieldLasts),
+		CurrentPassword: r.PostFormValue(accounts.FieldCurrentPassword),
 	}
-	var created apitokens.Token
-	var secret string
-	err := site.sessions.WithCurrentPassword(r.Context(), actor.Username, r.PostFormValue(accounts.FieldCurrentPassword), func() (err error) {
-		created, secret, err = site.tokens.Create(r.Context(), actor, typed)
-		return err
-	})
+	var created api.CreatedToken
+	err := pages.site.callAPI(r, http.MethodPost, "/api/v1/tokens", typed, &created)
+	status, refusal := statusRefusedForm, (*accounts.FieldError)(nil)
 	if errors.Is(err, signin.ErrAccountBlocked) {
-		blocked := &accounts.FieldError{Message: blockedAccountMessage}
-		if form, isBuilt := site.createTokenFormOf(w, r, typed); isBuilt {
-			site.showCreateTokenForm(w, r, actor, http.StatusTooManyRequests, form.withError(blocked))
+		status, refusal = http.StatusTooManyRequests, &accounts.FieldError{Message: api.MessageAccountBlocked}
+	} else if err != nil {
+		refusal = errorForForm(w, err)
+		if refusal == nil {
+			return
+		}
+	}
+	if refusal != nil {
+		if form, isBuilt := pages.createTokenFormOf(w, r, actor, typed); isBuilt {
+			pages.showCreateTokenForm(w, r, actor, status, form.withError(refusal))
 		}
 		return
 	}
-	if err != nil {
-		if fieldError := errorForForm(w, err); fieldError != nil {
-			if form, isBuilt := site.createTokenFormOf(w, r, typed); isBuilt {
-				site.showCreateTokenForm(w, r, actor, statusRefusedForm, form.withError(fieldError))
-			}
-		}
-		return
-	}
-	noteActivity(r, "Create API token "+created.Name, actor.Username)
 	// The token has no address of its own: it is in this answer and nowhere else.
-	showInFrame(w, r, http.StatusOK, actor, accounts.LevelAdmin, "api-token-created", Page{
+	showInFrame(w, r, http.StatusOK, actor, pages.level, "api-token-created", Page{
 		Title:      "Token created",
-		Breadcrumb: []Link{AdminLevel, tokensPage},
-		Content:    TokenCreated{Token: secret, DonePath: tokensPage.Path},
+		Breadcrumb: []Link{pages.levelLink(), pages.list},
+		Content:    TokenCreated{Token: created.Secret, DonePath: pages.list.Path},
 	})
 }
 
-// revokeToken revokes the token the form names by its id, when it is one of the admin's own.
+// revokeToken revokes the token the form names by its id, when it is one of the account's own.
 // Any other id, and anything that is no id, gets the refusal an id of no token gets.
-func (site *site) revokeToken(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+func (pages tokenPages) revokeToken(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	// ParseUint takes no sign and no space.
 	id, err := strconv.ParseUint(r.PostFormValue(fieldToken), 10, 63)
 	if err != nil {
 		refuse(w)
 		return
 	}
-	revoked, err := site.tokens.Revoke(r.Context(), actor, int64(id))
-	if err != nil {
+	if err := pages.site.callAPI(r, http.MethodDelete, "/api/v1/tokens/"+strconv.FormatUint(id, 10), nil, nil); err != nil {
 		answerServiceError(w, err)
 		return
 	}
-	noteActivity(r, "Revoke API token "+revoked.Name, actor.Username)
-	sendOnWithNotice(w, r, tokensPage.Path, noticeTokenRevoked)
+	sendOnWithNotice(w, r, pages.list.Path, noticeTokenRevoked)
 }

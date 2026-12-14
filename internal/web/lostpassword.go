@@ -4,10 +4,10 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"net/netip"
+	"net/url"
 
 	"serverpanel/internal/accounts"
-	"serverpanel/internal/activity"
+	"serverpanel/internal/api"
 	"serverpanel/internal/lostpassword"
 )
 
@@ -16,9 +16,6 @@ import (
 // password recovery" is off. What is stored and mailed is in the package lostpassword.
 
 const forgotPasswordPath = "/forgot-password"
-
-// linkSentText is the whole answer to the form, whatever the username and whatever happened.
-const linkSentText = "If this account exists and has an e-mail address, a message with a link is on its way. The link works for 1 hour."
 
 var backToSignIn = Link{Name: "Back to sign in", Path: signInPath}
 
@@ -38,7 +35,12 @@ func (site *site) addLostPasswordRoutes(mux *http.ServeMux) {
 // whileRecoveryIsOn answers 404 while the setting is off, as if the page were not there.
 func (site *site) whileRecoveryIsOn(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !site.lostPassword.IsOn() {
+		isOn, err := site.canRecoverPassword(r)
+		if err != nil {
+			fail(w, err)
+			return
+		}
+		if !isOn {
 			http.NotFound(w, r)
 			return
 		}
@@ -75,20 +77,16 @@ func (site *site) forgotPasswordForm(w http.ResponseWriter, r *http.Request) {
 // askForLink answers with the same page for every request. Up to the answer only the client's
 // brake is looked at; the account is read later, by lostpassword's Run.
 func (site *site) askForLink(w http.ResponseWriter, r *http.Request) {
-	username := r.PostFormValue(accounts.FieldUsername)
-	if err := site.lostPassword.Ask(r.Context(), username, clientOf(r), site.panelAddress(r)); err != nil {
+	asked := api.PasswordResetAsk{Username: r.PostFormValue(accounts.FieldUsername)}
+	if err := site.callAPI(r, http.MethodPost, "/api/v1/password-resets", asked, nil); err != nil {
 		log.Print(err)
 	}
-	showPage(w, http.StatusOK, "bare-page", BarePage{Title: "Forgot your password?", Description: linkSentText, Links: []Link{backToSignIn}})
+	showPage(w, http.StatusOK, "bare-page", BarePage{Title: "Forgot your password?", Description: api.MessageLinkSent, Links: []Link{backToSignIn}})
 }
 
-// clientOf returns the address a request came from.
-func clientOf(r *http.Request) netip.Addr {
-	addressPort, err := netip.ParseAddrPort(r.RemoteAddr)
-	if err != nil {
-		return netip.Addr{}
-	}
-	return addressPort.Addr().Unmap()
+// resetPasswordAPIPath is the API's address of the link the request's address holds.
+func resetPasswordAPIPath(r *http.Request) string {
+	return "/api/v1/password-resets/" + url.PathEscape(r.PathValue("token"))
 }
 
 func resetPasswordPath(r *http.Request) string {
@@ -104,20 +102,19 @@ func resetPasswordPage(r *http.Request) BarePage {
 }
 
 func (site *site) resetPasswordForm(w http.ResponseWriter, r *http.Request) {
-	if _, err := site.lostPassword.AccountOf(r.Context(), r.PathValue("token")); err != nil {
-		site.answerLinkError(w, err)
+	if err := site.callAPI(r, http.MethodGet, resetPasswordAPIPath(r), nil, nil); err != nil {
+		answerLinkError(w, err)
 		return
 	}
 	showPage(w, http.StatusOK, "bare-page", resetPasswordPage(r))
 }
 
 func (site *site) resetPassword(w http.ResponseWriter, r *http.Request) {
-	typed := accounts.NewPassword{
-		Password: r.PostFormValue(accounts.FieldPassword),
-		Repeat:   r.PostFormValue(accounts.FieldRepeatPassword),
+	typed := api.NewPassword{
+		Password:       r.PostFormValue(accounts.FieldPassword),
+		RepeatPassword: r.PostFormValue(accounts.FieldRepeatPassword),
 	}
-	started := site.now()
-	username, err := site.lostPassword.Reset(r.Context(), r.PathValue("token"), typed)
+	err := site.callAPI(r, http.MethodPost, resetPasswordAPIPath(r), typed, nil)
 	var fieldError *accounts.FieldError
 	if errors.As(err, &fieldError) {
 		page := resetPasswordPage(r)
@@ -127,21 +124,16 @@ func (site *site) resetPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		site.answerLinkError(w, err)
+		answerLinkError(w, err)
 		return
 	}
-	// Nobody is signed in: whoever had the account's mailbox started it, which stands for the account.
-	site.recordActivity(r.Context(), activity.Entry{
-		What: "Reset password by e-mail", For: username, StartedBy: username,
-		Started: started, Took: site.took(started), Result: activity.Done,
-	})
 	sendOnWithNotice(w, r, signInPath, noticePasswordReset)
 }
 
 // answerLinkError answers a link that does not work with its page, and any other error as a
 // failure of the panel.
-func (site *site) answerLinkError(w http.ResponseWriter, err error) {
-	if !errors.Is(err, lostpassword.ErrLinkGone) {
+func answerLinkError(w http.ResponseWriter, err error) {
+	if !isAPIError(err, api.CodeLinkGone) {
 		fail(w, err)
 		return
 	}

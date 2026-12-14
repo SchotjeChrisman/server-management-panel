@@ -77,11 +77,14 @@ const statusRefusedForm = http.StatusUnprocessableEntity
 // ErrNotAllowed as a refusal and the rest as a failure of the panel, and nil is returned.
 func errorForForm(w http.ResponseWriter, err error) *accounts.FieldError {
 	var fieldError *accounts.FieldError
+	var fromAPI *apiError
 	switch {
 	case errors.As(err, &fieldError):
 		return fieldError
 	case errors.Is(err, accounts.ErrNotAllowed):
 		refuse(w)
+	case errors.As(err, &fromAPI):
+		answerAPIError(w, fromAPI)
 	default:
 		fail(w, err)
 	}
@@ -91,11 +94,15 @@ func errorForForm(w http.ResponseWriter, err error) *accounts.FieldError {
 // answerServiceError answers a request whose page could not be put together because the account
 // service returned an error: ErrNotAllowed as a refusal, anything else as a failure of the panel.
 func answerServiceError(w http.ResponseWriter, err error) {
-	if errors.Is(err, accounts.ErrNotAllowed) {
+	var fromAPI *apiError
+	switch {
+	case errors.Is(err, accounts.ErrNotAllowed):
 		refuse(w)
-		return
+	case errors.As(err, &fromAPI):
+		answerAPIError(w, fromAPI)
+	default:
+		fail(w, err)
 	}
-	fail(w, err)
 }
 
 // withError returns the form with the error shown where it belongs: under the field it names,

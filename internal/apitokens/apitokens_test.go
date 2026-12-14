@@ -227,13 +227,11 @@ func TestCreateRefusesAFormOutsideTheRules(t *testing.T) {
 	}
 }
 
-func TestOnlyAdminsHaveTokens(t *testing.T) {
+func TestEveryRoleHasTokens(t *testing.T) {
 	fixture := newFixture(t)
 	for _, username := range []string{"hostco", "alice"} {
-		_, secret, err := fixture.service.Create(context.Background(), fixture.account(username), readForm)
-		if !errors.Is(err, accounts.ErrNotAllowed) || secret != "" {
-			t.Errorf("%s creates a token: %v, want ErrNotAllowed", username, err)
-		}
+		_, secret := fixture.create(username, readForm)
+		fixture.wantCounts(secret, "the token of "+username)
 	}
 }
 
@@ -332,11 +330,10 @@ func TestAuthenticate(t *testing.T) {
 	fixture.wantNoToken(secret, "at its end")
 }
 
-func TestTokenCountsOnlyWhileItsOwnerIsAnAdminThatCanSignIn(t *testing.T) {
+func TestTokenCountsOnlyWhileItsOwnerCanSignIn(t *testing.T) {
 	changes := map[string]string{
 		"a suspended owner":           "UPDATE accounts SET suspended = 1 WHERE username = 'boss'",
 		"an owner that is unfinished": "UPDATE accounts SET not_finished = 1 WHERE username = 'boss'",
-		"an owner that is no admin":   "UPDATE accounts SET role = 'reseller' WHERE username = 'boss'",
 	}
 	for why, change := range changes {
 		fixture := newFixture(t)
@@ -346,6 +343,15 @@ func TestTokenCountsOnlyWhileItsOwnerIsAnAdminThatCanSignIn(t *testing.T) {
 		fixture.wantNoToken(secret, why)
 		fixture.wantCounts(secretOfSecond, "the token of another admin beside "+why)
 	}
+}
+
+// Rule: the token of a user stops while the reseller that created the user is suspended, as the
+// user's sign-in does.
+func TestTokenOfAUserStopsWithItsReseller(t *testing.T) {
+	fixture := newFixture(t)
+	_, secret := fixture.create("alice", readForm)
+	fixture.exec("UPDATE accounts SET suspended = 1 WHERE username = 'hostco'")
+	fixture.wantNoToken(secret, "the token of a user of a suspended reseller")
 }
 
 func TestDeletingTheOwnerTakesItsTokens(t *testing.T) {

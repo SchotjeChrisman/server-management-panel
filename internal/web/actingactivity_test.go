@@ -223,6 +223,8 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/two-step"},
 		{pattern: "POST /user/two-step/off"},
 		{pattern: "POST /user/two-step/recovery-codes"},
+		{pattern: "POST /user/api-tokens/create"},
+		{pattern: "POST /user/api-tokens/revoke", fields: url.Values{"token": {"1"}}},
 	}
 
 	covered := map[string]bool{}
@@ -283,7 +285,14 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 	run(inAlice, "hostco as alice", panel.zoneStepsOfAlice())
 	run(inAlice, "hostco as alice", asAliceAfterHerZone)
 
-	var belowAdminLevel []string
+	// The pages that do what they do through the API leave the Activity log to it, so the
+	// page table does not name them.
+	belowAdminLevel := []string{
+		"POST /appearance", "POST /sign-out", "POST /reseller/users/{username}/sign-in-as",
+		"POST /user/password", "POST /user/devices/sign-out", "POST /user/devices/sign-out-others",
+		"POST /user/two-step/start", "POST /user/two-step", "POST /user/two-step/off", "POST /user/two-step/recovery-codes",
+		"POST /user/api-tokens/create", "POST /user/api-tokens/revoke",
+	}
 	for pattern := range activityPhrases {
 		if !strings.HasPrefix(pattern, "POST /admin/") {
 			belowAdminLevel = append(belowAdminLevel, pattern)

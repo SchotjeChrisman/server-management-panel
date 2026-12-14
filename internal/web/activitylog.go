@@ -55,8 +55,6 @@ type activityPhrase struct {
 // activityPhrases has every POST route that a level guard lets in, by the pattern it is
 // registered with. A route that is missing here answers every request with a failure.
 var activityPhrases = map[string]activityPhrase{
-	"POST /sign-out":   {what: "Sign out", when: fromActingSession},
-	"POST /appearance": {what: "Change the appearance", when: fromActingSession},
 
 	"POST /admin/admins/suspend":               {what: "Suspend or unsuspend admins", when: asNoted},
 	"POST /admin/admins/delete":                {what: "Delete admins", when: asNoted},
@@ -73,15 +71,13 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /admin/resellers/create":                {what: "Create a reseller", when: asNoted},
 	"POST /admin/resellers/welcome-message":       {what: "Save the welcome message of resellers", when: fromActingSession},
 	"POST /admin/resellers/welcome-message/reset": {what: "Reset the welcome message of resellers", when: fromActingSession},
-	"POST /admin/resellers/{username}/sign-in-as": {what: "Sign in as", when: always},
 	"POST /admin/resellers/{username}/modify":     {what: "Modify reseller", when: always},
 	"POST /admin/resellers/{username}/comments":   {what: "Save the comments on reseller", when: fromActingSession},
 
-	"POST /admin/users/suspend":               {what: "Suspend or unsuspend users", when: asNoted},
-	"POST /admin/users/delete":                {what: "Delete users", when: asNoted},
-	"POST /admin/users/message":               {when: never},
-	"POST /admin/users/message/send":          {what: "Send a message to users", when: fromActingSession},
-	"POST /admin/users/{username}/sign-in-as": {what: "Sign in as", when: always},
+	"POST /admin/users/suspend":      {what: "Suspend or unsuspend users", when: asNoted},
+	"POST /admin/users/delete":       {what: "Delete users", when: asNoted},
+	"POST /admin/users/message":      {when: never},
+	"POST /admin/users/message/send": {what: "Send a message to users", when: fromActingSession},
 
 	"POST /admin/reseller-packages/add":         {what: "Add a reseller package", when: asNoted},
 	"POST /admin/reseller-packages/delete":      {what: "Delete reseller packages", when: asNoted},
@@ -97,8 +93,6 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /admin/settings/server":                {what: "Save Server settings", when: always, isAboutServer: true},
 	"POST /admin/settings/certificate":           {what: "Request a certificate for the server", when: asNoted, isAboutServer: true},
 	"POST /admin/php/defaults":                   {what: "Save the PHP defaults for new sites", when: always, isAboutServer: true},
-	"POST /admin/api-tokens/create":              {what: "Create an API token", when: asNoted},
-	"POST /admin/api-tokens/revoke":              {what: "Revoke an API token", when: asNoted},
 	"POST /admin/notifications":                  {what: "Save the notification settings", when: fromActingSession},
 	"POST /admin/notifications/test":             {what: "Send a test notification", when: fromActingSession},
 	"POST /admin/source-control/add":             {what: "Add a git server", when: always, isAboutServer: true},
@@ -163,7 +157,6 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /reseller/users/create":                {what: "Create a user", when: asNoted},
 	"POST /reseller/users/welcome-message":       {what: "Save the welcome message of users", when: fromActingSession},
 	"POST /reseller/users/welcome-message/reset": {what: "Reset the welcome message of users", when: fromActingSession},
-	"POST /reseller/users/{username}/sign-in-as": {what: "Sign in as", when: always},
 	"POST /reseller/users/{username}/modify":     {what: "Modify user", when: always},
 	"POST /reseller/users/{username}/comments":   {what: "Save the comments on user", when: fromActingSession},
 
@@ -286,16 +279,6 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /user/messages/delete":         {what: "Delete messages", when: fromActingSession},
 	"POST /user/messages/copy-address":   {what: "Save the copy address", when: fromActingSession},
 	"POST /user/messages/{number}/reply": {what: "Reply to ticket", when: fromActingSession},
-
-	// An acting session is refused on the routes about the account's own way in, so of these
-	// only the two that are always written ever reach the log.
-	"POST /user/password":                {what: "Change the own password", when: fromActingSession},
-	"POST /user/devices/sign-out":        {what: "Sign out a device", when: fromActingSession},
-	"POST /user/devices/sign-out-others": {what: "Sign out everywhere else", when: fromActingSession},
-	"POST /user/two-step/start":          {what: "Start to set up two-step sign-in", when: fromActingSession},
-	"POST /user/two-step/recovery-codes": {what: "Make new recovery codes", when: fromActingSession},
-	"POST /user/two-step":                {what: "Turn on two-step sign-in", when: always},
-	"POST /user/two-step/off":            {what: "Turn off two-step sign-in", when: always},
 }
 
 // addressNames are the names a route of the panel has for the one thing its address names:

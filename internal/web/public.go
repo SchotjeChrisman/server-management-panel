@@ -5,8 +5,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
-	"serverpanel/internal/activity"
-	"serverpanel/internal/settings"
+	"serverpanel/internal/api"
 	"serverpanel/internal/signin"
 )
 
@@ -29,8 +28,8 @@ func (site *site) addPublicRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+signInCodePath, site.enterCode)
 	mux.HandleFunc("GET "+signInRecoveryCodePath, site.recoveryCodeForm)
 	mux.HandleFunc("POST "+signInRecoveryCodePath, site.enterRecoveryCode)
-	mux.Handle("POST /sign-out", site.at(accounts.LevelUser, site.signOut))
-	mux.Handle("POST "+appearancePath, site.at(accounts.LevelUser, site.turnAppearance))
+	mux.Handle("POST /sign-out", site.through(accounts.LevelUser, site.signOut))
+	mux.Handle("POST "+appearancePath, site.through(accounts.LevelUser, site.turnAppearance))
 	mux.HandleFunc("GET /signed-out", site.signedOut)
 	site.addLostPasswordRoutes(mux)
 }
@@ -41,32 +40,34 @@ func (site *site) sendToHighestLevel(w http.ResponseWriter, r *http.Request, act
 }
 
 func (site *site) firstRunForm(w http.ResponseWriter, r *http.Request) {
-	if !site.firstRunIsOpen(w, r) {
+	firstRun, isOpen := site.openFirstRun(w, r)
+	if !isOpen {
 		return
 	}
-	showPage(w, http.StatusOK, "first-run", FirstRun{SetupCodePath: site.setupCodePath})
+	showPage(w, http.StatusOK, "first-run", FirstRun{SetupCodePath: firstRun.SetupCodePath})
 }
 
-// firstRunIsOpen says whether the first admin is still to be created. Once an account exists it
-// answers the request itself: first run is not there any more.
-func (site *site) firstRunIsOpen(w http.ResponseWriter, r *http.Request) bool {
-	isOpen, err := site.firstRun.IsOpen(r.Context())
-	if err != nil {
+// openFirstRun returns first run while the first admin is still to be created, and says whether
+// it is. Once an account exists it answers the request itself: first run is not there any more.
+func (site *site) openFirstRun(w http.ResponseWriter, r *http.Request) (api.FirstRun, bool) {
+	var firstRun api.FirstRun
+	if err := site.callAPI(r, http.MethodGet, "/api/v1/first-run", nil, &firstRun); err != nil {
 		fail(w, err)
-		return false
+		return firstRun, false
 	}
-	if !isOpen {
+	if !firstRun.IsOpen {
 		http.NotFound(w, r)
 	}
-	return isOpen
+	return firstRun, firstRun.IsOpen
 }
 
 func (site *site) createFirstAdmin(w http.ResponseWriter, r *http.Request) {
-	if !site.firstRunIsOpen(w, r) {
+	firstRun, isOpen := site.openFirstRun(w, r)
+	if !isOpen {
 		return
 	}
 	page := FirstRun{
-		SetupCodePath: site.setupCodePath,
+		SetupCodePath: firstRun.SetupCodePath,
 		Username:      r.PostFormValue(accounts.FieldUsername),
 		Email:         r.PostFormValue(accounts.FieldEmail),
 		SetupCode:     r.PostFormValue(signin.FieldSetupCode),
@@ -77,10 +78,9 @@ func (site *site) createFirstAdmin(w http.ResponseWriter, r *http.Request) {
 		showPage(w, statusRefusedForm, "first-run", page)
 		return
 	}
-	form := accounts.NewAccount{Username: page.Username, Email: page.Email, Password: password}
-	started := site.now()
-	created, err := site.firstRun.CreateFirstAdmin(r.Context(), page.SetupCode, form)
-	if errors.Is(err, accounts.ErrAccountsExist) {
+	form := api.FirstAdmin{Username: page.Username, Email: page.Email, Password: password, SetupCode: page.SetupCode}
+	err := site.callAPI(r, http.MethodPost, "/api/v1/first-run", form, nil)
+	if isAPIError(err, api.CodeFirstRunOver) {
 		// Someone else finished first run between the check above and this one.
 		http.NotFound(w, r)
 		return
@@ -91,11 +91,6 @@ func (site *site) createFirstAdmin(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	// Nobody is signed in at first run: the admin that now exists is who started it.
-	site.recordActivity(r.Context(), activity.Entry{
-		What: "Create admin " + created.Username, For: created.Username, StartedBy: created.Username,
-		Started: started, Took: site.took(started), Result: activity.Done,
-	})
 	http.Redirect(w, r, "/sign-in", http.StatusSeeOther)
 }
 
@@ -117,68 +112,74 @@ func (page FirstRun) withError(fieldError *accounts.FieldError) FirstRun {
 }
 
 func (site *site) signInForm(w http.ResponseWriter, r *http.Request) {
-	showPage(w, http.StatusOK, "sign-in", SignIn{CanRecoverPassword: site.lostPassword.IsOn(), Notice: noticeOf(r)})
+	canRecover, err := site.canRecoverPassword(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	showPage(w, http.StatusOK, "sign-in", SignIn{CanRecoverPassword: canRecover, Notice: noticeOf(r)})
 }
 
-// What the sign-in pages say when a brake holds.
-const (
-	blockedAddressMessage = "Too many failed sign-ins from this address. Try again in an hour."
-	blockedAccountMessage = "Too many wrong codes or passwords for this account. Try again in an hour."
-)
+// canRecoverPassword says whether Automatic lost password recovery is on.
+func (site *site) canRecoverPassword(r *http.Request) (bool, error) {
+	var recovery api.PasswordRecovery
+	err := site.callAPI(r, http.MethodGet, "/api/v1/password-resets", nil, &recovery)
+	return recovery.IsOn, err
+}
 
 func (site *site) signIn(w http.ResponseWriter, r *http.Request) {
+	canRecover, err := site.canRecoverPassword(r)
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	page := SignIn{
 		Username: r.PostFormValue(accounts.FieldUsername), KeepSignedIn: r.PostForm.Has(fieldKeepSignedIn),
-		CanRecoverPassword: site.lostPassword.IsOn(),
+		CanRecoverPassword: canRecover,
 	}
-	signedIn, pendingToken, err := site.sessions.SignIn(r.Context(), page.Username, r.PostFormValue(accounts.FieldPassword), page.KeepSignedIn, browserOf(r))
+	form := api.SignInForm{
+		Username: page.Username, Password: r.PostFormValue(accounts.FieldPassword), KeepSignedIn: page.KeepSignedIn,
+		DeviceToken: cookieValue(r, deviceCookieName),
+	}
+	var signedIn api.SignedIn
+	err = site.callAPI(r, http.MethodPost, "/api/v1/sessions", form, &signedIn)
+	var refused *apiError
 	switch {
-	case errors.Is(err, signin.ErrWrongNameOrPassword):
-		page.Error = "Wrong username or password."
-		showPage(w, statusRefusedForm, "sign-in", page)
-	case errors.Is(err, signin.ErrBlocked):
-		page.Error = blockedAddressMessage
-		showPage(w, http.StatusTooManyRequests, "sign-in", page)
+	case errors.As(err, &refused) && (refused.answer.Code == api.CodeWrongNameOrPassword || refused.answer.Code == api.CodeAddressBlocked):
+		page.Error = refused.answer.Error
+		showPage(w, statusOfSignIn(refused), "sign-in", page)
 	case err != nil:
 		fail(w, err)
-	case pendingToken != "":
+	case signedIn.SecondStepToken != "":
 		// The right password made no session yet: the account asks for a second step.
-		setCookie(w, signInCookieName, pendingToken, signin.PendingSignInLasts)
+		setCookie(w, signInCookieName, signedIn.SecondStepToken, signin.PendingSignInLasts)
 		http.Redirect(w, r, signInCodePath, http.StatusSeeOther)
 	default:
-		site.letIn(w, r, signedIn)
+		letIn(w, r, signedIn)
 	}
+}
+
+// statusOfSignIn is the status of a sign-in form shown again: 429 while a brake holds, and that
+// of a form shown again with what was wrong otherwise.
+func statusOfSignIn(refused *apiError) int {
+	if refused.status == http.StatusTooManyRequests {
+		return http.StatusTooManyRequests
+	}
+	return statusRefusedForm
 }
 
 // letIn hands the browser the cookies of a session the account itself has just begun and sends
 // it into the panel.
-func (site *site) letIn(w http.ResponseWriter, r *http.Request, signedIn signin.SignedIn) {
-	if err := site.noteHostnameReached(r, signedIn.Account); err != nil {
-		fail(w, err)
-		return
-	}
-	if signedIn.IsFromNewDevice && signedIn.Account.Role == accounts.RoleAdmin {
-		site.notifications.SignedInFromNewDevice(signedIn.Account.Username, r.RemoteAddr)
-	}
-	setSessionCookie(w, signedIn)
+func letIn(w http.ResponseWriter, r *http.Request, signedIn api.SignedIn) {
+	setSessionCookie(w, signedIn.Token, signedIn.KeepSignedIn)
 	if signedIn.NewDeviceToken != "" {
 		setCookie(w, deviceCookieName, signedIn.NewDeviceToken, signin.DeviceRemembered)
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// noteHostnameReached tells the settings under which name an admin has just signed in. After the
-// hostname was changed on the page, that is the proof that the new name reaches the panel; until
-// then the previous name keeps answering, so a wrong name shuts no admin out.
-func (site *site) noteHostnameReached(r *http.Request, account accounts.Account) error {
-	if account.Role != accounts.RoleAdmin {
-		return nil
-	}
-	return site.settings.HostnameReached(r.Context(), settings.NameAsked(r.Host))
-}
-
 func (site *site) signOut(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	if err := site.sessions.SignOut(r.Context(), sessionToken(r)); err != nil {
+	if err := site.callAPI(r, http.MethodDelete, "/api/v1/session", nil, nil); err != nil {
 		fail(w, err)
 		return
 	}

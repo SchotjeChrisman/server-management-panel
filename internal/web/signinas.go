@@ -1,11 +1,11 @@
 package web
 
 import (
-	"errors"
 	"net/http"
+	"net/url"
 
 	"serverpanel/internal/accounts"
-	"serverpanel/internal/signin"
+	"serverpanel/internal/api"
 )
 
 func (pages accountPages) signInAsPath(username string) string {
@@ -34,16 +34,13 @@ func (pages accountPages) signInAs(w http.ResponseWriter, r *http.Request, actor
 	if !found {
 		return
 	}
-	signedIn, err := pages.site.sessions.SignInAs(r.Context(), sessionToken(r), pages.level, account.Username, browserOf(r))
-	switch {
-	case errors.Is(err, accounts.ErrNotAllowed):
-		refuse(w)
-	case errors.Is(err, signin.ErrNotSignedIn):
-		pages.site.sendToSignIn(w, r)
-	case err != nil:
-		fail(w, err)
-	default:
-		setSessionCookie(w, signedIn)
-		http.Redirect(w, r, "/", http.StatusSeeOther)
+	var signedIn api.SignedIn
+	form := api.SignInAsForm{Level: string(pages.level), EndOwnSession: true}
+	err := pages.site.callAPI(r, http.MethodPost, "/api/v1/accounts/"+url.PathEscape(account.Username)+"/sessions", form, &signedIn)
+	if err != nil {
+		answerServiceError(w, err)
+		return
 	}
+	setSessionCookie(w, signedIn.Token, false)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

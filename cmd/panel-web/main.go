@@ -727,19 +727,21 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		panelAddress: panelAddressOf(settingsStore, where.listenAddress),
 	})
 	panelUpdates := newPanelUpdates(database, rootService, activityLog, settingsStore, messageSystem, where.updateFolder)
-	diskGuard := api.DiskGuard{RouteAddsData: web.RouteAddsData, IsOverDiskLimit: usageCount.IsOverDiskLimit}
-	apiHandler := api.NewHandler(service, tokens, sessions, activityLog, domains, deploymentService, diskGuard, time.Now)
+	apiHandler := api.NewHandler(api.Parts{
+		Accounts: service, Tokens: tokens, Sessions: sessions, FirstRun: firstRun, LostPassword: lostPasswords,
+		Settings: settingsStore, Notifications: notifications, Activity: activityLog, Sites: domains,
+		Deployments: deploymentService, IsOverDiskLimit: usageCount.IsOverDiskLimit, SetupCodePath: where.setupCodePath,
+		Now: time.Now,
+	})
 	server := &http.Server{
 		Addr: where.listenAddress,
 		Handler: web.NewHandler(web.Parts{
 			Accounts:        service,
 			Sessions:        sessions,
-			FirstRun:        firstRun,
 			Settings:        settingsStore,
 			Messages:        messageSystem,
 			Welcome:         welcome.NewStore(database),
 			Activity:        activityLog,
-			Tokens:          tokens,
 			Notifications:   notifications,
 			IPs:             addresses,
 			Sites:           domains,
@@ -753,7 +755,6 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			Deployments:     deploymentService,
 			Backups:         backupService,
 			ServerBackups:   serverBackups,
-			LostPassword:    lostPasswords,
 			SiteLogs:        siteLogs,
 			PerlModules:     perlmodules.New(perlmodules.LibraryFolders, time.Now),
 			Services:        serverServices,
@@ -772,7 +773,6 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			KeepCertificate: tlsCertificates.KeepSelfSigned,
 			Certificates:    serverCertificates,
 			Now:             time.Now,
-			SetupCodePath:   where.setupCodePath,
 		}),
 		ReadTimeout: readTimeout,
 		// Certificates stays empty, so the choice is made anew for every connection.

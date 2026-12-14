@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
@@ -43,7 +44,15 @@ func (panel *testPanel) tokensOf(username string) []apitokens.Token {
 
 // withToken asks the panel's API as a script does: with the token and without a cookie.
 func (panel *testPanel) withToken(method, path, token string) *httptest.ResponseRecorder {
-	request := httptest.NewRequest(method, path, nil)
+	return panel.withTokenSending(method, path, token, "")
+}
+
+// withTokenSending is withToken with a JSON body; an empty one sends none.
+func (panel *testPanel) withTokenSending(method, path, token, body string) *httptest.ResponseRecorder {
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
 	request.Header.Set("Authorization", "Bearer "+token)
 	answer := httptest.NewRecorder()
 	panel.handler.ServeHTTP(answer, request)
@@ -143,7 +152,7 @@ func TestCreateTokenSharesTheBrakeOfTheAccount(t *testing.T) {
 	}
 	blocked := boss.post("/admin/api-tokens/create", tokenFields("Deploy", "read", passwordOf("boss")))
 	wantStatus(t, blocked, http.StatusTooManyRequests)
-	wantAll(t, blocked.Body.String(), blockedAccountMessage, `value="Deploy"`)
+	wantAll(t, blocked.Body.String(), api.MessageAccountBlocked, `value="Deploy"`)
 	wantNone(t, blocked.Body.String(), "spt_", passwordOf("boss"))
 	if len(panel.tokensOf("boss")) != 0 {
 		t.Error("a blocked form made a token")
@@ -199,6 +208,9 @@ func TestTokensAreTheirOwnersOnly(t *testing.T) {
 }
 
 // The API as the panel serves it: under the host rule, by the token alone.
+// suspendBody is the body that suspends an account through the API.
+const suspendBody = `{"suspended":true}`
+
 func TestAPIBehindThePanel(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
@@ -219,7 +231,7 @@ func TestAPIBehindThePanel(t *testing.T) {
 	if withCookie.Header().Get("WWW-Authenticate") != "Bearer" || !strings.Contains(withCookie.Body.String(), `{"error":"`) {
 		t.Errorf("a cookie alone: %q with the header %q", withCookie.Body, withCookie.Header().Get("WWW-Authenticate"))
 	}
-	wantStatus(t, boss.post("/api/v1/accounts/alice/suspend", nil), http.StatusUnauthorized)
+	wantStatus(t, boss.post("/api/v1/accounts/alice", nil), http.StatusUnauthorized)
 	if panel.account("alice").Suspended {
 		t.Fatal("a session cookie suspended an account through the API")
 	}
@@ -232,9 +244,9 @@ func TestAPIBehindThePanel(t *testing.T) {
 	panel.handler.ServeHTTP(answer, arrivingAt(underOtherName, publicAddress))
 	wantMisdirected(t, answer, "the API under a name that is not the panel's")
 
-	wantStatus(t, panel.withToken(http.MethodPost, "/api/v1/accounts/alice/suspend", readOnly), http.StatusForbidden)
+	wantStatus(t, panel.withTokenSending(http.MethodPatch, "/api/v1/accounts/alice", readOnly, suspendBody), http.StatusForbidden)
 	count := len(panel.logged())
-	wantStatus(t, panel.withToken(http.MethodPost, "/api/v1/accounts/alice/suspend", token), http.StatusOK)
+	wantStatus(t, panel.withTokenSending(http.MethodPatch, "/api/v1/accounts/alice", token, suspendBody), http.StatusOK)
 	if !panel.account("alice").Suspended {
 		t.Fatal("the token did not suspend alice")
 	}
@@ -283,5 +295,5 @@ func TestADeployTokenThroughThePanel(t *testing.T) {
 		`"commit":"`+testCommit+`"`, `"message":"From CI"`, `"result":"ended well"`)
 
 	wantStatus(t, panel.withToken(http.MethodGet, "/api/v1/accounts", token), http.StatusForbidden)
-	wantStatus(t, panel.withToken(http.MethodPost, "/api/v1/accounts/alice/suspend", token), http.StatusForbidden)
+	wantStatus(t, panel.withTokenSending(http.MethodPatch, "/api/v1/accounts/alice", token, suspendBody), http.StatusForbidden)
 }

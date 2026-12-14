@@ -6,8 +6,8 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/signin"
-	"serverpanel/internal/totp"
 )
 
 // This file holds the two-step page behind the Change button of Password and sign-in: setting
@@ -19,7 +19,6 @@ const (
 	turnOffTwoStepPath   = twoStepPath + "/off"
 	newRecoveryCodesPath = twoStepPath + "/recovery-codes"
 	twoStepTitle         = "Two-step sign-in"
-	authenticatorIssuer  = "Server Panel"
 )
 
 func (site *site) addTwoStepRoutes(mux *http.ServeMux) {
@@ -57,9 +56,9 @@ func (site *site) twoStepForm(w http.ResponseWriter, r *http.Request, actor acco
 // showTwoStep shows the two-step page as the account stands now. After a refused form, refusal
 // says what was wrong with it.
 func (site *site) showTwoStep(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, refusal *accounts.FieldError) {
-	state, err := site.sessions.TwoStep(r.Context(), actor.Username)
-	if err != nil {
-		fail(w, err)
+	var state api.TwoStep
+	if err := site.callAPI(r, http.MethodGet, "/api/v1/account/two-step", nil, &state); err != nil {
+		answerServiceError(w, err)
 		return
 	}
 	page := TwoStepPage{IsOn: state.IsOn, StartPath: startTwoStepPath}
@@ -75,12 +74,12 @@ func (site *site) showTwoStep(w http.ResponseWriter, r *http.Request, actor acco
 				codeField("The 6-digit code your authenticator app shows. To turn two-step sign-in off, an unused recovery code works as well."),
 			},
 		}
-	case state.KeyBeingSetUp != nil:
-		page.Key = totp.EncodeKey(state.KeyBeingSetUp)
+	case state.Key != "":
+		page.Key = state.Key
 		// html/template writes "#ZgotmplZ" for an address of a scheme it does not know. This one
-		// is safe to write out: it is made of the key the panel made and the session's username,
-		// which hold ASCII letters and digits only.
-		page.Link = template.URL(totp.Link(authenticatorIssuer, actor.Username, state.KeyBeingSetUp))
+		// is safe to write out: the API made it of the key the panel made and the session's
+		// username, which hold ASCII letters and digits only.
+		page.Link = template.URL(state.Link)
 		page.Form = Form{
 			Action:     twoStepPath,
 			Submit:     "Turn on",
@@ -103,23 +102,23 @@ func (site *site) showTwoStepPage(w http.ResponseWriter, r *http.Request, actor 
 }
 
 func (site *site) startTwoStep(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	if err := site.sessions.StartTwoStep(r.Context(), actor.Username); err != nil {
-		fail(w, err)
+	if err := site.callAPI(r, http.MethodPost, "/api/v1/account/two-step/setup", nil, nil); err != nil {
+		answerServiceError(w, err)
 		return
 	}
 	http.Redirect(w, r, twoStepPath, http.StatusSeeOther)
 }
 
 func (site *site) turnOnTwoStep(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	recoveryCodes, err := site.sessions.TurnOnTwoStep(r.Context(), actor.Username, sessionToken(r),
-		r.PostFormValue(accounts.FieldCurrentPassword), r.PostFormValue(signin.FieldCode))
-	site.showRecoveryCodes(w, r, actor, recoveryCodes, err)
+	var made api.RecoveryCodes
+	err := site.callAPI(r, http.MethodPost, "/api/v1/account/two-step", twoStepFormOf(r), &made)
+	site.showRecoveryCodes(w, r, actor, made.RecoveryCodes, err)
 }
 
 func (site *site) newRecoveryCodes(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	recoveryCodes, err := site.sessions.NewRecoveryCodes(r.Context(), actor.Username,
-		r.PostFormValue(accounts.FieldCurrentPassword), r.PostFormValue(signin.FieldCode))
-	site.showRecoveryCodes(w, r, actor, recoveryCodes, err)
+	var made api.RecoveryCodes
+	err := site.callAPI(r, http.MethodPost, "/api/v1/account/two-step/recovery-codes", twoStepFormOf(r), &made)
+	site.showRecoveryCodes(w, r, actor, made.RecoveryCodes, err)
 }
 
 // showRecoveryCodes answers a form that makes recovery codes: with the codes, which are shown
@@ -132,12 +131,16 @@ func (site *site) showRecoveryCodes(w http.ResponseWriter, r *http.Request, acto
 }
 
 func (site *site) turnOffTwoStep(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	err := site.sessions.TurnOffTwoStep(r.Context(), actor.Username,
-		r.PostFormValue(accounts.FieldCurrentPassword), r.PostFormValue(signin.FieldCode))
+	err := site.callAPI(r, http.MethodPost, "/api/v1/account/two-step/off", twoStepFormOf(r), nil)
 	if site.refusedTwoStepForm(w, r, actor, err) {
 		return
 	}
 	sendOnWithNotice(w, r, passwordPath, noticeTwoStepOff)
+}
+
+// twoStepFormOf is what a form of the two-step page sent: the current password and a code.
+func twoStepFormOf(r *http.Request) api.TwoStepForm {
+	return api.TwoStepForm{CurrentPassword: r.PostFormValue(accounts.FieldCurrentPassword), Code: r.PostFormValue(signin.FieldCode)}
 }
 
 // refusedTwoStepForm says whether a form of the two-step page was not carried out, and answers
@@ -147,7 +150,7 @@ func (site *site) refusedTwoStepForm(w http.ResponseWriter, r *http.Request, act
 		return false
 	}
 	if errors.Is(err, signin.ErrAccountBlocked) {
-		site.showTwoStep(w, r, actor, http.StatusTooManyRequests, &accounts.FieldError{Message: blockedAccountMessage})
+		site.showTwoStep(w, r, actor, http.StatusTooManyRequests, &accounts.FieldError{Message: api.MessageAccountBlocked})
 		return true
 	}
 	if fieldError := errorForForm(w, err); fieldError != nil {

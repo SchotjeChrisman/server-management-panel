@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +19,8 @@ import (
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/deployments"
 	"serverpanel/internal/ips"
+	"serverpanel/internal/lostpassword"
+	"serverpanel/internal/notify"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sites"
@@ -34,12 +37,13 @@ const testAddress = "203.0.113.7:40000"
 var testNow = time.Date(2026, time.December, 10, 9, 0, 0, 0, time.UTC)
 
 // fixture is the API on a database file of its own, with the admins boss and second, the
-// reseller hostco and its user alice, a token of boss that reads, one that does everything and
-// one that deploys alice.example. alice has the domains of the constants below.
+// reseller hostco and its users alice and bob, a token of boss that reads, one that does
+// everything and one that deploys alice.example. alice has the domains of the constants below.
 type fixture struct {
 	t           *testing.T
 	database    *sql.DB
 	store       *accounts.Store
+	service     *accounts.Service
 	tokens      *apitokens.Service
 	log         *activity.Log
 	deployments *deployments.Service
@@ -48,17 +52,8 @@ type fixture struct {
 	readToken   string
 	writeToken  string
 	deployToken string
-	// overDisk are the accounts the count marked over their disk space limit, and unnamed the
-	// routes the table of routes that add data leaves out.
+	// overDisk are the accounts the count marked over their disk space limit.
 	overDisk map[string]bool
-	unnamed  map[string]bool
-}
-
-// routesAddingData stands in for the pages' table of routes.
-var routesAddingData = map[string]bool{
-	startDeploymentPath:                          true,
-	"POST /api/v1/accounts/{username}/suspend":   false,
-	"POST /api/v1/accounts/{username}/unsuspend": false,
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -73,10 +68,10 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchema(ctx, database, accounts.Schema, signin.Schema, settings.Schema, apitokens.Schema, activity.Schema, activity.StepsSchema); err != nil {
+	if err := accounts.UpgradeSchema(ctx, database, accounts.Schema, signin.Schema, settings.Schema, apitokens.Schema, activity.Schema, activity.StepsSchema, notify.Schema); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, sites.CertificateSchema, deployments.Schema, apitokens.DeploySchema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, sites.CertificateSchema, deployments.Schema, apitokens.DeploySchema, lostpassword.Schema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -90,28 +85,35 @@ func newFixture(t *testing.T) *fixture {
 	deploymentService := deployments.New(database, store, rootService, everyGitServer{}, now)
 	t.Cleanup(deploymentService.Wait)
 	fixture := &fixture{
-		t: t, database: database, store: store,
+		t: t, database: database, store: store, service: service,
 		tokens:      apitokens.New(database, store, now),
 		log:         activity.New(database, now),
 		deployments: deploymentService,
 		rootService: rootService,
 		overDisk:    map[string]bool{},
-		unnamed:     map[string]bool{},
 	}
-	domains := sites.New(database, store, nil, settingsStore, nil, nil, now)
-	diskGuard := DiskGuard{
-		RouteAddsData: func(pattern string) (bool, bool) {
-			isAddingData, isNamed := routesAddingData[pattern]
-			return isAddingData, isNamed && !fixture.unnamed[pattern]
+	sessions := signin.NewSessions(database, store, settingsStore, now)
+	noMail := func(context.Context, string, string, string) error { return nil }
+	fixture.handler = NewHandler(Parts{
+		Accounts: service, Tokens: fixture.tokens, Sessions: sessions,
+		FirstRun:      signin.NewFirstRun(store, service, filepath.Join(t.TempDir(), "setup-code")),
+		LostPassword:  lostpassword.New(database, store, settingsStore, service.ResetPassword, noMail, now),
+		Settings:      settingsStore,
+		Notifications: notify.New(database, settingsStore, notify.NewSender(http.DefaultTransport)),
+		Activity:      fixture.log,
+		Sites:         sites.New(database, store, nil, settingsStore, nil, nil, now),
+		Deployments:   deploymentService,
+		IsOverDiskLimit: func(_ context.Context, username string) (bool, error) {
+			return fixture.overDisk[username], nil
 		},
-		IsOverDiskLimit: func(_ context.Context, username string) (bool, error) { return fixture.overDisk[username], nil },
-	}
-	fixture.handler = NewHandler(service, fixture.tokens, signin.NewSessions(database, store, settingsStore, now), fixture.log, domains, deploymentService, diskGuard, now)
+		Now: now,
+	})
 
 	fixture.addAccount("boss", accounts.RoleAdmin, "boss", "")
 	fixture.addAccount("second", accounts.RoleAdmin, "boss", "")
 	fixture.addAccount("hostco", accounts.RoleReseller, "boss", "Reseller Gold")
 	fixture.addAccount("alice", accounts.RoleUser, "hostco", "Standard")
+	fixture.addAccount("bob", accounts.RoleUser, "hostco", "Standard")
 	fixture.readToken = fixture.createToken("boss", "Monitoring", apitokens.CanRead)
 	fixture.writeToken = fixture.createToken("boss", "Deploy from CI", apitokens.CanEverything)
 	fixture.addDomain(deployedDomain, false, true)
@@ -130,6 +132,33 @@ func (fixture *fixture) addAccount(username string, role accounts.Role, creator,
 			package_name, suspended, not_finished, sessions_count_from)
 		VALUES (?, ?, ?, ?, 'a hash nobody may read', '{}', '', ?, 0, 0, 0)`,
 		username, string(role), creator, username+"@example.com", packageName)
+}
+
+// passwordOf is the password an account gets from givePassword.
+func passwordOf(username string) string {
+	return "the password of " + username
+}
+
+// givePassword gives the account the password of passwordOf, for the tests that sign in.
+func (fixture *fixture) givePassword(username string) {
+	fixture.t.Helper()
+	password := passwordOf(username)
+	if err := fixture.service.ResetPassword(context.Background(), username, accounts.NewPassword{Password: password, Repeat: password}); err != nil {
+		fixture.t.Fatal(err)
+	}
+	// A new password ends the sessions begun until now, and the clock of the tests stands still.
+	fixture.exec("UPDATE accounts SET sessions_count_from = 0 WHERE username = ?", username)
+}
+
+// signIn signs the account in through the API and returns the token of its session.
+func (fixture *fixture) signIn(username string) string {
+	fixture.t.Helper()
+	body := fmt.Sprintf(`{"username":%q,"password":%q}`, username, passwordOf(username))
+	signedIn := decodeAt[SignedIn](fixture.t, fixture.send("POST", "/api/v1/sessions", "", body), http.StatusCreated)
+	if !signin.LooksLikeSessionToken(signedIn.Token) {
+		fixture.t.Fatalf("the sign-in of %s answered %+v", username, signedIn)
+	}
+	return signedIn.Token
 }
 
 func (fixture *fixture) exec(statement string, values ...any) {
@@ -198,50 +227,64 @@ func (fixture *fixture) entries() []activity.Entry {
 	return entries
 }
 
-// call makes a request with the header given as Authorization, from the address of the tests.
+// call makes a request without a body with the header given as Authorization, from the address
+// of the tests.
 func (fixture *fixture) call(method, path, authorization string) *httptest.ResponseRecorder {
 	return fixture.callFrom(testAddress, method, path, authorization)
 }
 
 func (fixture *fixture) callFrom(remoteAddr, method, path, authorization string) *httptest.ResponseRecorder {
+	return fixture.sendFrom(remoteAddr, method, path, authorization, "")
+}
+
+// send is call with a JSON body; an empty one sends none.
+func (fixture *fixture) send(method, path, authorization, body string) *httptest.ResponseRecorder {
+	return fixture.sendFrom(testAddress, method, path, authorization, body)
+}
+
+func (fixture *fixture) sendFrom(remoteAddr, method, path, authorization, body string) *httptest.ResponseRecorder {
 	fixture.t.Helper()
-	request := httptest.NewRequest(method, path, nil)
+	request := httptest.NewRequest(method, path, strings.NewReader(body))
 	request.RemoteAddr = remoteAddr
+	if body != "" {
+		request.Header.Set("Content-Type", "application/json")
+	}
 	if authorization != "" {
 		request.Header.Set("Authorization", authorization)
 	}
 	answer := httptest.NewRecorder()
 	fixture.handler.ServeHTTP(answer, request)
-	if contentType := answer.Header().Get("Content-Type"); contentType != "application/json; charset=utf-8" {
+	if contentType := answer.Header().Get("Content-Type"); answer.Code != http.StatusNoContent && contentType != "application/json; charset=utf-8" {
 		fixture.t.Errorf("%s %s answers as %q, want JSON", method, path, contentType)
 	}
 	return answer
 }
 
-// wantError checks that an answer has the status and is {"error":"<sentence>"} and nothing else.
+// suspend is the body that suspends an account, unsuspend the one that lets it in again.
+const (
+	suspend   = `{"suspended":true}`
+	unsuspend = `{"suspended":false}`
+)
+
+// wantError checks that an answer has the status and is an error: a sentence, and at most the
+// field and the code it is about.
 func wantError(t *testing.T, what string, answer *httptest.ResponseRecorder, status int) {
 	t.Helper()
 	if answer.Code != status {
 		t.Errorf("%s: status %d, want %d (%s)", what, answer.Code, status, answer.Body)
 	}
 	var body map[string]string
-	if err := json.Unmarshal(answer.Body.Bytes(), &body); err != nil || len(body) != 1 || body["error"] == "" {
-		t.Errorf("%s: the answer is %s, want an object with the one field error", what, answer.Body)
+	err := json.Unmarshal(answer.Body.Bytes(), &body)
+	delete(body, "field")
+	delete(body, "code")
+	if err != nil || len(body) != 1 || body["error"] == "" {
+		t.Errorf("%s: the answer is %s, want an error", what, answer.Body)
 	}
 }
 
 func decode[T any](t *testing.T, answer *httptest.ResponseRecorder) T {
 	t.Helper()
-	if answer.Code != http.StatusOK {
-		t.Fatalf("status %d: %s", answer.Code, answer.Body)
-	}
-	var body T
-	decoder := json.NewDecoder(answer.Body)
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&body); err != nil {
-		t.Fatalf("the answer %s: %v", answer.Body, err)
-	}
-	return body
+	return decodeAt[T](t, answer, http.StatusOK)
 }
 
 func bearer(token string) string { return "Bearer " + token }
@@ -251,16 +294,16 @@ func TestListAccounts(t *testing.T) {
 	usernames := func(path string) []string {
 		t.Helper()
 		var names []string
-		for _, listed := range decode[accountList](t, fixture.call("GET", path, bearer(fixture.readToken))).Accounts {
+		for _, listed := range decode[AccountList](t, fixture.call("GET", path, bearer(fixture.readToken))).Accounts {
 			names = append(names, listed.Username)
 		}
 		return names
 	}
 	for path, want := range map[string][]string{
-		"/api/v1/accounts":               {"boss", "second", "hostco", "alice"},
+		"/api/v1/accounts":               {"boss", "second", "hostco", "alice", "bob"},
 		"/api/v1/accounts?role=admin":    {"boss", "second"},
 		"/api/v1/accounts?role=reseller": {"hostco"},
-		"/api/v1/accounts?role=user":     {"alice"},
+		"/api/v1/accounts?role=user":     {"alice", "bob"},
 	} {
 		if got := usernames(path); !reflect.DeepEqual(got, want) {
 			t.Errorf("GET %s lists %v, want %v", path, got, want)
@@ -308,7 +351,7 @@ func TestShowAccountGivesTheSevenFieldsAndNothingElse(t *testing.T) {
 	}
 }
 
-func TestEveryRequestWithoutATokenThatCountsGetsTheSame401(t *testing.T) {
+func TestEveryRequestWithoutASecretThatCountsGetsTheSame401(t *testing.T) {
 	fixture := newFixture(t)
 	revoked := fixture.createToken("second", "Revoked", apitokens.CanRead)
 	fixture.exec("DELETE FROM api_tokens WHERE name = 'Revoked'")
@@ -327,7 +370,9 @@ func TestEveryRequestWithoutATokenThatCountsGetsTheSame401(t *testing.T) {
 		"two spaces before the token":  "Bearer  " + fixture.readToken,
 		"something after the token":    bearer(fixture.readToken) + " x",
 		"the token of nobody's shape":  bearer("x"),
-		"the hash the database keeps?": bearer(strings.Repeat("a", 64)),
+		"a session nobody has":         bearer(strings.Repeat("a", 64)),
+		"a session token in capitals":  bearer(strings.Repeat("A", 64)),
+		"a session token one too long": bearer(strings.Repeat("a", 65)),
 	} {
 		// Each from an address of its own, so that the brake does not answer for them.
 		answer := fixture.callFrom(fmt.Sprintf("198.51.100.%d:1000", len(bodies)+1), "GET", "/api/v1/accounts", authorization)
@@ -339,20 +384,32 @@ func TestEveryRequestWithoutATokenThatCountsGetsTheSame401(t *testing.T) {
 	}
 	for _, body := range bodies {
 		if body != bodies[0] {
-			t.Errorf("two answers without a token that counts differ: %s and %s", bodies[0], body)
+			t.Errorf("two answers without a secret that counts differ: %s and %s", bodies[0], body)
 		}
 	}
-	// A route that does not exist says so only to a token that counts.
+	// A route that does not exist says so only to a secret that counts.
 	wantError(t, "no route, no token", fixture.callFrom("198.51.100.99:1", "GET", "/api/v1/nothing", ""), http.StatusUnauthorized)
 	wantError(t, "no route", fixture.call("GET", "/api/v1/nothing", bearer(fixture.readToken)), http.StatusNotFound)
 	wantError(t, "a method the route has not", fixture.call("DELETE", "/api/v1/accounts/alice", bearer(fixture.writeToken)), http.StatusNotFound)
 }
 
-func TestTokenCountsOnlyWhileItsOwnerIsAnAdminThatCanSignIn(t *testing.T) {
+// Rule: a secret of the shape of a session that names none is not counted by the brake of the
+// address: a session that ended is not a guess.
+func TestSessionsThatEndedDoNotBlockTheAddress(t *testing.T) {
+	fixture := newFixture(t)
+	for count := range 20 {
+		ended := bearer(fmt.Sprintf("%064x", count))
+		wantError(t, "a session that ended", fixture.call("GET", "/api/v1/session", ended), http.StatusUnauthorized)
+	}
+	if answer := fixture.call("GET", "/api/v1/accounts", bearer(fixture.readToken)); answer.Code != http.StatusOK {
+		t.Errorf("the right token after sessions that ended: status %d (%s)", answer.Code, answer.Body)
+	}
+}
+
+func TestTokenCountsOnlyWhileItsOwnerCanSignIn(t *testing.T) {
 	for why, change := range map[string]string{
 		"an owner that is suspended":   "UPDATE accounts SET suspended = 1 WHERE username = 'boss'",
 		"an owner that is deleted":     "DELETE FROM accounts WHERE username = 'boss'",
-		"an owner that is no admin":    "UPDATE accounts SET role = 'reseller' WHERE username = 'boss'",
 		"an owner that is unfinished":  "UPDATE accounts SET not_finished = 1 WHERE username = 'boss'",
 		"a token that was not changed": "",
 	} {
@@ -369,31 +426,43 @@ func TestTokenCountsOnlyWhileItsOwnerIsAnAdminThatCanSignIn(t *testing.T) {
 		for _, token := range []string{fixture.readToken, fixture.writeToken} {
 			wantError(t, why, fixture.call("GET", "/api/v1/accounts", bearer(token)), http.StatusUnauthorized)
 		}
-		wantError(t, why, fixture.call("POST", "/api/v1/accounts/alice/suspend", bearer(fixture.writeToken)), http.StatusUnauthorized)
+		wantError(t, why, fixture.send("PATCH", "/api/v1/accounts/alice", bearer(fixture.writeToken), suspend), http.StatusUnauthorized)
 		if fixture.isSuspended("alice") {
 			t.Errorf("%s: its token suspended alice", why)
 		}
 	}
 }
 
+// Rule: a token reaches the levels its owner has now: an admin made reseller keeps its token,
+// which no longer reaches Admin level.
+func TestATokenReachesTheLevelsItsOwnerHas(t *testing.T) {
+	fixture := newFixture(t)
+	fixture.exec("UPDATE accounts SET role = 'reseller' WHERE username = 'boss'")
+	wantError(t, "an admin made reseller", fixture.call("GET", "/api/v1/accounts", bearer(fixture.readToken)), http.StatusForbidden)
+	wantError(t, "an admin made reseller", fixture.send("PATCH", "/api/v1/accounts/alice", bearer(fixture.writeToken), suspend), http.StatusForbidden)
+	if fixture.isSuspended("alice") {
+		t.Error("the token of a reseller suspended alice at Admin level")
+	}
+}
+
 func TestSuspendAndUnsuspendSetTheMarkOutright(t *testing.T) {
 	fixture := newFixture(t)
-	post := func(path string) account {
+	patch := func(username, body string) Account {
 		t.Helper()
-		return decode[account](t, fixture.call("POST", path, bearer(fixture.writeToken)))
+		return decode[Account](t, fixture.send("PATCH", "/api/v1/accounts/"+username, bearer(fixture.writeToken), body))
 	}
 
 	for range 2 {
-		if answered := post("/api/v1/accounts/hostco/suspend"); !answered.Suspended || answered.Username != "hostco" || !fixture.isSuspended("hostco") {
+		if answered := patch("hostco", suspend); !answered.Suspended || answered.Username != "hostco" || !fixture.isSuspended("hostco") {
 			t.Fatalf("after suspend the answer is %+v and the mark is %v", answered, fixture.isSuspended("hostco"))
 		}
 	}
 	for range 2 {
-		if answered := post("/api/v1/accounts/hostco/unsuspend"); answered.Suspended || fixture.isSuspended("hostco") {
+		if answered := patch("hostco", unsuspend); answered.Suspended || fixture.isSuspended("hostco") {
 			t.Fatalf("after unsuspend the answer is %+v and the mark is %v", answered, fixture.isSuspended("hostco"))
 		}
 	}
-	post("/api/v1/accounts/alice/suspend")
+	patch("alice", suspend)
 
 	var got []activity.Entry
 	for _, entry := range fixture.entries() {
@@ -416,16 +485,44 @@ func TestSuspendAndUnsuspendSetTheMarkOutright(t *testing.T) {
 	}
 }
 
+// Rule: a body is one JSON object of the route's fields: anything else is refused before the
+// route does anything.
+func TestABodyThatIsNotTheRoutesIsRefused(t *testing.T) {
+	fixture := newFixture(t)
+	write := bearer(fixture.writeToken)
+	for body, status := range map[string]int{
+		`{"suspended":true,"suspended":false}`: http.StatusBadRequest,
+		`{"suspended":true,"role":"admin"}`:    http.StatusBadRequest,
+		`{"suspended":true} {}`:                http.StatusBadRequest,
+		`[{"suspended":true}]`:                 http.StatusBadRequest,
+		`{"suspended":"yes"}`:                  http.StatusBadRequest,
+	} {
+		wantError(t, "the body "+body, fixture.send("PATCH", "/api/v1/accounts/alice", write, body), status)
+	}
+	asForm := httptest.NewRequest("PATCH", "/api/v1/accounts/alice", strings.NewReader("suspended=true"))
+	asForm.RemoteAddr = testAddress
+	asForm.Header.Set("Authorization", write)
+	asForm.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	answer := httptest.NewRecorder()
+	fixture.handler.ServeHTTP(answer, asForm)
+	wantError(t, "a form", answer, http.StatusUnsupportedMediaType)
+	if fixture.isSuspended("alice") || len(fixture.entries()) != 0 {
+		t.Errorf("a refused body suspended alice or wrote to Activity: %+v", fixture.entries())
+	}
+}
+
 func TestAReadTokenChangesNothing(t *testing.T) {
 	fixture := newFixture(t)
-	for _, path := range []string{"/api/v1/accounts/alice/suspend", "/api/v1/accounts/alice/unsuspend", "/api/v1/accounts/nobody/suspend"} {
-		wantError(t, "a read token on "+path, fixture.call("POST", path, bearer(fixture.readToken)), http.StatusForbidden)
+	read := bearer(fixture.readToken)
+	for _, username := range []string{"alice", "nobody"} {
+		wantError(t, "a read token on "+username, fixture.send("PATCH", "/api/v1/accounts/"+username, read, suspend), http.StatusForbidden)
 	}
+	wantError(t, "a read token signs in as", fixture.send("POST", "/api/v1/accounts/hostco/sessions", read, `{"level":"admin"}`), http.StatusForbidden)
 	if fixture.isSuspended("alice") || len(fixture.entries()) != 0 {
 		t.Errorf("a read token suspended alice or wrote to Activity: %+v", fixture.entries())
 	}
 	// It reads like the other one.
-	if answer := fixture.call("GET", "/api/v1/accounts/alice", bearer(fixture.readToken)); answer.Code != http.StatusOK {
+	if answer := fixture.call("GET", "/api/v1/accounts/alice", read); answer.Code != http.StatusOK {
 		t.Errorf("a read token reads alice: status %d", answer.Code)
 	}
 }
@@ -434,15 +531,15 @@ func TestWhatTheAccountServiceRefuses(t *testing.T) {
 	fixture := newFixture(t)
 	write := bearer(fixture.writeToken)
 	// The owner's own account and one that does not exist get the same answer.
-	itself := fixture.call("POST", "/api/v1/accounts/boss/suspend", write)
-	nobody := fixture.call("POST", "/api/v1/accounts/nobody/suspend", write)
+	itself := fixture.send("PATCH", "/api/v1/accounts/boss", write, suspend)
+	nobody := fixture.send("PATCH", "/api/v1/accounts/nobody", write, suspend)
 	wantError(t, "the owner itself", itself, http.StatusForbidden)
 	wantError(t, "no such account", nobody, http.StatusForbidden)
 	if itself.Body.String() != nobody.Body.String() {
 		t.Errorf("the answers differ: %s and %s", itself.Body, nobody.Body)
 	}
 	wantError(t, "reading no such account", fixture.call("GET", "/api/v1/accounts/nobody", write), http.StatusForbidden)
-	wantError(t, "a name with characters of no username", fixture.call("POST", "/api/v1/accounts/%3Cb%3E/suspend", write), http.StatusForbidden)
+	wantError(t, "a name with characters of no username", fixture.send("PATCH", "/api/v1/accounts/%3Cb%3E", write, suspend), http.StatusForbidden)
 
 	for _, entry := range fixture.entries() {
 		t.Errorf("a refused request wrote to Activity: %+v", entry)
@@ -463,13 +560,15 @@ func TestARefusalByARuleIs422WithItsSentence(t *testing.T) {
 func TestAFailureOfThePanelIs500AndAFailedEntry(t *testing.T) {
 	fixture := newFixture(t)
 	fixture.exec("CREATE TRIGGER refuse_the_mark BEFORE UPDATE OF suspended ON accounts BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
-	answer := fixture.call("POST", "/api/v1/accounts/alice/suspend", bearer(fixture.writeToken))
+	answer := fixture.send("PATCH", "/api/v1/accounts/alice", bearer(fixture.writeToken), suspend)
 	wantError(t, "a failure", answer, http.StatusInternalServerError)
 	if strings.Contains(answer.Body.String(), "the disk is full") {
 		t.Errorf("the answer says why the panel failed: %s", answer.Body)
 	}
 	entries := fixture.entries()
-	if len(entries) != 1 || entries[0].What != "Suspend an account" || entries[0].For != activity.ForServer || entries[0].Result != activity.Failed {
+	// The handler may have failed before it looked at the account in the address, so the entry
+	// is the owner's, as a failed page of the owner's is.
+	if len(entries) != 1 || entries[0].What != "Change an account" || entries[0].For != "boss" || entries[0].Result != activity.Failed {
 		t.Errorf("Activity holds %+v, want one failed entry without the name in the address", entries)
 	}
 }
@@ -483,7 +582,7 @@ func TestWrongTokensBlockTheirAddress(t *testing.T) {
 	wantError(t, "the right token after ten wrong ones from its address",
 		fixture.call("GET", "/api/v1/accounts", bearer(fixture.readToken)), http.StatusTooManyRequests)
 	wantError(t, "a change after ten wrong ones",
-		fixture.call("POST", "/api/v1/accounts/alice/suspend", bearer(fixture.writeToken)), http.StatusTooManyRequests)
+		fixture.send("PATCH", "/api/v1/accounts/alice", bearer(fixture.writeToken), suspend), http.StatusTooManyRequests)
 	if fixture.isSuspended("alice") {
 		t.Error("a request from a blocked address suspended alice")
 	}
@@ -496,10 +595,154 @@ func TestWrongTokensBlockTheirAddress(t *testing.T) {
 // and no token is one without a token.
 func TestCookiesAreNotLookedAt(t *testing.T) {
 	fixture := newFixture(t)
-	request := httptest.NewRequest("GET", "/api/v1/accounts", nil)
+	alice := fixture.prepareSignIn("alice")
+	request := httptest.NewRequest("GET", "/api/v1/session", nil)
 	request.RemoteAddr = testAddress
-	request.AddCookie(&http.Cookie{Name: "__Host-panel_session", Value: fixture.readToken})
+	request.AddCookie(&http.Cookie{Name: "__Host-panel_session", Value: alice})
 	answer := httptest.NewRecorder()
 	fixture.handler.ServeHTTP(answer, request)
 	wantError(t, "a cookie and no token", answer, http.StatusUnauthorized)
+}
+
+// prepareSignIn gives the account its password and signs it in.
+func (fixture *fixture) prepareSignIn(username string) string {
+	fixture.t.Helper()
+	fixture.givePassword(username)
+	return fixture.signIn(username)
+}
+
+// Rule: a session token signs in, reaches what the account reaches, and is gone once it signs
+// out; a wrong password gets no session.
+func TestASessionThroughTheAPI(t *testing.T) {
+	fixture := newFixture(t)
+	fixture.givePassword("alice")
+	wrong := fixture.send("POST", "/api/v1/sessions", "", `{"username":"alice","password":"not it"}`)
+	wantError(t, "a wrong password", wrong, http.StatusUnauthorized)
+	if !strings.Contains(wrong.Body.String(), CodeWrongNameOrPassword) {
+		t.Errorf("a wrong password answers %s", wrong.Body)
+	}
+
+	alice := bearer(fixture.signIn("alice"))
+	session := decode[Session](t, fixture.call("GET", "/api/v1/session", alice))
+	if session.Account.Username != "alice" || session.ActingFor != "" || !slices.Equal(session.Levels, []string{"user"}) {
+		t.Errorf("the session is %+v", session)
+	}
+	wantError(t, "a user at Admin level", fixture.call("GET", "/api/v1/accounts", alice), http.StatusForbidden)
+	wantError(t, "a user reads an account at Admin level", fixture.call("GET", "/api/v1/accounts/alice", alice), http.StatusForbidden)
+
+	if answer := fixture.call("DELETE", "/api/v1/session", alice); answer.Code != http.StatusNoContent {
+		t.Fatalf("signing out: status %d (%s)", answer.Code, answer.Body)
+	}
+	wantError(t, "a session that signed out", fixture.call("GET", "/api/v1/session", alice), http.StatusUnauthorized)
+}
+
+// Rule: every account makes tokens of its own with its session and the current password, and a
+// token does not make tokens; a deploy token is only for a domain of the account's own accounts.
+func TestEveryAccountMakesTokensOfItsOwn(t *testing.T) {
+	fixture := newFixture(t)
+	fixture.givePassword("bob")
+	bob := bearer(fixture.signIn("bob"))
+	newToken := func(can, domain, password string) string {
+		return fmt.Sprintf(`{"name":"CI","can":%q,"domain":%q,"current_password":%q}`, can, domain, password)
+	}
+
+	created := decodeAt[CreatedToken](t, fixture.send("POST", "/api/v1/tokens", bob, newToken("read", "", passwordOf("bob"))), http.StatusCreated)
+	session := decode[Session](t, fixture.call("GET", "/api/v1/session", bearer(created.Secret)))
+	if session.Account.Username != "bob" {
+		t.Errorf("bob's token is a token of %+v", session.Account)
+	}
+	wantError(t, "a token makes a token", fixture.send("POST", "/api/v1/tokens", bearer(fixture.writeToken), newToken("read", "", passwordOf("boss"))), http.StatusForbidden)
+	wantError(t, "a wrong current password", fixture.send("POST", "/api/v1/tokens", bob, newToken("read", "", "not it")), http.StatusUnprocessableEntity)
+
+	notBobs := fixture.send("POST", "/api/v1/tokens", bob, newToken("deploy", deployedDomain, passwordOf("bob")))
+	wantError(t, "a deploy token for alice's domain", notBobs, http.StatusUnprocessableEntity)
+	if !strings.Contains(notBobs.Body.String(), `"field":"domain"`) {
+		t.Errorf("the refusal is %s, want it on the field domain", notBobs.Body)
+	}
+	listed := decode[TokenList](t, fixture.call("GET", "/api/v1/tokens", bob))
+	if len(listed.Tokens) != 1 || listed.Tokens[0].ID != created.Token.ID {
+		t.Errorf("bob's tokens are %+v, want the one it made", listed.Tokens)
+	}
+
+	// Revoking a token of somebody else is refused as one that is not there.
+	wantError(t, "revoking boss's first token", fixture.call("DELETE", "/api/v1/tokens/1", bob), http.StatusForbidden)
+	if answer := fixture.call("DELETE", fmt.Sprintf("/api/v1/tokens/%d", created.Token.ID), bob); answer.Code != http.StatusNoContent {
+		t.Fatalf("revoking its own token: status %d (%s)", answer.Code, answer.Body)
+	}
+	wantError(t, "a revoked token", fixture.call("GET", "/api/v1/session", bearer(created.Secret)), http.StatusUnauthorized)
+}
+
+// Rule: the reseller makes a deploy token of a domain of its user.
+func TestAResellerMakesADeployTokenOfItsUsersDomain(t *testing.T) {
+	fixture := newFixture(t)
+	hostco := bearer(fixture.prepareSignIn("hostco"))
+	body := fmt.Sprintf(`{"name":"CI","can":"deploy","domain":%q,"current_password":%q}`, otherDeployedDomain, passwordOf("hostco"))
+	created := decodeAt[CreatedToken](t, fixture.send("POST", "/api/v1/tokens", hostco, body), http.StatusCreated)
+	decodeAt[StartedDeployment](t, fixture.call("POST", deploymentsAddress(otherDeployedDomain), bearer(created.Secret)), http.StatusAccepted)
+	fixture.deployments.Wait()
+}
+
+// Rule: Sign in as gives a second session and keeps the caller's own; whoever acts does not sign
+// in as a third account, and an acting session has no way to the own sign-in of the account.
+func TestSignInAsKeepsTheOwnSession(t *testing.T) {
+	fixture := newFixture(t)
+	hostco := bearer(fixture.prepareSignIn("hostco"))
+	acting := decodeAt[SignedIn](t, fixture.send("POST", "/api/v1/accounts/alice/sessions", hostco, `{"level":"reseller"}`), http.StatusCreated)
+	asAlice := bearer(acting.Token)
+
+	session := decode[Session](t, fixture.call("GET", "/api/v1/session", asAlice))
+	if session.Account.Username != "alice" || session.ActingFor == "" {
+		t.Errorf("the acting session is %+v", session)
+	}
+	if own := decode[Session](t, fixture.call("GET", "/api/v1/session", hostco)); own.Account.Username != "hostco" {
+		t.Errorf("hostco's own session is %+v", own)
+	}
+	wantError(t, "acting, a third account", fixture.send("POST", "/api/v1/accounts/bob/sessions", asAlice, `{"level":"reseller"}`), http.StatusForbidden)
+	wantError(t, "acting, the tokens", fixture.call("GET", "/api/v1/tokens", asAlice), http.StatusForbidden)
+	wantError(t, "a level the caller has not", fixture.send("POST", "/api/v1/accounts/alice/sessions", hostco, `{"level":"admin"}`), http.StatusUnprocessableEntity)
+
+	// A token that does everything signs in as too.
+	byToken := decodeAt[SignedIn](t, fixture.send("POST", "/api/v1/accounts/hostco/sessions", bearer(fixture.writeToken), `{"level":"admin"}`), http.StatusCreated)
+	if session := decode[Session](t, fixture.call("GET", "/api/v1/session", bearer(byToken.Token))); session.Account.Username != "hostco" {
+		t.Errorf("the session of the token is %+v", session)
+	}
+	var started []string
+	for _, entry := range fixture.entries() {
+		started = append(started, entry.What+" by "+entry.StartedBy)
+	}
+	want := []string{"Sign in as hostco by boss (token Deploy from CI)", "Sign in as alice by hostco"}
+	if !slices.Equal(started, want) {
+		t.Errorf("Activity holds %v, want %v", started, want)
+	}
+}
+
+// Rule: the description names every route of the table, each once, with its method.
+func TestTheDescriptionNamesEveryRoute(t *testing.T) {
+	fixture := newFixture(t)
+	answer := fixture.call("GET", "/api/v1/openapi.json", "")
+	var description struct {
+		OpenAPI string                               `json:"openapi"`
+		Paths   map[string]map[string]map[string]any `json:"paths"`
+	}
+	if err := json.Unmarshal(answer.Body.Bytes(), &description); err != nil {
+		t.Fatalf("the description %s: %v", answer.Body, err)
+	}
+	if !strings.HasPrefix(description.OpenAPI, "3.1") {
+		t.Errorf("the description is OpenAPI %q", description.OpenAPI)
+	}
+	var described []string
+	for path, operations := range description.Paths {
+		for method := range operations {
+			described = append(described, strings.ToUpper(method)+" "+path)
+		}
+	}
+	var routes []string
+	for _, entry := range NewHandler(Parts{Now: time.Now}).(*handler).table {
+		routes = append(routes, entry.method+" "+entry.path)
+	}
+	slices.Sort(described)
+	slices.Sort(routes)
+	if !slices.Equal(described, routes) {
+		t.Errorf("the description names\n%v, the table\n%v", described, routes)
+	}
 }

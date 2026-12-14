@@ -12,7 +12,6 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
 	"serverpanel/internal/alerts"
-	"serverpanel/internal/apitokens"
 	"serverpanel/internal/backups"
 	"serverpanel/internal/certificates"
 	"serverpanel/internal/checks"
@@ -26,7 +25,6 @@ import (
 	"serverpanel/internal/ftp"
 	"serverpanel/internal/gitservers"
 	"serverpanel/internal/ips"
-	"serverpanel/internal/lostpassword"
 	"serverpanel/internal/mail"
 	"serverpanel/internal/mailqueue"
 	"serverpanel/internal/messages"
@@ -52,12 +50,10 @@ import (
 type Parts struct {
 	Accounts      *accounts.Service
 	Sessions      *signin.Sessions
-	FirstRun      *signin.FirstRun
 	Settings      *settings.Store
 	Messages      *messages.Service
 	Welcome       *welcome.Store
 	Activity      *activity.Log
-	Tokens        *apitokens.Service
 	Notifications *notify.Service
 	IPs           *ips.Service
 	Sites         *sites.Service
@@ -71,7 +67,6 @@ type Parts struct {
 	Deployments   *deployments.Service
 	Backups       *backups.Service
 	ServerBackups *serverbackups.Service
-	LostPassword  *lostpassword.Service
 	// SiteLogs is where the web server writes the logs of the sites, which the pages read.
 	SiteLogs sitelogs.Folder
 	// PerlModules lists the Perl modules the server has.
@@ -110,52 +105,48 @@ type Parts struct {
 	Certificates *certificates.Service
 	// Now is the clock.
 	Now func() time.Time
-	// SetupCodePath is only shown: the first-run page tells the person where to find the code.
-	SetupCodePath string
 }
 
 // site is what the handlers of every page share.
 type site struct {
-	accounts        *accounts.Service
-	sessions        *signin.Sessions
-	firstRun        *signin.FirstRun
-	settings        *settings.Store
-	messages        *messages.Service
-	welcome         *welcome.Store
-	activity        *activity.Log
-	tokens          *apitokens.Service
-	notifications   *notify.Service
-	ips             *ips.Service
-	sites           *sites.Service
-	dns             *dns.Service
-	files           *files.Manager
-	ftp             *ftp.Service
-	databases       *databases.Service
-	mail            *mail.Service
-	cronJobs        *cronjobs.Service
-	gitServers      *gitservers.Service
-	deployments     *deployments.Service
-	backups         *backups.Service
-	serverBackups   *serverbackups.Service
-	lostPassword    *lostpassword.Service
-	siteLogs        sitelogs.Folder
-	perlModules     *perlmodules.List
-	services        *services.Service
-	firewall        *firewall.Service
-	sshKeys         *sshkeys.Service
-	osUpdates       *osupdates.Service
-	serverLogs      *serverlogs.Reader
-	panelUpdates    *panelupdate.Service
-	usage           *usage.Service
-	figures         *figures.Service
-	processes       *processes.Service
-	mailQueue       *mailqueue.Service
-	checks          *checks.Service
-	alerts          *alerts.Service
+	accounts      *accounts.Service
+	sessions      *signin.Sessions
+	settings      *settings.Store
+	messages      *messages.Service
+	welcome       *welcome.Store
+	activity      *activity.Log
+	notifications *notify.Service
+	ips           *ips.Service
+	sites         *sites.Service
+	dns           *dns.Service
+	files         *files.Manager
+	ftp           *ftp.Service
+	databases     *databases.Service
+	mail          *mail.Service
+	cronJobs      *cronjobs.Service
+	gitServers    *gitservers.Service
+	deployments   *deployments.Service
+	backups       *backups.Service
+	serverBackups *serverbackups.Service
+	siteLogs      sitelogs.Folder
+	perlModules   *perlmodules.List
+	services      *services.Service
+	firewall      *firewall.Service
+	sshKeys       *sshkeys.Service
+	osUpdates     *osupdates.Service
+	serverLogs    *serverlogs.Reader
+	panelUpdates  *panelupdate.Service
+	usage         *usage.Service
+	figures       *figures.Service
+	processes     *processes.Service
+	mailQueue     *mailqueue.Service
+	checks        *checks.Service
+	alerts        *alerts.Service
+	// api is the API, which the pages call in-process (apiclient.go).
+	api             http.Handler
 	keepCertificate func(hostnames []string) error
 	certificates    *certificates.Service
 	now             func() time.Time
-	setupCodePath   string
 }
 
 // apiPath is where the API is: everything below it is for scripts with a token, not for pages.
@@ -165,21 +156,24 @@ const apiPath = "/api/"
 // gets. Each level registers its own routes in its own file.
 func NewHandler(parts Parts) http.Handler {
 	site := &site{
-		accounts: parts.Accounts, sessions: parts.Sessions, firstRun: parts.FirstRun, settings: parts.Settings,
-		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity, tokens: parts.Tokens,
-		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, databases: parts.Databases, mail: parts.Mail, cronJobs: parts.CronJobs, gitServers: parts.GitServers, deployments: parts.Deployments, backups: parts.Backups, serverBackups: parts.ServerBackups, lostPassword: parts.LostPassword, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules, services: parts.Services, firewall: parts.Firewall, sshKeys: parts.SSHKeys, osUpdates: parts.OSUpdates, serverLogs: parts.ServerLogs, usage: parts.Usage, figures: parts.Figures, processes: parts.Processes, mailQueue: parts.MailQueue, checks: parts.Checks, alerts: parts.Alerts, panelUpdates: parts.PanelUpdates,
-		keepCertificate: parts.KeepCertificate, certificates: parts.Certificates, now: parts.Now, setupCodePath: parts.SetupCodePath,
+		accounts: parts.Accounts, sessions: parts.Sessions, settings: parts.Settings,
+		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity,
+		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, databases: parts.Databases, mail: parts.Mail, cronJobs: parts.CronJobs, gitServers: parts.GitServers, deployments: parts.Deployments, backups: parts.Backups, serverBackups: parts.ServerBackups, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules, services: parts.Services, firewall: parts.Firewall, sshKeys: parts.SSHKeys, osUpdates: parts.OSUpdates, serverLogs: parts.ServerLogs, usage: parts.Usage, figures: parts.Figures, processes: parts.Processes, mailQueue: parts.MailQueue, checks: parts.Checks, alerts: parts.Alerts, panelUpdates: parts.PanelUpdates,
+		api: parts.API, keepCertificate: parts.KeepCertificate, certificates: parts.Certificates, now: parts.Now,
 	}
-	mux := http.NewServeMux()
-	mux.Handle("GET "+staticPath, StaticFiles())
-	mux.Handle(apiPath, parts.API)
-	site.addPublicRoutes(mux)
-	site.addAdminRoutes(mux)
-	site.addResellerRoutes(mux)
-	site.addUserRoutes(mux)
+	pages := http.NewServeMux()
+	pages.Handle("GET "+staticPath, StaticFiles())
+	site.addPublicRoutes(pages)
+	site.addAdminRoutes(pages)
+	site.addResellerRoutes(pages)
+	site.addUserRoutes(pages)
+	// The API reads its own bodies, as JSON under caps of its own, so it is kept from the form reader.
+	everything := http.NewServeMux()
+	everything.Handle(apiPath, parts.API)
+	everything.Handle("/", capBody(pages))
 	// A POST from another site is refused before its body is read, and a request under a name
 	// that is not the panel's before anything else: no cookie of it is read.
-	guarded := http.NewCrossOriginProtection().Handler(refuseForeignSource(capBody(mux)))
+	guarded := http.NewCrossOriginProtection().Handler(refuseForeignSource(everything))
 	return withHeaders(site.refuseForeignHost(guarded))
 }
 

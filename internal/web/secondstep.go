@@ -3,7 +3,10 @@ package web
 import (
 	"errors"
 	"net/http"
+	"net/url"
 
+	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/signin"
 )
 
@@ -20,47 +23,67 @@ func (site *site) recoveryCodeForm(w http.ResponseWriter, r *http.Request) {
 }
 
 func (site *site) showSecondStep(w http.ResponseWriter, r *http.Request, page string) {
-	isPending, err := site.sessions.HasPendingSignIn(r.Context(), cookieValue(r, signInCookieName))
-	if err != nil {
-		fail(w, err)
+	pendingToken := cookieValue(r, signInCookieName)
+	if pendingToken == "" {
+		http.Redirect(w, r, signInPath, http.StatusSeeOther)
 		return
 	}
-	if !isPending {
+	err := site.callAPI(r, http.MethodGet, "/api/v1/sessions/second-step/"+url.PathEscape(pendingToken), nil, nil)
+	if isAPIError(err, api.CodeNoSecondStep) {
 		http.Redirect(w, r, signInPath, http.StatusSeeOther)
+		return
+	}
+	if err != nil {
+		fail(w, err)
 		return
 	}
 	showPage(w, http.StatusOK, page, SecondStep{})
 }
 
 func (site *site) enterCode(w http.ResponseWriter, r *http.Request) {
-	signedIn, err := site.sessions.EnterCode(r.Context(), cookieValue(r, signInCookieName),
-		r.PostFormValue(signin.FieldCode), r.PostForm.Has(fieldTrustDevice), browserOf(r))
-	site.answerSecondStep(w, r, "sign-in-code", "This is not the code your authenticator app shows now.", signedIn, err)
+	site.enterSecondStep(w, r, "sign-in-code", api.SecondStepForm{Code: r.PostFormValue(signin.FieldCode), TrustDevice: r.PostForm.Has(fieldTrustDevice)})
 }
 
 func (site *site) enterRecoveryCode(w http.ResponseWriter, r *http.Request) {
-	signedIn, err := site.sessions.EnterRecoveryCode(r.Context(), cookieValue(r, signInCookieName),
-		r.PostFormValue(fieldRecoveryCode), browserOf(r))
-	site.answerSecondStep(w, r, "sign-in-recovery-code", "This is not a recovery code of your account that is still unused.", signedIn, err)
+	site.enterSecondStep(w, r, "sign-in-recovery-code", api.SecondStepForm{RecoveryCode: r.PostFormValue(fieldRecoveryCode)})
 }
 
-// answerSecondStep answers either form of the second step: into the panel, the form again with
+// enterSecondStep answers either form of the second step: into the panel, the form again with
 // what was wrong, or back to the sign-in page when no sign-in waits any more.
-func (site *site) answerSecondStep(w http.ResponseWriter, r *http.Request, page, wrongCodeMessage string, signedIn signin.SignedIn, err error) {
+func (site *site) enterSecondStep(w http.ResponseWriter, r *http.Request, page string, form api.SecondStepForm) {
+	form.SecondStepToken = cookieValue(r, signInCookieName)
+	form.DeviceToken = cookieValue(r, deviceCookieName)
+	var signedIn api.SignedIn
+	err := site.callAPI(r, http.MethodPost, "/api/v1/sessions/second-step", form, &signedIn)
+	var refused *apiError
 	switch {
-	case errors.Is(err, signin.ErrNoPendingSignIn):
+	case isAPIError(err, api.CodeNoSecondStep):
 		clearCookie(w, signInCookieName)
 		http.Redirect(w, r, signInPath, http.StatusSeeOther)
-	case errors.Is(err, signin.ErrWrongCode):
-		showPage(w, statusRefusedForm, page, SecondStep{Error: wrongCodeMessage})
-	case errors.Is(err, signin.ErrBlocked):
-		showPage(w, http.StatusTooManyRequests, page, SecondStep{Error: blockedAddressMessage})
 	case errors.Is(err, signin.ErrAccountBlocked):
-		showPage(w, http.StatusTooManyRequests, page, SecondStep{Error: blockedAccountMessage})
+		showPage(w, http.StatusTooManyRequests, page, SecondStep{Error: api.MessageAccountBlocked})
+	case errors.As(err, &refused) && refused.answer.Code == api.CodeAddressBlocked:
+		showPage(w, http.StatusTooManyRequests, page, SecondStep{Error: refused.answer.Error})
+	case isFieldError(err):
+		showPage(w, statusRefusedForm, page, SecondStep{Error: wrongCodeOf(page)})
 	case err != nil:
 		fail(w, err)
 	default:
 		clearCookie(w, signInCookieName)
-		site.letIn(w, r, signedIn)
+		letIn(w, r, signedIn)
 	}
+}
+
+// wrongCodeOf is what a form of the second step says of a code that is not right.
+func wrongCodeOf(page string) string {
+	if page == "sign-in-recovery-code" {
+		return api.MessageWrongRecoveryCode
+	}
+	return api.MessageWrongCode
+}
+
+// isFieldError says whether err is a refusal of a field.
+func isFieldError(err error) bool {
+	var fieldError *accounts.FieldError
+	return errors.As(err, &fieldError)
 }

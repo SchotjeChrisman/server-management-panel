@@ -10,8 +10,8 @@ import (
 
 // This file holds the guard of an account over its disk space limit. While the count of usage
 // has the account marked, every route of it that adds data through the panel is refused. The
-// table names every POST route at User level and every API route that changes something, each
-// as adding data or not; a route it does not name answers with a failure before its handler
+// table names every POST route at User level that a page does without the API, each as adding
+// data or not; a route it does not name answers with a failure before its handler
 // runs, so a route added later cannot stay open by being forgotten. What the account's own
 // programs, FTP and its incoming mail write is not the panel's to stop.
 
@@ -36,7 +36,6 @@ var dataUseOfRoutes = map[string]dataUse{
 	"POST /user/databases/{database}/import":                 addsData,
 	"POST /user/domains/{domain}/deployments/deploy":         addsData,
 	"POST /user/domains/{domain}/deployments/{number}/again": addsData,
-	"POST /api/v1/domains/{domain}/deployments":              addsData,
 	// They make folders or write files in the home, a database export its dump among them, or make
 	// an empty database, as a new folder does.
 	"POST /user/domains/add":                         addsData,
@@ -47,9 +46,6 @@ var dataUseOfRoutes = map[string]dataUse{
 	"POST /user/domains/{domain}/ftp/anonymous":      addsData,
 	"POST /user/databases/create":                    addsData,
 	"POST /user/databases/{database}/export":         addsData,
-
-	"POST /sign-out":   addsNoData,
-	"POST /appearance": addsNoData,
 
 	"POST /user/domains/suspend":                                      addsNoData,
 	"POST /user/domains/delete":                                       addsNoData,
@@ -121,22 +117,12 @@ var dataUseOfRoutes = map[string]dataUse{
 	"POST /user/messages/delete":                                      addsNoData,
 	"POST /user/messages/copy-address":                                addsNoData,
 	"POST /user/messages/{number}/reply":                              addsNoData,
-	"POST /user/password":                                             addsNoData,
 	"POST /user/resources/stop":                                       addsNoData,
-	"POST /user/devices/sign-out":                                     addsNoData,
-	"POST /user/devices/sign-out-others":                              addsNoData,
-	"POST /user/two-step/start":                                       addsNoData,
-	"POST /user/two-step/recovery-codes":                              addsNoData,
-	"POST /user/two-step":                                             addsNoData,
-	"POST /user/two-step/off":                                         addsNoData,
-
-	"POST /api/v1/accounts/{username}/suspend":   addsNoData,
-	"POST /api/v1/accounts/{username}/unsuspend": addsNoData,
 }
 
-// RouteAddsData says of a route's pattern whether it adds data, and whether the table names it
-// at all. The API asks it for its own routes.
-func RouteAddsData(pattern string) (isAddingData, isNamed bool) {
+// routeAddsData says of a route's pattern whether it adds data, and whether the table names it
+// at all.
+func routeAddsData(pattern string) (isAddingData, isNamed bool) {
 	use, isNamed := dataUseOfRoutes[pattern]
 	return use == addsData, isNamed
 }
@@ -145,7 +131,7 @@ func RouteAddsData(pattern string) (isAddingData, isNamed bool) {
 // adds data to an account over its disk space limit, and says whether it did. The account is
 // the one the session works as.
 func (site *site) isRefusedForDisk(w http.ResponseWriter, r *http.Request, account accounts.Account) bool {
-	isAddingData, isNamed := RouteAddsData(r.Pattern)
+	isAddingData, isNamed := routeAddsData(r.Pattern)
 	if !isNamed {
 		fail(w, fmt.Errorf("the route %q is not in the table of routes that add data", r.Pattern))
 		return true

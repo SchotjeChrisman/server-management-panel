@@ -77,6 +77,10 @@ func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []
 			Link{Name: protectedDirectoriesTitle, Path: protectedDirectoriesPath(domain)})
 	}
 	own = append(own, Link{Name: "Password and sign-in", Path: passwordPath})
+	// An admin has its tokens in Settings at Admin level.
+	if highestLevel(actor) != accounts.LevelAdmin {
+		own = append(own, userTokensPage)
+	}
 	if highestLevel(actor) == accounts.LevelUser {
 		own = append(own, site.userMessages().list())
 	}
