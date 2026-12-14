@@ -1,7 +1,6 @@
 package web
 
 import (
-	"context"
 	"net/http"
 
 	"serverpanel/internal/accounts"
@@ -97,57 +96,49 @@ func (pages accountPages) createAccount(w http.ResponseWriter, r *http.Request, 
 	}
 	typedDomain := pages.typedFirstDomain(r)
 	wantsMail := r.PostForm.Has(fieldSendEmail)
-	created, made, err := pages.createChecked(r.Context(), actor, typed, typedDomain)
+	var created api.CreatedAccount
+	err := pages.site.callAPI(r, http.MethodPost, pages.apiPath(), pages.newAccountBody(typed, typedDomain, wantsMail), &created)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			pages.showCreateForm(w, r, actor, statusRefusedForm, typed, typedDomain, wantsMail, fieldError)
 		}
 		return
 	}
-	noteActivity(r, "Create "+string(created.Role)+" "+created.Username, created.Username)
-	if made.hasAddress {
-		made = pages.addFirstDomain(r, created, made)
-	}
-	welcomed := pages.welcome(r, actor, created, made, wantsMail)
 	if pages.createIsUnderList {
-		sendOnWithNotice(w, r, pages.list.Path, welcomed.notice())
+		sendOnWithNotice(w, r, pages.list.Path, createdNotice(created, wantsMail))
 		return
 	}
-	pages.showCreated(w, r, actor, created, made, welcomed)
+	pages.showCreated(w, r, actor, created)
 }
 
-// createChecked creates the account after the whole form is checked: where the form also makes
-// a domain, the domain and the address are checked before anything is made, so a refused domain
-// shows the form again and leaves no account behind, and the new account then gets its address.
-// The IP manager holds the address from its check until then: one that an admin took back
-// meanwhile would leave the account without an address.
-func (pages accountPages) createChecked(ctx context.Context, actor accounts.Account, typed accounts.NewAccount, typedDomain firstDomain) (accounts.Account, madeWithAccount, error) {
-	if !pages.hasFirstDomain() {
-		created, err := pages.createWithRole(ctx, actor, typed)
-		return created, madeWithAccount{}, err
-	}
-	release := pages.site.ips.HoldForNewAccount()
-	defer release()
-	if err := pages.checkFirstDomain(ctx, actor, typed, typedDomain); err != nil {
-		return accounts.Account{}, madeWithAccount{}, err
-	}
-	created, err := pages.createWithRole(ctx, actor, typed)
-	if err != nil {
-		return accounts.Account{}, madeWithAccount{}, err
-	}
-	return created, pages.giveFirstAddress(ctx, actor, created, typedDomain), nil
-}
-
-// createWithRole calls the create method for the role of these pages. The role is the one the
-// route was registered with and the creator is the session's account; no form field is read for either.
-func (pages accountPages) createWithRole(ctx context.Context, actor accounts.Account, typed accounts.NewAccount) (accounts.Account, error) {
+// newAccountBody is the body the API creates an account of these pages' role from. The role is the
+// one the route was registered with and the creator is the session's account; no form field is
+// read for either.
+func (pages accountPages) newAccountBody(typed accounts.NewAccount, typedDomain firstDomain, wantsMail bool) any {
 	switch pages.role {
 	case accounts.RoleAdmin:
-		return pages.site.accounts.CreateAdmin(ctx, actor, typed)
+		return api.NewAdmin{Username: typed.Username, Email: typed.Email, Password: typed.Password, SendEmail: wantsMail}
 	case accounts.RoleReseller:
-		return pages.site.accounts.CreateReseller(ctx, actor, typed)
+		return api.NewReseller{
+			Username: typed.Username, Email: typed.Email, Password: typed.Password, Package: typed.PackageName,
+			Domain: typedDomain.Domain, DomainIP: typedDomain.Address, SendEmail: wantsMail,
+		}
 	}
-	return pages.site.accounts.CreateUser(ctx, actor, typed)
+	return api.NewUser{
+		Username: typed.Username, Email: typed.Email, Password: typed.Password, Package: typed.PackageName,
+		Domain: typedDomain.Domain, IP: typedDomain.Address, SendEmail: wantsMail,
+	}
+}
+
+// createdNotice is the notice of a create form that leads back to its list.
+func createdNotice(created api.CreatedAccount, wantedMail bool) string {
+	switch {
+	case !created.WelcomeStored:
+		return noticeAccountCreatedUnwelcomed
+	case wantedMail && !created.WelcomeMailed:
+		return noticeAccountCreatedUnmailed
+	}
+	return noticeAccountCreated
 }
 
 // Created is the data of the page "account-created": what creating the account did, and the
@@ -158,30 +149,16 @@ type Created struct {
 	Comments Form
 }
 
-// showCreated answers a create form with what was done. The page has no address of its own.
-// made is what the account got beside itself, and welcomed what became of the welcome message.
-func (pages accountPages) showCreated(w http.ResponseWriter, r *http.Request, actor accounts.Account, created accounts.Account, made madeWithAccount, welcomed welcomeOutcome) {
-	steps := []string{
-		"System user " + created.Username + " created",
-		"Home folder /home/" + created.Username + " created",
+// showCreated answers a create form with what the API did. The page has no address of its own.
+func (pages accountPages) showCreated(w http.ResponseWriter, r *http.Request, actor accounts.Account, created api.CreatedAccount) {
+	var warnings []Alert
+	for _, warning := range created.Warnings {
+		warnings = append(warnings, Alert{Kind: Warning, Title: warning.Title, Text: warning.Text})
 	}
-	steps = append(steps, made.steps...)
-	steps = append(steps, "Package "+created.PackageName+" given")
-	warnings := made.warnings
-	if welcomed.wasStored {
-		steps = append(steps, "Welcome message put into the Message system of "+created.Username)
-	} else {
-		warnings = append(warnings, Alert{Kind: Warning, Title: "The welcome message was not stored", Text: welcomeNotStored})
-	}
-	switch {
-	case welcomed.wasMailed:
-		steps = append(steps, "Welcome message handed to the mail server for "+created.Email)
-	case welcomed.wantedMail:
-		warnings = append(warnings, Alert{Kind: Warning, Title: "The welcome message was not sent by e-mail", Text: welcomed.notMailedText()})
-	}
+	username := created.Account.Username
 	showInFrame(w, r, http.StatusOK, actor, pages.level, "account-created", Page{
-		Title:      pages.noun + " " + created.Username + " created",
+		Title:      pages.noun + " " + username + " created",
 		Breadcrumb: []Link{pages.home(), pages.create},
-		Content:    Created{Warnings: warnings, Steps: steps, Comments: pages.commentsForm(created.Username, "")},
+		Content:    Created{Warnings: warnings, Steps: created.Steps, Comments: pages.commentsForm(username, "")},
 	})
 }

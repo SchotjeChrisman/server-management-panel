@@ -727,11 +727,12 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		panelAddress: panelAddressOf(settingsStore, where.listenAddress),
 	})
 	panelUpdates := newPanelUpdates(database, rootService, activityLog, settingsStore, messageSystem, where.updateFolder)
+	welcomes := welcome.NewStore(database)
 	apiHandler := api.NewHandler(api.Parts{
 		Accounts: service, Tokens: tokens, Sessions: sessions, FirstRun: firstRun, LostPassword: lostPasswords,
 		Settings: settingsStore, Notifications: notifications, Activity: activityLog, Sites: domains, IPs: addresses, Usage: usageCount,
 		Deployments: deploymentService, IsOverDiskLimit: usageCount.IsOverDiskLimit, SetupCodePath: where.setupCodePath,
-		Now: time.Now,
+		Welcome: welcomes, Messages: messageSystem, Mail: mailService, Now: time.Now,
 	})
 	server := &http.Server{
 		Addr: where.listenAddress,
@@ -740,7 +741,7 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			Sessions:        sessions,
 			Settings:        settingsStore,
 			Messages:        messageSystem,
-			Welcome:         welcome.NewStore(database),
+			Welcome:         welcomes,
 			Activity:        activityLog,
 			Notifications:   notifications,
 			IPs:             addresses,

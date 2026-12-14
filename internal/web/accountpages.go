@@ -70,11 +70,11 @@ func (pages accountPages) addRoutes(mux *http.ServeMux) {
 	mux.Handle("POST "+pages.messagePath(), at(pages.writeMessage))
 	mux.Handle("POST "+pages.sendMessagePath(), at(pages.sendMessage))
 	if pages.create.Path != "" {
-		mux.Handle("GET "+pages.create.Path, at(pages.createForm))
-		mux.Handle("POST "+pages.create.Path, at(pages.createAccount))
-		mux.Handle("GET "+pages.welcomePath(), at(pages.welcomeForm))
-		mux.Handle("POST "+pages.welcomePath(), at(pages.saveWelcome))
-		mux.Handle("POST "+pages.resetWelcomePath(), at(pages.resetWelcome))
+		mux.Handle("GET "+pages.create.Path, through(pages.createForm))
+		mux.Handle("POST "+pages.create.Path, through(pages.createAccount))
+		mux.Handle("GET "+pages.welcomePath(), through(pages.welcomeForm))
+		mux.Handle("POST "+pages.welcomePath(), through(pages.saveWelcome))
+		mux.Handle("POST "+pages.resetWelcomePath(), through(pages.resetWelcome))
 	}
 	// Nobody signs in as an admin.
 	if pages.role != accounts.RoleAdmin {

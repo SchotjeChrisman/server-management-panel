@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"serverpanel/internal/api"
 	"strings"
 )
 
@@ -217,7 +218,7 @@ var notices = map[string]Alert{
 	noticeOthersSignedOut:   {Kind: Success, Title: "Signed out everywhere else"},
 	noticeTwoStepOff:        {Kind: Success, Title: "Two-step sign-in is off"},
 
-	noticeAccountCreatedUnwelcomed: {Kind: Warning, Title: "Account created", Text: welcomeNotStored},
+	noticeAccountCreatedUnwelcomed: {Kind: Warning, Title: "Account created", Text: api.WelcomeNotStoredText},
 	noticeAccountCreatedUnmailed:   {Kind: Warning, Title: "Account created", Text: "The welcome message was not sent by e-mail. The log on the server says why."},
 	noticeWelcomeSaved:             {Kind: Success, Title: "Message saved", Text: "New accounts get this text from now on."},
 	noticeWelcomeReset:             {Kind: Success, Title: "Message reset", Text: "New accounts get the default text again."},

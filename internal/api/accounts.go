@@ -14,6 +14,7 @@ import (
 // /api/v1/admin/resellers the routes are:
 //
 //	GET    /api/v1/admin/resellers                        the list, with what each uses and has
+//	POST   /api/v1/admin/resellers                        create one (create.go); not at Admin level for users
 //	GET    /api/v1/admin/resellers/{username}             one account, with its domains and address
 //	PATCH  /api/v1/admin/resellers/{username}             give it a package, suspend or unsuspend it
 //	PUT    /api/v1/admin/resellers/{username}/limits      set its limits by hand
@@ -111,6 +112,10 @@ func (api *handler) addAccountSetRoutes(set accountSet) {
 		summary:  "Keep another comment on one " + role + ".",
 		status:   http.StatusOK, answer: Comment{}, serve: takes(handleBody(set, api.saveComment)),
 	})
+	if set.createsAccounts() {
+		api.addCreateRoute(set)
+		api.addWelcomeRoutes(set)
+	}
 	// Nobody signs in as an admin.
 	if set.role != accounts.RoleAdmin {
 		api.add(route{

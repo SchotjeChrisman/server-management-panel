@@ -56,17 +56,11 @@ type activityPhrase struct {
 // registered with. A route that is missing here answers every request with a failure.
 var activityPhrases = map[string]activityPhrase{
 
-	"POST /admin/admins/message":               {when: never},
-	"POST /admin/admins/message/send":          {what: "Send a message to admins", when: fromActingSession},
-	"POST /admin/admins/create":                {what: "Create an admin", when: asNoted},
-	"POST /admin/admins/welcome-message":       {what: "Save the welcome message of admins", when: fromActingSession},
-	"POST /admin/admins/welcome-message/reset": {what: "Reset the welcome message of admins", when: fromActingSession},
+	"POST /admin/admins/message":      {when: never},
+	"POST /admin/admins/message/send": {what: "Send a message to admins", when: fromActingSession},
 
-	"POST /admin/resellers/message":               {when: never},
-	"POST /admin/resellers/message/send":          {what: "Send a message to resellers", when: fromActingSession},
-	"POST /admin/resellers/create":                {what: "Create a reseller", when: asNoted},
-	"POST /admin/resellers/welcome-message":       {what: "Save the welcome message of resellers", when: fromActingSession},
-	"POST /admin/resellers/welcome-message/reset": {what: "Reset the welcome message of resellers", when: fromActingSession},
+	"POST /admin/resellers/message":      {when: never},
+	"POST /admin/resellers/message/send": {what: "Send a message to resellers", when: fromActingSession},
 
 	"POST /admin/users/message":      {when: never},
 	"POST /admin/users/message/send": {what: "Send a message to users", when: fromActingSession},
@@ -137,11 +131,8 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /admin/dns/{domain}/add":    {what: "Add a DNS record", when: asNoted},
 	"POST /admin/dns/{domain}/delete": {what: "Delete DNS records", when: asNoted},
 
-	"POST /reseller/users/message":               {when: never},
-	"POST /reseller/users/message/send":          {what: "Send a message to users", when: fromActingSession},
-	"POST /reseller/users/create":                {what: "Create a user", when: asNoted},
-	"POST /reseller/users/welcome-message":       {what: "Save the welcome message of users", when: fromActingSession},
-	"POST /reseller/users/welcome-message/reset": {what: "Reset the welcome message of users", when: fromActingSession},
+	"POST /reseller/users/message":      {when: never},
+	"POST /reseller/users/message/send": {what: "Send a message to users", when: fromActingSession},
 
 	"POST /reseller/ips/share": {what: "Share IP addresses", when: asNoted},
 	"POST /reseller/ips/free":  {what: "Free IP addresses", when: asNoted},

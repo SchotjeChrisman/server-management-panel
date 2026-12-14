@@ -1032,6 +1032,7 @@ func startTestPanelWithReleases(t *testing.T, folder, hostname string, now func(
 	service.CallToCheckHandingOut(usageCount.CheckHandingOut)
 	processesRoot := &fakeProcessesRoot{}
 	serverProcesses := processes.New(processesRoot, serverServices.Uptime, now)
+	welcomes := welcome.NewStore(database)
 	monitoredMachine := fstest.MapFS{}
 	mailQueueRoot := &fakeMailQueueRoot{}
 	serverMail := mailqueue.New(mailQueueRoot, mailqueue.Reach{
@@ -1071,7 +1072,7 @@ func startTestPanelWithReleases(t *testing.T, folder, hostname string, now func(
 		Sessions:      sessions,
 		Settings:      settingsStore,
 		Messages:      messageSystem,
-		Welcome:       welcome.NewStore(database),
+		Welcome:       welcomes,
 		Activity:      activityLog,
 		Notifications: notifications,
 		IPs:           addresses,
@@ -1104,6 +1105,7 @@ func startTestPanelWithReleases(t *testing.T, folder, hostname string, now func(
 			Accounts: service, Tokens: tokens, Sessions: sessions, FirstRun: firstRun, LostPassword: lostPasswords,
 			Settings: settingsStore, Notifications: notifications, Activity: activityLog, Sites: domains, IPs: addresses, Usage: usageCount,
 			Deployments: deploymentService, IsOverDiskLimit: usageCount.IsOverDiskLimit, SetupCodePath: setupCodePath, Now: now,
+			Welcome: welcomes, Messages: messageSystem, Mail: mailService,
 		}),
 		KeepCertificate: selfSigned.keepSelfSigned,
 		Certificates:    serverCertificates,

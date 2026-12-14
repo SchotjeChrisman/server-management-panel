@@ -21,6 +21,8 @@
 //	tokens.go        API tokens
 //	public.go        first run and lost password
 //	accounts.go      the accounts of each role at each level, and their passwords
+//	create.go        creating an account, with its first domain and welcome message
+//	welcome.go       the welcome message of new accounts
 //	packages.go      the caller's own packages
 //	limits.go        an account's limits and usage
 //	deployments.go   deployments
@@ -38,11 +40,14 @@ import (
 	"serverpanel/internal/deployments"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/lostpassword"
+	"serverpanel/internal/mail"
+	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sites"
 	"serverpanel/internal/usage"
+	"serverpanel/internal/welcome"
 )
 
 // PathPrefix is the path every route of the API is under; register the handler for it.
@@ -62,6 +67,9 @@ type Parts struct {
 	IPs           *ips.Service
 	Usage         *usage.Service
 	Deployments   *deployments.Service
+	Welcome       *welcome.Store
+	Messages      *messages.Service
+	Mail          *mail.Service
 	// IsOverDiskLimit says whether the last count found an account at or over its disk space limit.
 	IsOverDiskLimit func(ctx context.Context, username string) (bool, error)
 	// SetupCodePath is where first run's setup code is, which the API names to whoever asks.
@@ -83,6 +91,9 @@ type handler struct {
 	ips             *ips.Service
 	usage           *usage.Service
 	deployments     *deployments.Service
+	welcomes        *welcome.Store
+	messages        *messages.Service
+	mail            *mail.Service
 	isOverDiskLimit func(ctx context.Context, username string) (bool, error)
 	setupCodePath   string
 	now             func() time.Time
@@ -98,6 +109,7 @@ func NewHandler(parts Parts) http.Handler {
 		accounts: parts.Accounts, tokens: parts.Tokens, sessions: parts.Sessions, firstRun: parts.FirstRun,
 		lostPassword: parts.LostPassword, settings: parts.Settings, notifications: parts.Notifications,
 		activity: parts.Activity, sites: parts.Sites, ips: parts.IPs, usage: parts.Usage, deployments: parts.Deployments,
+		welcomes: parts.Welcome, messages: parts.Messages, mail: parts.Mail,
 		isOverDiskLimit: parts.IsOverDiskLimit, setupCodePath: parts.SetupCodePath, now: parts.Now,
 		routes: http.NewServeMux(),
 	}

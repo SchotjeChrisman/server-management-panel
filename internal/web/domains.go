@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 	"serverpanel/internal/sites"
 	"serverpanel/internal/steps"
 	"serverpanel/internal/usage"
@@ -170,7 +171,7 @@ func (site *site) addDomain(w http.ResponseWriter, r *http.Request, actor accoun
 		site.showAddDomainForm(w, r, actor, statusRefusedForm, name, wantsCertificate, refused)
 		return
 	}
-	err := site.sites.Add(r.Context(), actor, name, site.watchJobs(r, actor.Username, whatAddsDomain))
+	err := site.sites.Add(r.Context(), actor, name, site.watchJobs(r, actor.Username, api.WhatAddsDomain))
 	var failed *sites.FailedError
 	if errors.As(err, &failed) {
 		// The row is written by now, so the list shows the domain as not finished.
@@ -205,11 +206,6 @@ func (site *site) requestCertificateOfNewDomain(r *http.Request, actor accounts.
 		Kind: Success, Title: name + " is online", Text: "The certificate was issued and the site answers on HTTPS.",
 		Link: Link{Name: "Open the site", Path: "https://" + name + "/"},
 	}
-}
-
-// whatAddsDomain names the Activity entry of the job that adds a domain.
-func whatAddsDomain(domain string) string {
-	return "Add domain " + domain
 }
 
 func (site *site) suspendDomains(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
@@ -343,7 +339,7 @@ func (site *site) changeTickedDomains(w http.ResponseWriter, r *http.Request, ac
 }
 
 // busyText is what a page says when another change held the server for the whole wait.
-const busyText = "The server is busy with another change. Try again in a moment."
+const busyText = api.BusyText
 
 // answerBusy answers a request that waited in vain for the job that runs: nothing was written,
 // and the browser may send the same request again after the wait.

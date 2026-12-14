@@ -20,11 +20,13 @@ import (
 	"serverpanel/internal/deployments"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/lostpassword"
+	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sites"
 	"serverpanel/internal/usage"
+	"serverpanel/internal/welcome"
 )
 
 // noSystemUsers stands in for the root service, which no route of the API asks.
@@ -69,7 +71,7 @@ func newFixture(t *testing.T) *fixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchema(ctx, database, accounts.Schema, signin.Schema, settings.Schema, apitokens.Schema, activity.Schema, activity.StepsSchema, notify.Schema); err != nil {
+	if err := accounts.UpgradeSchema(ctx, database, accounts.Schema, signin.Schema, settings.Schema, apitokens.Schema, activity.Schema, activity.StepsSchema, notify.Schema, messages.Schema, welcome.Schema); err != nil {
 		t.Fatal(err)
 	}
 	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, sites.CertificateSchema, deployments.Schema, apitokens.DeploySchema, lostpassword.Schema, usage.Schema); err != nil {
@@ -106,6 +108,8 @@ func newFixture(t *testing.T) *fixture {
 		IPs:           ips.New(database, store, nil, nil, nil, nil),
 		Usage:         usage.New(database, store, nil, usage.Reach{}, now),
 		Deployments:   deploymentService,
+		Welcome:       welcome.NewStore(database),
+		Messages:      messages.New(database, store, now),
 		IsOverDiskLimit: func(_ context.Context, username string) (bool, error) {
 			return fixture.overDisk[username], nil
 		},
