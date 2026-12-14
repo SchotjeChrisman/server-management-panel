@@ -174,6 +174,8 @@ const (
 	NotCheckedYet Status = "Not checked yet"
 	// Complete is a run of the server's backups whose every step ended well.
 	Complete Status = "Complete"
+	// SuspendedForBandwidth is an account the count of usage suspended until next month.
+	SuspendedForBandwidth Status = "Suspended (bandwidth)"
 )
 
 // TickedField is the name under which a table's ticked rows are posted: one
@@ -237,6 +239,8 @@ type MenuItem struct {
 	PostsTo string // posts to this path, with Field=Value when Field is set
 	Field   string
 	Value   string
+	// Fields are posted along, for an entry whose route takes more than one value.
+	Fields []HiddenField
 	// IsDanger says the entry posts something that cannot be undone, such as Delete. It is
 	// drawn in red under a line.
 	IsDanger bool
@@ -366,6 +370,10 @@ type Alert struct {
 type Detail struct {
 	Term  string
 	Value Cell
+	// HasBar says a bar under the value shows how much of something is used, BarPercent of it
+	// from 0 to 100, as the figures of a home page draw it.
+	HasBar     bool
+	BarPercent int
 }
 
 // Home is the data of the template "home": groups of links, and beside them

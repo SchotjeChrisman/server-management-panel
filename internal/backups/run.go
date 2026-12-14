@@ -25,7 +25,6 @@ func (service *Service) finishInBackground(ctx context.Context, username string,
 	if err != nil && !errors.Is(err, errStopped) && !isAnswer(err) && backup.hasDatabases {
 		service.closeDoorsUntilAnswered(ctx, username)
 	}
-	err = withThreshold(err, backup.percent)
 	result.NotDumped = slices.Concat(backup.noUser, result.NotDumped)
 	tellWatcher(ctx, watcher, output, err)
 	job := Job{Kind: KindBackup, State: stateAfter(err), Started: started, Ended: service.now(), File: result.File}

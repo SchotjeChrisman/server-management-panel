@@ -16,6 +16,7 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/backupfile"
 	"serverpanel/internal/databases"
+	"serverpanel/internal/releaserules"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
 )
@@ -38,42 +39,46 @@ func TestTheResellerSettingInEveryCombination(t *testing.T) {
 }
 
 // Rule (023): the threshold binds an account of the role user, unless an admin acts as it: 0 is
-// off, 100 and no disk space limit are always; otherwise the limit times N by 100, rounded down.
+// off, 100 and no disk space limit are always; otherwise the account is refused at the limit
+// times N by 100, rounded down, or more, as the last count of disk space found it.
 func TestTheThresholdInEveryCombination(t *testing.T) {
 	limited := accounts.Limits{DiskSpaceMB: accounts.Limit{Value: 1000}}
 	unlimited := accounts.UnlimitedLimits()
 	const limitBytes = 1000 * 1024 * 1024
+	const farOver = 1 << 50
 	cases := []struct {
 		role       accounts.Role
 		actingRole accounts.Role
 		limits     accounts.Limits
 		percent    int
-		want       int64
-		wantErr    error
+		used       int64
+		want       error
 	}{
-		{accounts.RoleUser, "", limited, 60, limitBytes * 60 / 100, nil},
-		{accounts.RoleUser, accounts.RoleReseller, limited, 60, limitBytes * 60 / 100, nil},
-		{accounts.RoleUser, accounts.RoleAdmin, limited, 60, 0, nil},
+		{accounts.RoleUser, "", limited, 60, 0, nil},
+		{accounts.RoleUser, "", limited, 60, limitBytes*60/100 - 1, nil},
+		{accounts.RoleUser, "", limited, 60, limitBytes * 60 / 100, &OverThresholdError{Percent: 60}},
+		{accounts.RoleUser, accounts.RoleReseller, limited, 60, limitBytes * 60 / 100, &OverThresholdError{Percent: 60}},
+		{accounts.RoleUser, accounts.RoleAdmin, limited, 60, farOver, nil},
 		{accounts.RoleUser, "", limited, 0, 0, ErrBackupsOff},
 		{accounts.RoleUser, accounts.RoleReseller, limited, 0, 0, ErrBackupsOff},
 		{accounts.RoleUser, accounts.RoleAdmin, limited, 0, 0, nil},
-		{accounts.RoleUser, "", limited, 100, 0, nil},
-		{accounts.RoleUser, "", unlimited, 60, 0, nil},
-		{accounts.RoleUser, "", accounts.Limits{DiskSpaceMB: accounts.Limit{Value: 1}}, 33, 1024 * 1024 * 33 / 100, nil},
-		{accounts.RoleReseller, "", limited, 0, 0, nil},
-		{accounts.RoleReseller, accounts.RoleAdmin, limited, 60, 0, nil},
-		{accounts.RoleAdmin, "", limited, 0, 0, nil},
+		{accounts.RoleUser, "", limited, 100, farOver, nil},
+		{accounts.RoleUser, "", unlimited, 60, farOver, nil},
+		{accounts.RoleUser, "", accounts.Limits{DiskSpaceMB: accounts.Limit{Value: 1}}, 33, 1024 * 1024 * 33 / 100, &OverThresholdError{Percent: 33}},
+		{accounts.RoleUser, "", accounts.Limits{DiskSpaceMB: accounts.Limit{Value: 1}}, 33, 1024*1024*33/100 - 1, nil},
+		{accounts.RoleUser, "", accounts.Limits{DiskSpaceMB: accounts.Limit{Value: 0}}, 60, 0, &OverThresholdError{Percent: 60}},
+		{accounts.RoleReseller, "", limited, 0, farOver, nil},
+		{accounts.RoleReseller, accounts.RoleAdmin, limited, 60, farOver, nil},
+		{accounts.RoleAdmin, "", limited, 0, farOver, nil},
 	}
 	for _, test := range cases {
+		service := &Service{diskBytes: func(context.Context, string) (int64, error) { return test.used, nil }}
 		owner := accounts.Account{Role: test.role, Limits: test.limits}
-		got, err := maxHomeBytes(owner, test.actingRole, test.percent)
-		if got != test.want || !errors.Is(err, test.wantErr) {
-			t.Errorf("%s acted for by %q at %d %%: %d, %v, want %d, %v", test.role, test.actingRole, test.percent, got, err, test.want, test.wantErr)
+		err := service.checkThreshold(ctx, owner, test.actingRole, test.percent)
+		var over *OverThresholdError
+		if gotOver := errors.As(err, &over); gotOver != errors.As(test.want, &over) || (!gotOver && !errors.Is(err, test.want)) || (gotOver && err.Error() != test.want.Error()) {
+			t.Errorf("%s acted for by %q at %d %% with %d bytes used: %v, want %v", test.role, test.actingRole, test.percent, test.used, err, test.want)
 		}
-	}
-	var over *OverThresholdError
-	if _, err := maxHomeBytes(accounts.Account{Role: accounts.RoleUser, Limits: accounts.Limits{DiskSpaceMB: accounts.Limit{Value: 0}}}, "", 60); !errors.As(err, &over) {
-		t.Errorf("a disk space limit of 0 answers %v, want over the threshold at once", err)
 	}
 }
 
@@ -214,6 +219,8 @@ type fixture struct {
 	store       *accounts.Store
 	rootService *standIn
 	service     *Service
+	// disk is the last counted disk space of each account, in bytes.
+	disk map[string]int64
 }
 
 var clock = time.Date(2026, 12, 12, 9, 0, 0, 0, time.UTC)
@@ -250,7 +257,8 @@ func newFixture(t *testing.T, contents reader) *fixture {
 	service := New(database, store, settingsStore, rootService, contents, func() time.Time { return clock })
 	service.doorRetry = time.Millisecond
 	t.Cleanup(service.Wait)
-	fixture := &fixture{t: t, database: database, store: store, rootService: rootService, service: service}
+	fixture := &fixture{t: t, database: database, store: store, rootService: rootService, service: service, disk: map[string]int64{}}
+	service.CallToReadDiskSpace(func(_ context.Context, username string) (int64, error) { return fixture.disk[username], nil })
 	limited := accounts.UnlimitedLimits()
 	limited.DiskSpaceMB = accounts.Limit{Value: 1000}
 	for _, account := range []struct {
@@ -309,7 +317,7 @@ func TestABackupIsMadeInTheBackground(t *testing.T) {
 	wantFields := rootapi.CreateBackupFields{
 		Username: "alice", Destination: rootapi.DestinationHome, Parts: []string{backupfile.PartDomainsDirectory, backupfile.PartSubdomainLists, backupfile.PartDatabases},
 		Domains: []string{"alice.example"}, Pasted: []string{"alice.example"},
-		Databases: []rootapi.BackupDatabase{{Name: "alice_shop", User: "alice_admin"}}, MaxHomeBytes: 1000 * 1024 * 1024 * 60 / 100,
+		Databases: []rootapi.BackupDatabase{{Name: "alice_shop", User: "alice_admin"}},
 	}
 	if fmt.Sprint(asked) != fmt.Sprint(wantFields) {
 		t.Errorf("the root service was asked\n%+v, want\n%+v", asked, wantFields)
@@ -427,7 +435,7 @@ func TestTheTickedParts(t *testing.T) {
 // and a user while the threshold is 0.
 func TestTheSettingsRefuseBeforeTheJob(t *testing.T) {
 	fixture := newFixture(t, reader{})
-	off := map[settings.Key]string{settings.BackupMaxDiskUsagePercent: "0"}
+	off := map[settings.Key]string{settings.BackupMaxDiskUsagePercent: "0", settings.ReleaseChannel: releaserules.Stable}
 	if err := fixture.service.settings.Save(ctx, settings.CardAdministrator, off); err != nil {
 		t.Fatal(err)
 	}
@@ -445,24 +453,32 @@ func TestTheSettingsRefuseBeforeTheJob(t *testing.T) {
 		t.Errorf("boss acting as alice at 0 %% answered %v", err)
 	}
 	fixture.service.Wait()
-	if asked := fixture.rootService.asked; len(asked) != 1 || asked[0].MaxHomeBytes != 0 {
-		t.Errorf("the root service was asked %+v, want boss's backup without a threshold", asked)
+	if asked := fixture.rootService.asked; len(asked) != 1 {
+		t.Errorf("the root service was asked %+v, want boss's backup only", asked)
 	}
 }
 
-// Rule: the copy's over_threshold reads with the percent the job was started with.
+// Rule: a user whose last counted disk space is at the threshold or over it is refused with the
+// percent of 023 before the job starts: no row, no entry, nothing asked of the root service. An
+// account not counted yet takes 0 and backs up.
 func TestOverTheThreshold(t *testing.T) {
 	fixture := newFixture(t, reader{})
-	fixture.rootService.finish = func() (rootapi.BackupResult, []string, error) {
-		return rootapi.BackupResult{}, nil, &rootapi.RefusedError{Reason: rootapi.CodeOverThreshold}
+	parts := []string{backupfile.PartFTPSettings}
+	const allowed = 1000 * 1024 * 1024 * 60 / 100
+	fixture.disk["alice"] = allowed
+	told := &watcher{}
+	var over *OverThresholdError
+	if err := fixture.service.Create(ctx, fixture.session("alice", ""), parts, told); !errors.As(err, &over) || err.Error() != "Backups are allowed below 60 % disk usage." {
+		t.Fatalf("alice at the threshold answered %v", err)
 	}
-	if err := fixture.service.Create(ctx, fixture.session("alice", ""), []string{backupfile.PartFTPSettings}, &watcher{}); err != nil {
-		t.Fatal(err)
+	if _, found, err := fixture.service.Job(ctx, "alice"); err != nil || found || told.notes() != "" || len(fixture.rootService.asked) != 0 {
+		t.Errorf("a refused backup left a row (%t, %v), an entry %q or a request %+v", found, err, told.notes(), fixture.rootService.asked)
+	}
+	fixture.disk["alice"] = allowed - 1
+	if err := fixture.service.Create(ctx, fixture.session("alice", ""), parts, &watcher{}); err != nil {
+		t.Errorf("alice just under the threshold answered %v", err)
 	}
 	fixture.service.Wait()
-	if job := fixture.job("alice"); job.State != Failed || job.Result.Problem != "Backups are allowed below 60 % disk usage." {
-		t.Errorf("the row is %+v", job)
-	}
 }
 
 // Rule: an admin's stop is seen at a progress line: the connection is closed, the entry ends as
@@ -551,7 +567,7 @@ func TestTheResultSentences(t *testing.T) {
 	}
 	for code, sentence := range map[string]string{
 		rootapi.CodeLowSpace: "Less than 10 % of the disk is free.", rootapi.CodeDiskFull: "The disk is full.",
-		rootapi.CodeUnmeasured: "The disk usage could not be measured.", rootapi.CodeExists: "There are 99 backups of today already. Delete one or rename it.",
+		rootapi.CodeExists:  "There are 99 backups of today already. Delete one or rename it.",
 		rootapi.CodeTooMany: "The home holds more than 2000000 entries, more than one backup holds.",
 	} {
 		if got := sentenceFor(&rootapi.RefusedError{Reason: code}); got != sentence {

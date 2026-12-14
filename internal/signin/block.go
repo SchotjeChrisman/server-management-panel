@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"serverpanel/internal/carerules"
 	"serverpanel/internal/settings"
 )
 
@@ -40,15 +41,23 @@ func (failed *failedAttempts) isBlocked(key string, now time.Time) bool {
 	return now.Before(failed.blockedUntil[key])
 }
 
-// add notes one failed attempt and blocks the key when that makes limit of them within the window.
-func (failed *failedAttempts) add(key string, now time.Time, limit int) {
+// add notes one failed attempt and blocks the key when that makes limit of them within the
+// window. It returns when the block it made ends; the zero time: it made none.
+func (failed *failedAttempts) add(key string, now time.Time, limit int) (blockedUntil time.Time) {
 	failed.forget(now)
 	failed.recent[key] = append(failed.recent[key], now)
 	if len(failed.recent[key]) < limit {
-		return
+		return time.Time{}
 	}
 	delete(failed.recent, key)
 	failed.blockedUntil[key] = now.Add(blockTime)
+	return failed.blockedUntil[key]
+}
+
+// drop forgets every failed attempt and the block of a key.
+func (failed *failedAttempts) drop(key string) {
+	delete(failed.recent, key)
+	delete(failed.blockedUntil, key)
 }
 
 // forget drops what no longer counts, so the maps hold only keys that failed in the last ten
@@ -78,15 +87,42 @@ func (sessions *Sessions) failuresBeforeBlock() int {
 	return sessions.settings.Current().Number(settings.FailedSignInsBeforeBlock)
 }
 
-// countAgainstAddress notes a failed attempt from the address a request came from. With the
-// setting that keeps loopback from being blocked, a failure from the server itself is not counted.
-// The caller holds signInLock.
+// countAgainstAddress notes a failed attempt from the address a request came from, and tells
+// the function CallOnAddressFailure handed in. With the setting that keeps loopback from being
+// blocked, a failure from the server itself is not counted. The caller holds signInLock.
 func (sessions *Sessions) countAgainstAddress(remoteAddr string, now time.Time) {
-	address := addressWithoutPort(remoteAddr)
-	if sessions.settings.Current().IsOn(settings.NeverBlockLoopback) && isLoopback(address) {
+	address, isAddress := addressOf(remoteAddr)
+	if sessions.settings.Current().IsOn(settings.NeverBlockLoopback) && address.IsLoopback() {
 		return
 	}
-	sessions.failedByAddress.add(address, now, sessions.failuresBeforeBlock())
+	blockedUntil := sessions.failedByAddress.add(brakeKey(remoteAddr), now, sessions.failuresBeforeBlock())
+	if isAddress && sessions.tellAddressFailure != nil {
+		sessions.tellAddressFailure(AddressFailure{Address: address, Moment: now, BlockedUntil: blockedUntil})
+	}
+}
+
+// AddressFailure is a failed attempt the brake of an address counted: the address the request
+// came from, when, and until when the brake refuses that address from then on; the zero time:
+// the attempt did not make the brake refuse it.
+type AddressFailure struct {
+	Address      netip.Addr
+	Moment       time.Time
+	BlockedUntil time.Time
+}
+
+// CallOnAddressFailure hands in the function told of every failed attempt the brake of an
+// address counts. It is called while sign-ins wait, so it must return at once and must not call
+// back into Sessions.
+func (sessions *Sessions) CallOnAddressFailure(tell func(AddressFailure)) {
+	sessions.tellAddressFailure = tell
+}
+
+// ForgetAddress has the brake forget the failed attempts and the block of an address, so that it
+// signs in again at once: an admin unblocked it.
+func (sessions *Sessions) ForgetAddress(address netip.Addr) {
+	sessions.signInLock.Lock()
+	defer sessions.signInLock.Unlock()
+	sessions.failedByAddress.drop(carerules.AddressKey(address).String())
 }
 
 // Attempt runs a check of something only the account's owner knows, its current password or a
@@ -120,7 +156,7 @@ func (sessions *Sessions) AttemptFrom(remoteAddr string, attempt func() (credent
 	defer sessions.signInLock.Unlock()
 
 	now := sessions.now()
-	if sessions.failedByAddress.isBlocked(addressWithoutPort(remoteAddr), now) {
+	if sessions.failedByAddress.isBlocked(brakeKey(remoteAddr), now) {
 		return ErrBlocked
 	}
 	credentialWasWrong, err := attempt()
@@ -133,14 +169,28 @@ func (sessions *Sessions) AttemptFrom(remoteAddr string, attempt func() (credent
 // addressWithoutPort makes every connection of one address count as that address.
 // What is not an address with a port is taken as it is.
 func addressWithoutPort(remoteAddr string) string {
-	parsed, err := netip.ParseAddrPort(remoteAddr)
-	if err != nil {
+	address, isAddress := addressOf(remoteAddr)
+	if !isAddress {
 		return remoteAddr
 	}
-	return parsed.Addr().Unmap().String()
+	return address.String()
 }
 
-func isLoopback(address string) bool {
-	parsed, err := netip.ParseAddr(address)
-	return err == nil && parsed.IsLoopback()
+// addressOf reads the address of http.Request.RemoteAddr, unmapped from IPv4-mapped IPv6.
+func addressOf(remoteAddr string) (netip.Addr, bool) {
+	parsed, err := netip.ParseAddrPort(remoteAddr)
+	if err != nil {
+		return netip.Addr{}, false
+	}
+	return parsed.Addr().Unmap(), true
+}
+
+// brakeKey is what the brake of an address counts a request under: its address, an IPv6 one as
+// its /64, since a single line has a /64 or more and one IPv6 address costs an attacker nothing.
+func brakeKey(remoteAddr string) string {
+	address, isAddress := addressOf(remoteAddr)
+	if !isAddress {
+		return remoteAddr
+	}
+	return carerules.AddressKey(address).String()
 }

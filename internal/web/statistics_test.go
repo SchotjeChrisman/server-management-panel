@@ -13,8 +13,9 @@ const (
 )
 
 // Statistics / logs as drawn on 082, with what the plan keeps of it: the links to the logs
-// without Webalizer, the rows Domains, Subdomains, MySQL databases, Domain pointers and FTP
-// accounts and the five On or Off rows, the account without its name servers, and the account's own e-mail address.
+// without Webalizer, the rows Disk space, Bandwidth, Domains, Subdomains, MySQL databases, Domain
+// pointers and FTP accounts and the five On or Off rows, the account, and the account's own
+// e-mail address with the drawn helper line.
 func TestStatisticsPage(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
@@ -46,11 +47,13 @@ func TestStatisticsPage(t *testing.T) {
 		`<a href="/user" class="pf-v6-c-breadcrumb__link">User level</a>`,
 		`<a href="/user?domain=alice.example.org" class="pf-v6-c-breadcrumb__link">alice.example.org</a>`,
 		`<h1 class="pf-v6-c-title pf-m-2xl" id="page-title">Statistics / logs</h1>`,
-		"The limits count the whole account, not one domain.</p>",
+		"The limits count the whole account, not one domain. Over the bandwidth limit the site stops until next month.</p>",
 		`<a class="pf-v6-c-button pf-m-link" href="/user/domains/alice.example.org/logs">`, "Apache usage log",
 		`<a class="pf-v6-c-button pf-m-link" href="/user/domains/alice.example.org/logs?log=errors">`, "Apache error log",
 		`<a class="pf-v6-c-button pf-m-link" href="/user/domains/alice.example.org/logs/backups">`, "Backed up Apache logs",
 		`scope="col">Setting</th>`, `scope="col">alice.example.org</th>`, `scope="col">Whole account</th>`, `scope="col">Maximum usage</th>`,
+		cellOf("Setting", "Disk space"), cellOf("alice.example.org", "0 MB"), cellOf("Whole account", "0 MB"), cellOf("Maximum usage", "4.8 GB"),
+		cellOf("Setting", "Bandwidth"), cellOf("alice.example.org", "0 MB"), cellOf("Whole account", "0 MB"), cellOf("Maximum usage", "Unlimited"),
 		cellOf("Setting", "Domains"), cellOf("alice.example.org", "-"), cellOf("Whole account", "2"), cellOf("Maximum usage", "3"),
 		cellOf("Setting", "Subdomains"), cellOf("alice.example.org", "2"), cellOf("Whole account", "3"), cellOf("Maximum usage", "10"),
 		cellOf("Setting", "E-mail accounts"), cellOf("alice.example.org", "1"), cellOf("Whole account", "1"), cellOf("Maximum usage", "25"),
@@ -73,12 +76,11 @@ func TestStatisticsPage(t *testing.T) {
 		`<form class="pf-v6-c-form panel-inline-form panel-row-form" method="post" action="`+ownEmailRoute+`">`,
 		`<span class="pf-v6-c-form__label-text">E-mail</span>`,
 		`<input type="text" id="field-email" name="email" value="alice@example.com" autocomplete="email" required aria-describedby="field-email-help">`,
-		"This account&#39;s e-mail address.",
+		"Where warnings about this account&#39;s limits go.",
 		`<button class="pf-v6-c-button pf-m-secondary" type="submit">`, "Save",
 	)
 	// What the plan leaves out until its milestone, and Webalizer for good.
-	wantNone(t, page, "Webalizer", "Disk space", "Bandwidth", "Mailing lists",
-		"Over the bandwidth limit", "Where warnings about this account")
+	wantNone(t, page, "Webalizer", "Mailing lists")
 
 	// The columns of the other domain count that domain; the account's are the same.
 	wantInOrder(t, alice.get("/user/domains/shop.example.org/statistics").Body.String(),
@@ -102,7 +104,7 @@ func TestStatisticsPageSavesTheOwnEmailAddress(t *testing.T) {
 		wantStatus(t, refused, statusRefusedForm)
 		wantAll(t, refused.Body.String(), fieldErrorMark("email"), "Give an e-mail address, such as name@example.com.",
 			`<h1 class="pf-v6-c-title pf-m-2xl" id="page-title">Statistics / logs</h1>`, cellOf("Setting", "Domains"))
-		wantNone(t, refused.Body.String(), "<script>alert", "This account&#39;s e-mail address.")
+		wantNone(t, refused.Body.String(), "<script>alert", "Where warnings about this account&#39;s limits go.")
 	}
 	wantAll(t, alice.post(ownEmailRoute, url.Values{"email": {"Alice <alice@example.com>"}}).Body.String(), `name="email" value="Alice &lt;alice@example.com&gt;"`)
 	if panel.state() != before {
@@ -140,9 +142,9 @@ func TestUserHomeLeadsToPagesThatExist(t *testing.T) {
 			wantStatus(t, visitor.get(link[1]), http.StatusOK)
 		}
 	}
-	follow(panel.visitorAs("alice"), 8)
+	follow(panel.visitorAs("alice"), 9)
 	withDomain := panel.aliceWithDomains("alice.example.org")
 	// The folder of the site is there once the domain is made.
 	panel.home.put("alice", "domains/alice.example.org/public_html")
-	follow(withDomain, 25)
+	follow(withDomain, 26)
 }

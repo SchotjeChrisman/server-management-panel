@@ -1,0 +1,2 @@
+# Written by the server panel. A change made by hand is overwritten.
+destroy table inet server_panel

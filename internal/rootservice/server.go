@@ -61,6 +61,14 @@ type Server struct {
 	// freeBlocks asks the filesystem of a run's folder for its free space; only tests give
 	// another.
 	freeBlocks func(path string) (available, total uint64, err error)
+	// firewallLock lets one write_firewall run at a time (firewall.go), aptLock one of the two
+	// operations that start an apt unit (osupdates.go).
+	firewallLock sync.Mutex
+	aptLock      sync.Mutex
+	// placesBeside are the places of the operations that read beside the others (beside.go).
+	placesBeside map[rootapi.Operation]chan struct{}
+	// updates is what stage_panel_update checks a release against (panelupdate.go).
+	updates updateReach
 }
 
 // NewServer makes a server that takes requests from the user with allowedUid and from nobody else.
@@ -83,6 +91,8 @@ func NewServer(allowedUid uint32, system System, logger *log.Logger) *Server {
 		killGrace:         killGrace,
 
 		hostnameCertbotStarts: newStartCount(maxHostnameCertbotStartsCount),
+		placesBeside:          newBesidePlaces(),
+		updates:               ownUpdateReach(logger),
 	}
 }
 
@@ -98,18 +108,34 @@ func (server *Server) Serve(listener *net.UnixListener) error {
 }
 
 // handle takes the one request of a connection and answers it with one line, or, for a home
-// operation that is a conversation, with the last line of it.
+// operation that is a conversation, with the last line of it. An operation with a step after its
+// answer has it run once the answer is written or could not be.
 func (server *Server) handle(conn *net.UnixConn) {
 	defer conn.Close()
-	line, err := lineOfAnswer(server.serveRequest(conn))
+	answer, afterAnswer := server.serveRequest(conn)
+	isWritten := server.writeAnswer(conn, answer)
+	if afterAnswer != nil {
+		afterAnswer(isWritten)
+	}
+}
+
+// afterAnswer is the step of an operation that runs once its answer is written, told whether it
+// was.
+type afterAnswer func(isWritten bool)
+
+// writeAnswer sends the answer's line and says whether it was written whole.
+func (server *Server) writeAnswer(conn *net.UnixConn, answer rootapi.Answer) bool {
+	line, err := lineOfAnswer(answer)
 	if err != nil {
 		server.logger.Printf("answer not sent: %v", err)
-		return
+		return false
 	}
 	conn.SetWriteDeadline(time.Now().Add(server.requestTimeout))
 	if _, err := conn.Write(line); err != nil {
 		server.logger.Printf("answer not sent: %v", err)
+		return false
 	}
+	return true
 }
 
 // lineOfAnswer makes the one line of an answer. The parts of an answer are bounded each, so the
@@ -122,23 +148,39 @@ func lineOfAnswer(answer rootapi.Answer) ([]byte, error) {
 	return append(line, '\n'), err
 }
 
-func (server *Server) serveRequest(conn *net.UnixConn) rootapi.Answer {
+// serveRequest reads the caller's uid first: any but panel-web's and the update unit's is refused
+// before a byte is read. From the update unit, which runs as root, it takes read_root_version
+// alone, before any check or lock of an operation runs.
+func (server *Server) serveRequest(conn *net.UnixConn) (rootapi.Answer, afterAnswer) {
 	callerUid, err := server.system.PeerUid(conn)
 	if err != nil {
 		server.logger.Printf("refused a caller whose uid could not be read: %v", err)
-		return refusal(errCallerNotAllowed)
+		return refusal(errCallerNotAllowed), nil
 	}
-	if callerUid != server.allowedUid {
+	isUpdateUnit := callerUid == rootUid
+	if callerUid != server.allowedUid && !isUpdateUnit {
 		server.logger.Printf("refused a caller with uid %d", callerUid)
-		return refusal(errCallerNotAllowed)
+		return refusal(errCallerNotAllowed), nil
 	}
 	conn.SetReadDeadline(time.Now().Add(server.requestTimeout))
 	request, err := readRequest(conn)
 	if err != nil {
 		// %q keeps what the caller sent from writing log lines of its own.
 		server.logger.Printf("refused a request: %q", err)
-		return refusal(err)
+		return refusal(err), nil
 	}
+	if isUpdateUnit && request.Operation != rootapi.ReadRootVersion {
+		server.logger.Printf("refused %q from uid %d", request.Operation, callerUid)
+		return refusal(errCallerNotAllowed), nil
+	}
+	if request.Operation == rootapi.StagePanelUpdate {
+		return server.operateStagePanelUpdate(request)
+	}
+	return server.serveOperation(conn, request), nil
+}
+
+// serveOperation runs a request whose caller and line were taken.
+func (server *Server) serveOperation(conn *net.UnixConn, request rootapi.Request) rootapi.Answer {
 	if check, isHomeOperation := homeChecks[request.Operation]; isHomeOperation {
 		return server.serveHomeOperation(conn, request, check)
 	}
@@ -162,6 +204,18 @@ func (server *Server) serveRequest(conn *net.UnixConn) rootapi.Answer {
 	}
 	if request.Operation == rootapi.KeepServerCertificate {
 		return server.operateAfterCertbot(request)
+	}
+	if request.Operation == rootapi.WriteFirewall {
+		return server.operateFirewall(request)
+	}
+	if unit, startsAptUnit := aptUnitOperations[request.Operation]; startsAptUnit {
+		return server.operateAptUnit(request, unit)
+	}
+	if prepare, readsBeside := besideOperations[request.Operation]; readsBeside {
+		return server.operateBeside(request, prepare)
+	}
+	if request.Operation == rootapi.ReadBandwidth {
+		return server.serveReadBandwidth(conn, request)
 	}
 	return server.operateOneAtATime(request)
 }
@@ -235,6 +289,7 @@ type loggedNames struct {
 	Users    []string `json:"users"`
 	Mailbox  string   `json:"mailbox"`
 	Names    []string `json:"names"`
+	Version  string   `json:"version"`
 }
 
 // namesIn reads the names for the log line out of the fields of any operation. Fields that
@@ -264,6 +319,9 @@ func (names loggedNames) String() string {
 	}
 	if len(names.Names) > 0 {
 		text += fmt.Sprintf(" names %q", names.Names)
+	}
+	if names.Version != "" {
+		text += fmt.Sprintf(" version %q", names.Version)
 	}
 	return text
 }

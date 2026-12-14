@@ -56,6 +56,8 @@ func (site *site) addResellerRoutes(mux *http.ServeMux) {
 	mux.Handle("POST "+messageAllUsersPage.Path, site.at(accounts.LevelReseller, site.messageAllUsers))
 	site.resellerMessages().addRoutes(mux)
 	site.resellerSupport().addRoutes(mux)
+	site.addServicesRoutes(mux, accounts.LevelReseller)
+	site.addResellerStatisticsRoutes(mux)
 }
 
 // resellerMessageLinks is the group Messages of the home page. Contact server admin and the
@@ -85,22 +87,26 @@ func (site *site) resellerHome(w http.ResponseWriter, r *http.Request, actor acc
 		return
 	}
 	ownAddresses := slices.DeleteFunc(addresses, func(address ips.Address) bool { return address.Reseller != actor.Username })
+	figures, err := site.usage.Figures(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	used := figures.Of(actor.Username)
 	showInFrame(w, r, http.StatusOK, actor, accounts.LevelReseller, "level-home", Page{
 		Title:       ResellerLevel.Name,
 		Description: signedInAs(actor),
 		Content: Home{
 			Groups: []LinkGroup{
 				{Title: "Accounts", Links: []Link{createUserPage, usersPage, userPackagesPage, userPasswordsPage}},
-				{Title: "Your reseller account", Links: []Link{ipAssignmentPage, nameServersPage}},
+				{Title: "Your reseller account", Links: []Link{resellerStatisticsPage, ipAssignmentPage, nameServersPage, resellerServicesPage}},
 				{Title: "Messages", Links: site.resellerMessageLinks(actor)},
 			},
 			PanelTitle: "Your reseller account",
-			// Usage does not exist yet, so its limits stand alone where the drawing has "38 GB of
-			// 100 GB".
 			Figures: []Detail{
+				usageFigure("Bandwidth", used.Bandwidth, actor.Limits.BandwidthMB),
+				usageFigure("Disk space", used.Disk, actor.Limits.DiskSpaceMB),
 				figure("Users", countText(users)),
-				figure("Bandwidth", megabytesText(actor.Limits.BandwidthMB)),
-				figure("Disk space", megabytesText(actor.Limits.DiskSpaceMB)),
 				figure("Domains", usedOfLimit(domainCount, actor.Limits.Domains)),
 				figure("IP addresses", usedOfLimit(len(ownAddresses), actor.Limits.IPs)),
 			},

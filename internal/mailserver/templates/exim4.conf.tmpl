@@ -35,7 +35,7 @@ smtp_accept_max_per_host = 10
 message_size_limit = 50M
 ignore_bounce_errors_after = 2d
 timeout_frozen_after = 7d
-log_selector = +smtp_protocol_error +smtp_syntax_error +tls_certificate_verified
+log_selector = +smtp_protocol_error +smtp_syntax_error +tls_certificate_verified +received_recipients
 
 begin acl
 

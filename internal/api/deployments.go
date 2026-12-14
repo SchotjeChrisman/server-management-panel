@@ -54,7 +54,7 @@ func deploymentOf(run deployments.Run) deployment {
 func (api *handler) startDeployment(w http.ResponseWriter, r *http.Request) {
 	from := callerOf(r)
 	domain, owner, mayDeploy := api.deployableDomain(w, r, from)
-	if !mayDeploy {
+	if !mayDeploy || api.isRefusedForDisk(w, r, owner.Username) {
 		return
 	}
 	startedBy := activity.StartedByToken(from.owner.Username, from.token.Name)

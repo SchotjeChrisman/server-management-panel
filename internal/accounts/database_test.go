@@ -1,8 +1,11 @@
 package accounts
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
+	"fmt"
+	"os"
 	"path/filepath"
 	"testing"
 )
@@ -187,5 +190,53 @@ func TestUpgradeSchemaToBrokenOffLeavesTheFileAsItWas(t *testing.T) {
 	}
 	if version := userVersion(t, database); version != milestoneTwoVersion || hasTable(t, database, "domains") {
 		t.Errorf("the file reads version %d after a step that broke off, and has its table: %v", version, hasTable(t, database, "domains"))
+	}
+}
+
+func TestAFileOfANewerSchemaIsRefusedAndLeftAsItWas(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "panel.db")
+	database, err := OpenDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer := fmt.Sprintf("CREATE TABLE of_a_newer_panel (name TEXT) STRICT; PRAGMA user_version = %d", SchemaVersion+1)
+	if _, err := database.Exec(newer); err != nil {
+		t.Fatal(err)
+	}
+	database.Close()
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	database, err = OpenDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	want := fmt.Sprintf("The database is of schema %d, newer than this panel's %d: the panel that wrote it is newer than this one.", SchemaVersion+1, SchemaVersion)
+	if err := CheckSchemaNotNewer(ctx, database); err == nil || err.Error() != want {
+		t.Fatalf("a newer file: %v", err)
+	}
+	database.Close()
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, after) {
+		t.Error("the check changed the file")
+	}
+}
+
+func TestAFileOfThisSchemaOrOlderIsTaken(t *testing.T) {
+	database, _ := newMilestoneOneFile(t)
+	if err := CheckSchemaNotNewer(context.Background(), database); err != nil {
+		t.Error(err)
+	}
+	if _, err := database.Exec(fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckSchemaNotNewer(context.Background(), database); err != nil {
+		t.Error(err)
 	}
 }

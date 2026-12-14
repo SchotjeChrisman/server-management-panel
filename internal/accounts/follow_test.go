@@ -74,6 +74,48 @@ func TestAChangeIsFollowed(t *testing.T) {
 	wantFollowed("a refused suspension")
 }
 
+// Rule: an account about to be suspended, by a person or by the panel, is handed to the rest of
+// the panel before its mark is stored, so that a panel cut off between the two has closed the
+// door already; when that fails nothing is marked. Letting an account in hands on nothing.
+func TestAnAccountIsKeptOutBeforeItsMarkIsStored(t *testing.T) {
+	ctx := context.Background()
+	service, store, _ := newPopulatedService(t)
+	var keptOut []string
+	failure := errors.New("the root service did not answer")
+	service.CallBeforeKeepingOut(func(ctx context.Context, username string) error {
+		if get(t, store, username).Suspended {
+			t.Errorf("%s was marked suspended before it was kept out", username)
+		}
+		keptOut = append(keptOut, username)
+		if username == "carol" {
+			return failure
+		}
+		return nil
+	})
+
+	if err := service.Suspend(ctx, boss, LevelAdmin, []string{"hostco"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetSuspended(ctx, boss, LevelAdmin, "hostco", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetSuspended(ctx, boss, LevelAdmin, "webco", true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetSuspendedByPanel(ctx, "alice", true); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"hostco", "webco", "alice"}; !slices.Equal(keptOut, want) {
+		t.Errorf("kept out before the mark: %v, want %v", keptOut, want)
+	}
+	if _, err := service.SetSuspendedByPanel(ctx, "carol", true); !errors.Is(err, failure) {
+		t.Errorf("a suspension whose keeping out failed answered %v", err)
+	}
+	if get(t, store, "carol").Suspended {
+		t.Error("carol is marked suspended although she was not kept out")
+	}
+}
+
 // Rule: a change the rest of the panel could not follow is stored all the same, every account is
 // still handed on, and the answer says that the change is stored.
 func TestAChangeThatIsNotFollowedIsStored(t *testing.T) {

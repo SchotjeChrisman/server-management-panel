@@ -5,6 +5,7 @@
 //	panel-web [flags] set-password <username>   sets a password read from standard input
 //	panel-web [flags] set-hostname <name>       sets the name the panel answers under
 //	panel-web [flags] two-step-off <username>   turns off an account's two-step sign-in
+//	panel-web version                           prints its version, build moment and deploy number
 package main
 
 import (
@@ -19,6 +20,9 @@ import (
 	"net/http"
 	"net/netip"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"time"
 
 	"serverpanel/internal/accounts"
@@ -32,6 +36,7 @@ import (
 	"serverpanel/internal/deployments"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
+	"serverpanel/internal/firewall"
 	"serverpanel/internal/ftp"
 	"serverpanel/internal/gitservers"
 	"serverpanel/internal/ips"
@@ -39,15 +44,21 @@ import (
 	"serverpanel/internal/mail"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
+	"serverpanel/internal/osupdates"
+	"serverpanel/internal/panelupdate"
 	"serverpanel/internal/perlmodules"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/serverbackups"
+	"serverpanel/internal/serverlogs"
+	"serverpanel/internal/services"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sitelogs"
 	"serverpanel/internal/sites"
+	"serverpanel/internal/sshkeys"
 	"serverpanel/internal/steps"
 	"serverpanel/internal/tlscert"
+	"serverpanel/internal/usage"
 	"serverpanel/internal/version"
 	"serverpanel/internal/web"
 	"serverpanel/internal/welcome"
@@ -59,6 +70,9 @@ const (
 	setPasswordCommand   = "set-password"
 	setHostnameCommand   = "set-hostname"
 	twoStepOffCommand    = "two-step-off"
+	versionArgument      = "version"
+	// updateFolderName is the folder beside the database where the panel puts a release it fetched.
+	updateFolderName = "update"
 
 	// readTimeout bounds how long a visitor may take to send one request, so that a connection
 	// that sends nothing does not stay open for ever.
@@ -70,10 +84,20 @@ const (
 	timeBetweenCertificateLooks = time.Hour
 	// timeBetweenScheduleLooks is how often it looks whether a scheduled backup of the server is due.
 	timeBetweenScheduleLooks = time.Minute
+	// timeBetweenServerLooks is how often it looks at the server: whether a service went down.
+	timeBetweenServerLooks = time.Minute
+	// timeBetweenCountLooks is how often it looks whether a count of usage is due.
+	timeBetweenCountLooks = time.Minute
+	// timeBetweenPartitionLooks is how often it looks whether the partitions are due a check.
+	timeBetweenPartitionLooks = time.Hour
+	// firstPanelUpdateLook is how long after the start the panel first looks whether it updates
+	// itself automatically, and timeBetweenPanelUpdateLooks how often after that.
+	firstPanelUpdateLook        = time.Minute
+	timeBetweenPanelUpdateLooks = time.Hour
 )
 
 // What every package that keeps tables hands the steps that bring a database file up to date:
-// the tables that came with milestone 2, and those of milestones 3 to 9.
+// the tables that came with milestone 2, and those of milestones 3 to 10.
 var (
 	tableStatements = []string{
 		accounts.Schema, signin.Schema, settings.Schema, messages.Schema, welcome.Schema,
@@ -86,6 +110,7 @@ var (
 	milestoneSevenStatements = []string{mail.Schema, lostpassword.Schema}
 	milestoneEightStatements = []string{sites.CertificateSchema, certificates.Schema}
 	milestoneNineStatements  = []string{cronjobs.Schema, gitservers.Schema, deployments.Schema, apitokens.DeploySchema, backups.Schema, backups.DatabaseBackupsSchema, serverbackups.Schema}
+	milestoneTenStatements   = []string{services.Schema, firewall.Schema, sshkeys.Schema, usage.Schema, panelupdate.Schema, settings.LogBackupsAtLeastOneStep}
 )
 
 const (
@@ -96,6 +121,7 @@ const (
 	milestoneSeven = 7
 	milestoneEight = 8
 	milestoneNine  = 9
+	milestoneTen   = 10
 )
 
 // upgradeSchema brings a database file up to date, one milestone's step after the other.
@@ -121,7 +147,10 @@ func upgradeSchema(ctx context.Context, database *sql.DB) error {
 	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneEight, milestoneEightStatements...); err != nil {
 		return err
 	}
-	return accounts.UpgradeSchemaTo(ctx, database, milestoneNine, milestoneNineStatements...)
+	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneNine, milestoneNineStatements...); err != nil {
+		return err
+	}
+	return accounts.UpgradeSchemaTo(ctx, database, milestoneTen, milestoneTenStatements...)
 }
 
 // places is where the panel listens, where it reaches panel-root, where it keeps its files and
@@ -133,9 +162,15 @@ type places struct {
 	tlsFolder      string
 	siteLogsFolder string
 	panelPairFile  string
+	updateFolder   string
 }
 
 func main() {
+	// The version is printed before anything is opened: build.sh runs it on the machine it builds on.
+	if len(os.Args) == 2 && os.Args[1] == versionArgument {
+		fmt.Println(version.Line())
+		return
+	}
 	var where places
 	flag.StringVar(&where.listenAddress, "listen", defaultListenAddress, "address to serve the panel on, over HTTPS")
 	flag.StringVar(&where.setupCodePath, "setup-code", signin.SetupCodePath, "path of the file the setup code of first run is written to")
@@ -145,10 +180,14 @@ func main() {
 	flag.StringVar(&where.siteLogsFolder, "site-logs", rootapi.SiteLogsFolder, "folder the web server writes the logs of the sites to")
 	flag.StringVar(&where.panelPairFile, "panel-pair", rootapi.PanelPairFile, "path of the copy of the panel's own certificate and key that panel-root writes")
 	flag.Parse()
+	where.updateFolder = filepath.Join(filepath.Dir(*databasePath), updateFolderName)
 
 	ctx := context.Background()
 	database, err := accounts.OpenDatabase(*databasePath)
 	if err != nil {
+		log.Fatal(err)
+	}
+	if err := accounts.CheckSchemaNotNewer(ctx, database); err != nil {
 		log.Fatal(err)
 	}
 	store, err := accounts.NewStore(ctx, database)
@@ -186,9 +225,12 @@ func main() {
 }
 
 // serve answers requests over HTTPS until it fails. Beside that it brings the certificates, the
-// web server, the name server, the FTP server, the database server, the mail server and then the cron jobs in step once, sends the notifications that wait, and once a day it looks at what it also looks
+// web server, the name server, the FTP server, the database server, the mail server, the cron jobs, the firewall and then SSH in step once, sends the notifications that wait, and once a day it looks at what it also looks
 // at when it starts. After the start-up runs it looks at the certificates from Let's Encrypt once
-// an hour, and from the start once a minute whether a scheduled backup of the server is due.
+// an hour, and from the start once a minute whether a scheduled backup of the server is due,
+// whether a service went down, which blocks ran out and which FTP sign-ins failed, how many bytes
+// the network carried, and whether a count of usage is due, and once an hour whether the
+// partitions are due a check.
 func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service *accounts.Service, settingsStore *settings.Store, where places) error {
 	panel, err := newServer(ctx, database, store, service, settingsStore, where)
 	if err != nil {
@@ -213,11 +255,18 @@ func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service
 		panel.bringInStep(ctx, whatBringsDatabaseServerInStep, panel.databases.BringInStep)
 		panel.bringInStep(ctx, whatBringsMailServerInStep, panel.mail.BringInStep)
 		panel.bringInStep(ctx, whatBringsCronJobsInStep, panel.cronJobs.BringInStep)
+		panel.bringInStep(ctx, whatBringsFirewallInStep, panel.firewall.BringInStep)
+		panel.bringInStep(ctx, whatBringsSSHInStep, panel.sshKeys.BringInStep)
 		// Then the first look, which asks Let's Encrypt for the hostname as soon as the server
 		// has the pairs this run kept.
 		panel.lookAtCertificatesEveryHour(ctx)
 	}()
 	go panel.startScheduledBackupsWhenDue(ctx)
+	go panel.lookAtServerEveryMinute(ctx)
+	go panel.countUsageWhenDue(ctx)
+	go panel.lookAtPartitionsEveryHour(ctx)
+	go panel.panelUpdates.FollowFromStart(ctx, panel.updateAtStart)
+	go panel.lookForPanelUpdates(ctx)
 	go func() {
 		for range time.Tick(timeBetweenLooks) {
 			panel.lookAgain(ctx, settingsStore.Current().Hostnames())
@@ -248,9 +297,17 @@ type panel struct {
 	mail               *mail.Service
 	cronJobs           *cronjobs.Service
 	serverBackups      *serverbackups.Service
+	services           *services.Service
+	firewall           *firewall.Service
+	sshKeys            *sshkeys.Service
+	osUpdates          *osupdates.Service
+	usage              *usage.Service
+	panelUpdates       *panelupdate.Service
+	// updateAtStart is how the last update of the panel stood when this panel-web started.
+	updateAtStart rootapi.PanelUpdate
 }
 
-// What the Activity log calls the seven start-up runs.
+// What the Activity log calls the nine start-up runs.
 const (
 	whatBringsCertificatesInStep   = "Bring the certificates in step"
 	whatBringsWebServerInStep      = "Bring the web server in step"
@@ -259,12 +316,14 @@ const (
 	whatBringsDatabaseServerInStep = "Bring the database server in step"
 	whatBringsMailServerInStep     = "Bring the mail server in step"
 	whatBringsCronJobsInStep       = "Bring the cron jobs in step"
+	whatBringsFirewallInStep       = "Bring the firewall in step"
+	whatBringsSSHInStep            = "Bring SSH in step"
 )
 
 // bringInStep is what the panel does once when it starts, for the certificates, the web server, the name server,
-// the FTP server, the database server, the mail server and then the cron jobs: the root service gets what it is
+// the FTP server, the database server, the mail server, the cron jobs, the firewall and then SSH: the root service gets what it is
 // to hold, as one Activity entry with its steps. A failure is logged and the panel serves all the
-// same: the sites, the zones, FTP, the databases, the mail and the cron jobs answer as they did before.
+// same: the sites, the zones, FTP, the databases, the mail, the cron jobs, the firewall and SSH answer as they did before.
 func (panel *panel) bringInStep(ctx context.Context, what string, run func(ctx context.Context, watcher steps.Watcher) error) {
 	entry := activity.Entry{What: what, For: activity.ForServer, StartedBy: activity.StartedByPanel, Started: time.Now(), Result: activity.Failed}
 	watcher := panel.activity.Watch(func(string) activity.Entry { return entry })
@@ -332,6 +391,104 @@ func (panel *panel) startScheduledBackupsWhenDue(ctx context.Context) {
 	}
 }
 
+// lookAtServerEveryMinute is the look every 60 seconds: it tells the admins of a service that
+// went down, removes the blocks that ran out, blocks the addresses of failed FTP sign-ins, and
+// adds what the network carried to the month.
+func (panel *panel) lookAtServerEveryMinute(ctx context.Context) {
+	for range time.Tick(timeBetweenServerLooks) {
+		if err := panel.services.LookForDown(ctx); err != nil {
+			log.Printf("the look at the services failed: %v", err)
+		}
+		if err := panel.firewall.Look(ctx, panel.watchedAsPanelForServer); err != nil {
+			log.Printf("the look at the firewall failed: %v", err)
+		}
+		if err := panel.usage.LookAtNetwork(ctx); err != nil {
+			log.Printf("the look at the network counters failed: %v", err)
+		}
+	}
+}
+
+// countUsageWhenDue counts usage when the panel starts and looks once a minute after whether a
+// count is due: at 00:10 for the day that ended, and at the start for the days missed while the
+// panel was off. A count runs beside the looks, as it can take half an hour. After a count the
+// failed sign-ins older than they are kept go, and the admins who asked for it are told of the
+// security updates that wait.
+func (panel *panel) countUsageWhenDue(ctx context.Context) {
+	ticks := time.Tick(timeBetweenCountLooks)
+	for {
+		hasCounted, err := panel.usage.CountWhenDue(ctx, panel.watchedAsPanelForServer)
+		if err != nil {
+			log.Printf("the count of usage failed: %v", err)
+		}
+		if hasCounted {
+			if err := panel.firewall.RemoveOldFailures(ctx); err != nil {
+				log.Print(err)
+			}
+			panel.tellOfSecurityUpdates(ctx)
+		}
+		<-ticks
+	}
+}
+
+// tellOfSecurityUpdates tells the admins with the tick of the security updates that wait, when
+// any do. A server without the panel's units for updates has none to tell of.
+func (panel *panel) tellOfSecurityUpdates(ctx context.Context) {
+	updates, err := panel.osUpdates.Updates(ctx)
+	if osupdates.IsNotInstalled(err) {
+		return
+	}
+	if err != nil {
+		log.Printf("the waiting security updates were not read: %v", err)
+		return
+	}
+	if security := securityUpdatesIn(updates); security > 0 {
+		panel.notifications.TellOfSecurityUpdates(ctx, security)
+	}
+}
+
+// securityUpdatesIn counts the waiting updates that come from a security pocket.
+func securityUpdatesIn(updates rootapi.Updates) int {
+	count := 0
+	for _, update := range updates.Waiting {
+		if update.IsSecurity {
+			count++
+		}
+	}
+	return count
+}
+
+// lookAtPartitionsEveryHour is the look every hour: it checks the partitions when the period of
+// Server settings has passed since the last check, the first look included.
+func (panel *panel) lookAtPartitionsEveryHour(ctx context.Context) {
+	ticks := time.Tick(timeBetweenPartitionLooks)
+	for {
+		if err := panel.usage.CheckPartitionsWhenDue(ctx); err != nil {
+			log.Printf("the look at the partitions failed: %v", err)
+		}
+		<-ticks
+	}
+}
+
+// lookForPanelUpdates is the automatic look for panel updates: a minute after the start and then
+// once an hour.
+func (panel *panel) lookForPanelUpdates(ctx context.Context) {
+	time.Sleep(firstPanelUpdateLook)
+	ticks := time.Tick(timeBetweenPanelUpdateLooks)
+	for {
+		panel.panelUpdates.Look(ctx, func(what string) panelupdate.Watcher {
+			return panel.activity.Watch(func(string) activity.Entry {
+				return activity.Entry{What: what, For: activity.ForServer, StartedBy: activity.StartedByPanel}
+			})
+		})
+		<-ticks
+	}
+}
+
+// watchedAsPanelForServer is the watcher of a job about the whole server the panel starts by itself.
+func (panel *panel) watchedAsPanelForServer(what string) steps.Watcher {
+	return panel.watchedAsPanel(what, "")
+}
+
 // watchedAsPanel is the watcher of a job the panel starts by itself, for an account or, without
 // one, for the server.
 func (panel *panel) watchedAsPanel(what, username string) steps.Watcher {
@@ -347,10 +504,11 @@ func (panel *panel) watchedAsPanel(what, username string) steps.Watcher {
 // ready to listen, with what serve looks after.
 func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, service *accounts.Service, settingsStore *settings.Store, where places) (*panel, error) {
 	activityLog := activity.New(database, time.Now)
-	if err := tidyActivity(ctx, activityLog); err != nil {
+	rootService := rootapi.Client{SocketPath: where.socketPath}
+	updateAtStart := readUpdateAtStart(ctx, rootService)
+	if err := tidyActivity(ctx, activityLog, panelupdate.KeptEntry(updateAtStart)); err != nil {
 		return nil, err
 	}
-	rootService := rootapi.Client{SocketPath: where.socketPath}
 	hasDomains := func(ctx context.Context) (bool, error) { return sites.AnyExists(ctx, database) }
 	nameServers := func(ctx context.Context) (map[string]string, error) { return dns.NamesByAddress(ctx, database) }
 	addresses := ips.New(database, store, rootService, net.InterfaceAddrs, hasDomains, nameServers)
@@ -364,6 +522,7 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	domains.UseMail(mailService)
 	zones.CallToFollowRecords(mailService.RecordsChanged)
 	cronJobs := cronjobs.New(database, store, rootService, time.Now)
+	sshKeys := sshkeys.New(database, store, rootService, settingsStore, time.Now)
 	gitServers := gitservers.New(database, rootService, time.Now)
 	deploymentService := deployments.New(database, store, rootService, gitServers, time.Now)
 	// A deployment that read "running" lost the panel that waited for it; a deploy unit that
@@ -379,7 +538,8 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	// still has the domains its anonymous FTP is on, and the sites, whose mail leaves with them,
 	// before the address they answer on. The databases go last, directly before the system user,
 	// whose delete the root service refuses while MariaDB holds anything under the account's
-	// prefix, as it does while the mail servers hold a domain of the account.
+	// prefix, as it does while the mail servers hold a domain of the account. Its SSH keys are
+	// only rows; the root service removes its key file with the system user.
 	service.CallBeforeDelete(func(ctx context.Context, username string) error {
 		if err := cronJobs.RemoveCrontabOf(ctx, username); err != nil {
 			return err
@@ -393,15 +553,21 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		if err := addresses.Release(ctx, username); err != nil {
 			return err
 		}
-		return databaseService.RemoveAllOf(ctx, username)
+		if err := databaseService.RemoveAllOf(ctx, username); err != nil {
+			return err
+		}
+		return sshKeys.RemoveKeysOf(ctx, username)
 	})
+	service.CallBeforeKeepingOut(sshKeys.LockBeforeKeptOut)
 	// Each part follows also when the one before did not: a kept-out account must lose its FTP,
-	// its database users, its mail and its crontab, and have what it still runs ended, last, so
-	// that a client that is cut off finds every sign-in closed already and no cron job starts after.
+	// its database users, its mail, its crontab and its shell, have its system user locked, and
+	// have what it still runs ended, last, so that a client that is cut off finds every sign-in
+	// and SSH closed already and no cron job starts after.
 	service.CallAfterChange(func(ctx context.Context, username string) error {
 		return errors.Join(
 			domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username), databaseService.FollowAccount(ctx, username),
-			mailService.FollowAccount(ctx, username), cronJobs.FollowAccount(ctx, username), ftpAccounts.EndProcessesOf(ctx, username),
+			mailService.FollowAccount(ctx, username), cronJobs.FollowAccount(ctx, username), sshKeys.FollowAccount(ctx, username),
+			ftpAccounts.EndProcessesOf(ctx, username),
 		)
 	})
 	// Before first run is looked at: an admin that was not finished must not keep first run closed.
@@ -425,6 +591,7 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		return nil, fmt.Errorf("clear away the accounts that were not finished: %w", err)
 	}
 	sessions := signin.NewSessions(database, store, settingsStore, time.Now)
+	serverFirewall := firewall.New(database, rootService, settingsStore, panelPortOf(where.listenAddress), serverAddressesOf(addresses), sessions.ForgetAddress, time.Now)
 	firstRun := signin.NewFirstRun(store, service, where.setupCodePath)
 	isOpen, err := firstRun.Start(ctx)
 	if err != nil {
@@ -456,6 +623,29 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	messageSystem := messages.New(database, store, time.Now)
 	messageSystem.CallToMailCopies(mailService.Send, panelAddressOf(settingsStore, where.listenAddress))
 	lostPasswords := lostpassword.New(database, store, settingsStore, service.ResetPassword, mailService.Send, time.Now)
+	isTellingAdminsOfDownServices := func() bool { return settingsStore.Current().IsOn(settings.NotifyAdminsOfDownService) }
+	serverServices := services.New(database, rootService, services.Machine{Files: os.DirFS("/"), Processors: runtime.NumCPU()},
+		isTellingAdminsOfDownServices, messageSystem.SendFromServerToAdmins, time.Now)
+	usageCount := usage.New(database, store, rootService, usage.Reach{
+		NameOwners:            nameOwnersOf(domains),
+		DatabaseBytes:         databaseService.BytesOf,
+		NetworkInterface:      networkInterfaceOf(addresses),
+		Machine:               os.DirFS("/"),
+		SetSuspended:          suspendedByPanel(service, store, activityLog),
+		SendMessage:           messageSystem.SendFromServer,
+		TellAdmins:            messageSystem.SendFromServerToAdmins,
+		SendMail:              mailWhenServerSends(mailService),
+		IsSuspendingResellers: func() bool { return settingsStore.Current().IsOn(settings.SuspendResellerOverBandwidth) },
+		IsOverselling:         func() bool { return settingsStore.Current().IsOn(settings.Overselling) },
+		PartitionWarning:      partitionWarningOf(settingsStore),
+	}, time.Now)
+	backupService.CallToReadDiskSpace(usageCount.DiskBytesOf)
+	service.CallOnSuspensionByPerson(usageCount.NoteSuspensionByPerson)
+	service.CallToCheckHandingOut(usageCount.CheckHandingOut)
+	osUpdates := osupdates.New(rootService, os.DirFS("/run"), time.Now)
+	panelUpdates := newPanelUpdates(database, rootService, activityLog, settingsStore, messageSystem, where.updateFolder)
+	diskGuard := api.DiskGuard{RouteAddsData: web.RouteAddsData, IsOverDiskLimit: usageCount.IsOverDiskLimit}
+	apiHandler := api.NewHandler(service, tokens, sessions, activityLog, domains, deploymentService, diskGuard, time.Now)
 	server := &http.Server{
 		Addr: where.listenAddress,
 		Handler: web.NewHandler(web.Parts{
@@ -483,7 +673,14 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			LostPassword:    lostPasswords,
 			SiteLogs:        sitelogs.Folder{Path: where.siteLogsFolder, Zone: time.Local},
 			PerlModules:     perlmodules.New(perlmodules.LibraryFolders, time.Now),
-			API:             api.NewHandler(service, tokens, sessions, activityLog, domains, deploymentService, time.Now),
+			Services:        serverServices,
+			Firewall:        serverFirewall,
+			SSHKeys:         sshKeys,
+			OSUpdates:       osUpdates,
+			ServerLogs:      serverlogs.New(rootService),
+			PanelUpdates:    panelUpdates,
+			Usage:           usageCount,
+			API:             apiHandler,
 			KeepCertificate: tlsCertificates.KeepSelfSigned,
 			Certificates:    serverCertificates,
 			Now:             time.Now,
@@ -493,11 +690,58 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		// Certificates stays empty, so the choice is made anew for every connection.
 		TLSConfig: &tls.Config{GetCertificate: tlsCertificates.Choose},
 	}
-	return &panel{
+	running := &panel{
 		server: server, certificates: tlsCertificates, serverCertificates: serverCertificates, activity: activityLog, notifications: notifications, lostPasswords: lostPasswords, sessions: sessions,
 		sites: domains, zones: zones, ftp: ftpAccounts, databases: databaseService, mail: mailService, cronJobs: cronJobs,
-		serverBackups: serverBackups,
-	}, nil
+		serverBackups: serverBackups, services: serverServices, firewall: serverFirewall, sshKeys: sshKeys, osUpdates: osUpdates, usage: usageCount,
+		panelUpdates: panelUpdates, updateAtStart: updateAtStart,
+	}
+	// The brake tells of a failure while sign-ins wait for it, so the firewall stores it and
+	// blocks beside them.
+	sessions.CallOnAddressFailure(func(failure signin.AddressFailure) {
+		go func() {
+			err := serverFirewall.NotePanelFailure(ctx, failure.Address, failure.Moment, failure.BlockedUntil, running.watchedAsPanelForServer)
+			if err != nil {
+				log.Printf("a failed panel sign-in from %s was not noted by the firewall: %v", failure.Address, err)
+			}
+		}()
+	})
+	return running, nil
+}
+
+// panelPortOf returns the port of the address the panel listens on, which its firewall keeps open.
+func panelPortOf(listenAddress string) int {
+	// The panel does not serve at all with a listen address that has no port.
+	_, portText, _ := net.SplitHostPort(listenAddress)
+	port, _ := strconv.Atoi(portText)
+	return port
+}
+
+// serverAddressesOf returns the addresses the server carries: those of the panel's address list
+// and those of the network interfaces.
+func serverAddressesOf(addresses *ips.Service) firewall.ServerAddresses {
+	return func(ctx context.Context) ([]netip.Addr, error) {
+		listed, err := addresses.Addresses(ctx)
+		if err != nil {
+			return nil, err
+		}
+		interfaces, err := net.InterfaceAddrs()
+		if err != nil {
+			return nil, fmt.Errorf("read the addresses of the network interfaces: %w", err)
+		}
+		var carried []netip.Addr
+		for _, text := range listed {
+			if address, err := netip.ParseAddr(text); err == nil {
+				carried = append(carried, address)
+			}
+		}
+		for _, interfaceAddress := range interfaces {
+			if prefix, err := netip.ParsePrefix(interfaceAddress.String()); err == nil {
+				carried = append(carried, prefix.Addr())
+			}
+		}
+		return carried, nil
+	}
 }
 
 // panelAddressOf returns where accounts sign in, for the mail the panel sends: the hostname with
@@ -521,10 +765,11 @@ func lookUpIPv4(ctx context.Context, name string) ([]netip.Addr, error) {
 }
 
 // tidyActivity is what the start of the panel does to the Activity log: whatever was still
-// running when the panel last stopped did not finish, and entries older than the log keeps
+// running when the panel last stopped did not finish, but for the update of the panel the update
+// unit's result names, which is closed from that result; and entries older than the log keeps
 // them go.
-func tidyActivity(ctx context.Context, activityLog *activity.Log) error {
-	if err := activityLog.FailRunning(ctx); err != nil {
+func tidyActivity(ctx context.Context, activityLog *activity.Log, keptUpdate int64) error {
+	if err := activityLog.FailRunningExcept(ctx, keptUpdate); err != nil {
 		return err
 	}
 	return activityLog.RemoveOld(ctx)

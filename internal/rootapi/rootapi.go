@@ -155,6 +155,33 @@ const (
 	RemoveStored     Operation = "remove_stored"
 	// RemoveRun removes a run of the server's backups from the server's own folder.
 	RemoveRun Operation = "remove_run"
+
+	// The operations of server care and usage: the firewall (firewall.go), operating-system
+	// updates (osupdates.go), SSH (sshaccess.go), the services and panel-root's version
+	// (services.go), the logs (serverlogs.go), and what the accounts used (usage.go).
+	WriteFirewall         Operation = "write_firewall"
+	ReadFTPSignInFailures Operation = "read_ftp_sign_in_failures"
+	ReadUpdates           Operation = "read_updates"
+	RefreshUpdates        Operation = "refresh_updates"
+	InstallUpdates        Operation = "install_updates"
+	WriteAutomaticUpdates Operation = "write_automatic_updates"
+	RestartServer         Operation = "restart_server"
+	ReadSSH               Operation = "read_ssh"
+	WriteSSHServer        Operation = "write_ssh_server"
+	WriteRootKeys         Operation = "write_root_keys"
+	WriteAccountSSH       Operation = "write_account_ssh"
+	LockSystemUser        Operation = "lock_system_user"
+	ReadServices          Operation = "read_services"
+	ControlService        Operation = "control_service"
+	ReadRootVersion       Operation = "read_root_version"
+	ReadLog               Operation = "read_log"
+	ReadBandwidth         Operation = "read_bandwidth"
+	CountDiskUsage        Operation = "count_disk_usage"
+	ReadFileSystems       Operation = "read_file_systems"
+
+	// The operations of Panel updates (panelupdate.go).
+	StagePanelUpdate Operation = "stage_panel_update"
+	ReadPanelUpdate  Operation = "read_panel_update"
 )
 
 // Request is one line of JSON from the web part. Fields holds the fields of that one operation

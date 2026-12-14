@@ -110,7 +110,8 @@ func prefersDark(r *http.Request) bool {
 
 // at guards a route of a level: the handler runs only for a session whose account has that level.
 // A visitor without a session is sent to sign in; an account without the level is refused.
-// What a POST does is written to the Activity log (activitylog.go).
+// A POST at User level passes the guard of the disk space limit (diskguard.go), and what a POST
+// does is written to the Activity log (activitylog.go).
 func (site *site) at(level accounts.Level, handler levelHandler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		session, err := site.sessions.Session(r.Context(), sessionToken(r), r.RemoteAddr)
@@ -135,6 +136,9 @@ func (site *site) at(level accounts.Level, handler levelHandler) http.Handler {
 		ctx = context.WithValue(ctx, appearanceKey{}, isDark)
 		ctx = context.WithValue(ctx, waitingKey{}, site.waitingCountOf(r, session.Account))
 		if r.Method == http.MethodPost {
+			if level == accounts.LevelUser && site.isRefusedForDisk(w, r.WithContext(ctx), session.Account) {
+				return
+			}
 			site.recorded(w, r.WithContext(ctx), session, handler)
 			return
 		}

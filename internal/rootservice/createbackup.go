@@ -66,9 +66,6 @@ func (job *job) checkBackup(fields rootapi.CreateBackupFields) (checkedBackup, e
 	if err != nil {
 		return checkedBackup{}, err
 	}
-	if err := checkRange("max_home_bytes", fields.MaxHomeBytes, 0, rootapi.MaxHomeBytes); err != nil {
-		return checkedBackup{}, err
-	}
 	return checkedBackup{username: fields.Username, account: account, fields: fields, databases: databases}, nil
 }
 

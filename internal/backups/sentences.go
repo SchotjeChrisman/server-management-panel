@@ -16,7 +16,6 @@ import (
 const (
 	stoppedSentence     = "The backup was stopped."
 	keyGoneSentence     = "Backups are not possible until the administrator has repaired this server's key file."
-	unmeasuredSentence  = "The disk usage could not be measured."
 	lowSpaceSentence    = "Less than 10 % of the disk is free."
 	diskFullSentence    = "The disk is full."
 	noAnswerSentence    = "The panel did not hear back from the root service."
@@ -51,8 +50,6 @@ func sentenceForCode(code string) string {
 		return ErrBusy.Error()
 	case rootapi.CodeKeyGone:
 		return keyGoneSentence
-	case rootapi.CodeUnmeasured:
-		return unmeasuredSentence
 	case rootapi.CodeLowSpace:
 		return lowSpaceSentence
 	case rootapi.CodeDiskFull:
@@ -67,16 +64,6 @@ func sentenceForCode(code string) string {
 		return endedSentence
 	}
 	return notTakenSentence
-}
-
-// withThreshold turns the copy's over_threshold into the sentence with the percent of 023 the
-// job was started with.
-func withThreshold(err error, percent int) error {
-	var refused *rootapi.RefusedError
-	if errors.As(err, &refused) && refused.Reason == rootapi.CodeOverThreshold {
-		return &OverThresholdError{Percent: percent}
-	}
-	return err
 }
 
 // outputOf is the line an entry's output gets for a step that ended with err.

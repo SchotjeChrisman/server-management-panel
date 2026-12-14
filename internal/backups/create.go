@@ -45,8 +45,7 @@ func (service *Service) Create(ctx context.Context, session Session, parts []str
 		return err
 	}
 	percent := current.Number(settings.BackupMaxDiskUsagePercent)
-	maxBytes, err := maxHomeBytes(owner, actingRole, percent)
-	if err != nil {
+	if err := service.checkThreshold(ctx, owner, actingRole, percent); err != nil {
 		return err
 	}
 
@@ -65,7 +64,7 @@ func (service *Service) Create(ctx context.Context, session Session, parts []str
 	// The job's connection to the root service outlives the page's request.
 	jobContext := context.WithoutCancel(ctx)
 	watcher.Begin(ctx, owner.Username, []string{StepReadSettings, StepWriteBackup})
-	run, err := service.startBackup(jobContext, owner.Username, ticked, maxBytes, watcher)
+	run, err := service.startBackup(jobContext, owner.Username, ticked, watcher)
 	if errors.Is(err, ErrBusy) {
 		return err
 	}
@@ -75,7 +74,6 @@ func (service *Service) Create(ctx context.Context, session Session, parts []str
 	if err := service.storeJob(ctx, owner.Username, Job{Kind: KindBackup, State: Running, Started: started}); err != nil {
 		return err
 	}
-	run.percent = percent
 	service.running.Add(1)
 	go service.finishInBackground(jobContext, owner.Username, started, run, watcher)
 	return nil
@@ -106,16 +104,14 @@ type startedBackup struct {
 	hasDatabases bool
 	// databases are the databases the root service was asked to dump.
 	databases []string
-	// percent is 023's threshold the job was started with, for the sentence of over_threshold.
-	percent int
 }
 
 // startBackup runs the first step and starts the second. A step that fails ends the entry.
-func (service *Service) startBackup(ctx context.Context, username string, parts []string, maxBytes int64, watcher Watcher) (startedBackup, error) {
+func (service *Service) startBackup(ctx context.Context, username string, parts []string, watcher Watcher) (startedBackup, error) {
 	if !watcher.StepStarts(ctx, positionReadSettings) {
 		return startedBackup{}, errStopped
 	}
-	fields := rootapi.CreateBackupFields{Username: username, Destination: rootapi.DestinationHome, Parts: parts, MaxHomeBytes: maxBytes}
+	fields := rootapi.CreateBackupFields{Username: username, Destination: rootapi.DestinationHome, Parts: parts}
 	started, err := service.writeManifest(ctx, &fields)
 	if err != nil {
 		watcher.StepEnded(ctx, positionReadSettings, []string{sentenceFor(err)}, true)

@@ -139,12 +139,12 @@ func TestPackageListSortsLimitsByNumber(t *testing.T) {
 	for name, diskSpace := range map[string]string{"Tiny": "900", "Huge": "20000", "Open": ""} {
 		wantRedirect(t, asHostco.post("/reseller/user-packages/add", with(packageFields(name), "disk_space", diskSpace)), "/reseller/user-packages?notice=package-added")
 	}
-	// Standard has 5000 MB and Starter no limit. Packages with the same limit keep the order of
-	// the plain list, which is that of their names.
+	// Standard and Starter have 5000 MB. Packages with the same limit keep the order of the plain
+	// list, which is that of their names.
 	rising := asHostco.get("/reseller/user-packages?sort=disk_space").Body.String()
-	wantInOrder(t, rising, rowOf("Tiny"), rowOf("Standard"), rowOf("Huge"), rowOf("Open"), rowOf("Starter"))
+	wantInOrder(t, rising, rowOf("Tiny"), rowOf("Standard"), rowOf("Starter"), rowOf("Huge"), rowOf("Open"))
 	falling := asHostco.get("/reseller/user-packages?sort=disk_space&desc=1").Body.String()
-	wantInOrder(t, falling, rowOf("Open"), rowOf("Starter"), rowOf("Huge"), rowOf("Standard"), rowOf("Tiny"))
+	wantInOrder(t, falling, rowOf("Open"), rowOf("Huge"), rowOf("Standard"), rowOf("Starter"), rowOf("Tiny"))
 }
 
 func TestCompareLimits(t *testing.T) {

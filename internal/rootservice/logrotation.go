@@ -9,7 +9,7 @@ import (
 
 // The same bounds as Administrator settings' "Apache log backups to keep".
 const (
-	minLogBackups = 0
+	minLogBackups = 1
 	maxLogBackups = 99
 )
 

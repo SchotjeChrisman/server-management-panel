@@ -19,6 +19,7 @@ import (
 	"serverpanel/internal/deployments"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
+	"serverpanel/internal/firewall"
 	"serverpanel/internal/ftp"
 	"serverpanel/internal/gitservers"
 	"serverpanel/internal/ips"
@@ -26,12 +27,18 @@ import (
 	"serverpanel/internal/mail"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
+	"serverpanel/internal/osupdates"
+	"serverpanel/internal/panelupdate"
 	"serverpanel/internal/perlmodules"
 	"serverpanel/internal/serverbackups"
+	"serverpanel/internal/serverlogs"
+	"serverpanel/internal/services"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sitelogs"
 	"serverpanel/internal/sites"
+	"serverpanel/internal/sshkeys"
+	"serverpanel/internal/usage"
 	"serverpanel/internal/welcome"
 )
 
@@ -64,6 +71,20 @@ type Parts struct {
 	SiteLogs sitelogs.Folder
 	// PerlModules lists the Perl modules the server has.
 	PerlModules *perlmodules.List
+	// Services reads and controls the server's services and reads the figures of the machine.
+	Services *services.Service
+	// Firewall keeps the firewall the panel writes, its rules and its blocks.
+	Firewall *firewall.Service
+	// SSHKeys keeps the SSH keys of root and the accounts and the switch of password logins.
+	SSHKeys *sshkeys.Service
+	// OSUpdates reads and installs the operating system's updates and restarts the server.
+	OSUpdates *osupdates.Service
+	// ServerLogs reads the server's logs.
+	ServerLogs *serverlogs.Reader
+	// PanelUpdates checks for releases of the panel and updates it.
+	PanelUpdates *panelupdate.Service
+	// Usage keeps what the accounts used: bandwidth, disk space, the network and the file systems.
+	Usage *usage.Service
 	// API answers everything under /api/, behind the same guards as the pages.
 	API http.Handler
 	// KeepCertificate sees to it that the panel's own certificate is one for these names. The
@@ -104,6 +125,13 @@ type site struct {
 	lostPassword    *lostpassword.Service
 	siteLogs        sitelogs.Folder
 	perlModules     *perlmodules.List
+	services        *services.Service
+	firewall        *firewall.Service
+	sshKeys         *sshkeys.Service
+	osUpdates       *osupdates.Service
+	serverLogs      *serverlogs.Reader
+	panelUpdates    *panelupdate.Service
+	usage           *usage.Service
 	keepCertificate func(hostnames []string) error
 	certificates    *certificates.Service
 	now             func() time.Time
@@ -119,7 +147,7 @@ func NewHandler(parts Parts) http.Handler {
 	site := &site{
 		accounts: parts.Accounts, sessions: parts.Sessions, firstRun: parts.FirstRun, settings: parts.Settings,
 		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity, tokens: parts.Tokens,
-		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, databases: parts.Databases, mail: parts.Mail, cronJobs: parts.CronJobs, gitServers: parts.GitServers, deployments: parts.Deployments, backups: parts.Backups, serverBackups: parts.ServerBackups, lostPassword: parts.LostPassword, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules,
+		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, databases: parts.Databases, mail: parts.Mail, cronJobs: parts.CronJobs, gitServers: parts.GitServers, deployments: parts.Deployments, backups: parts.Backups, serverBackups: parts.ServerBackups, lostPassword: parts.LostPassword, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules, services: parts.Services, firewall: parts.Firewall, sshKeys: parts.SSHKeys, osUpdates: parts.OSUpdates, serverLogs: parts.ServerLogs, usage: parts.Usage, panelUpdates: parts.PanelUpdates,
 		keepCertificate: parts.KeepCertificate, certificates: parts.Certificates, now: parts.Now, setupCodePath: parts.SetupCodePath,
 	}
 	mux := http.NewServeMux()

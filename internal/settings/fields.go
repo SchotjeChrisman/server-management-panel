@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 
+	"serverpanel/internal/releaserules"
 	"serverpanel/internal/siterules"
 )
 
@@ -19,7 +20,10 @@ const (
 	SuspendResellerOverBandwidth Key = "suspend_reseller_over_bandwidth"
 	ResellersBackUpUsers         Key = "resellers_back_up_users"
 	UpdatePanelAutomatically     Key = "update_panel_automatically"
-	BackupMaxDiskUsagePercent    Key = "backup_max_disk_usage_percent"
+	// ReleaseChannel is the channel whose releases the panel offers and installs: Stable,
+	// Testing or Rolling.
+	ReleaseChannel            Key = "release_channel"
+	BackupMaxDiskUsagePercent Key = "backup_max_disk_usage_percent"
 )
 
 // The second card, "Server settings".
@@ -63,6 +67,16 @@ const (
 // under the new name.
 const PreviousHostname Key = "previous_hostname"
 
+// FirewallOn is on no card: Firewall (028) turns it on and off, and package firewall stores it
+// once the server has loaded the matching rules. It is off on a fresh install, so that installing
+// the panel never closes a port by itself.
+const FirewallOn Key = "firewall_on"
+
+// SSHPasswordLogins is on no card: the switch of SSH keys (030) sets it, and package sshkeys
+// stores it once the SSH server has taken it. It is empty until then, and the panel leaves the
+// SSH server's own setting alone; otherwise it is one of rootapi's words "on" and "off".
+const SSHPasswordLogins Key = "ssh_password_logins"
+
 // Card is one form of settings: one of the two of Administrator settings, or the one of PHP
 // versions. A save writes all fields of its card or none.
 type Card string
@@ -103,6 +117,7 @@ var fields = []field{
 	{key: SuspendResellerOverBandwidth, card: CardAdministrator, fallback: tickOff},
 	{key: ResellersBackUpUsers, card: CardAdministrator, fallback: tickOn},
 	{key: UpdatePanelAutomatically, card: CardAdministrator, fallback: tickOff},
+	{key: ReleaseChannel, card: CardAdministrator, fallback: releaserules.Stable, check: oneOf(releaserules.Channels...)},
 	{key: BackupMaxDiskUsagePercent, card: CardAdministrator, fallback: "60", check: numberFrom(0, 100)},
 
 	{key: Hostname, card: CardServer, fallback: "", check: hostnameOrNothing},
@@ -111,7 +126,7 @@ var fields = []field{
 	{key: TimeoutSeconds, card: CardServer, fallback: "20", check: numberFrom(1, 3600)},
 	{key: SessionTimeoutMinutes, card: CardServer, fallback: "60", check: numberFrom(5, 1440)},
 	{key: MaxUploadBytes, card: CardServer, fallback: "10485760", check: numberFrom(1, 2147483647)},
-	{key: ApacheLogBackups, card: CardServer, fallback: "3", check: numberFrom(0, 99)},
+	{key: ApacheLogBackups, card: CardServer, fallback: "3", check: numberFrom(1, 99)},
 	{key: LostPasswordRecovery, card: CardServer, fallback: tickOn},
 	{key: FailedSignInsBeforeBlock, card: CardServer, fallback: "10", check: numberFrom(3, 100)},
 	{key: NeverBlockLoopback, card: CardServer, fallback: tickOff},
@@ -130,6 +145,8 @@ var fields = []field{
 	{key: BackupStorage, card: CardSchedule, fallback: "1", check: numberFrom(1, 2147483647)},
 
 	{key: PreviousHostname, fallback: "", check: hostnameOrNothing},
+	{key: FirewallOn, fallback: tickOff},
+	{key: SSHPasswordLogins, fallback: "", check: oneOf("", tickOn, tickOff)},
 }
 
 func (field field) isTick() bool {

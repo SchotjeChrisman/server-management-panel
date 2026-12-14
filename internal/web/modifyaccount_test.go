@@ -36,18 +36,18 @@ func TestOneAccountPage(t *testing.T) {
 
 	reseller := panel.visitorAs("second").get("/admin/resellers/hostco").Body.String()
 	wantAll(t, reseller, `<h1 class="pf-v6-c-title pf-m-2xl" id="page-title">hostco</h1>`,
-		resellerPackage, "hostco@example.com", "100000 MB", "Unlimited", "Active",
+		resellerPackage, "hostco@example.com", detailOf("Bandwidth", "0 MB"), detailOf("Disk usage", "0 MB of 97.6 GB"), "Active",
 		`href="/admin/resellers/hostco/modify"`, "Modify reseller hostco", `href="/admin/resellers" class="pf-v6-c-breadcrumb__link"`)
 
 	asHostco := panel.visitorAs("hostco")
 	user := asHostco.get("/reseller/users/alice").Body.String()
-	wantAll(t, user, userPackage, "alice@example.com", "5000 MB", "Active",
+	wantAll(t, user, userPackage, "alice@example.com", detailOf("Disk usage", "0 MB of 4.8 GB"), "Active",
 		`href="/reseller/users/alice/modify"`, "Modify user alice", `href="/reseller/users" class="pf-v6-c-breadcrumb__link"`)
 
 	wantRedirect(t, asHostco.post("/reseller/users/suspend", url.Values{"ticked": {"alice"}}), "/reseller/users?notice=accounts-suspended")
 	wantRedirect(t, asHostco.post("/reseller/users/alice/modify", limitValues()), "/reseller/users/alice?notice=account-modified")
 	changed := asHostco.get("/reseller/users/alice").Body.String()
-	wantAll(t, changed, handSetLimits, "50000 MB", "Suspended")
+	wantAll(t, changed, handSetLimits, detailOf("Bandwidth", "0 MB of 48.8 GB"), "Suspended")
 	wantNone(t, changed, userPackage)
 }
 

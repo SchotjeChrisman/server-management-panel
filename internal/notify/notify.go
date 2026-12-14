@@ -1,6 +1,6 @@
 // Package notify holds the notifications of admins: what each admin wants to be told and where,
-// and the webhook and the e-mail that tell it. Only two things are sent yet: a test, and a sign-in
-// to an admin account from a new device.
+// and the webhook and the e-mail that tell it. Three things are sent yet: a test, a sign-in to an
+// admin account from a new device, and the security updates that wait on the server.
 //
 // Where what is:
 //
@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"log"
 	"net/netip"
+	"strconv"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/settings"
@@ -43,7 +44,7 @@ CREATE TABLE notification_settings (
 const FieldWebhookAddress = "webhook_address"
 
 // Settings is what one admin wants to be told, and where. All of it is stored; the ticks about
-// alerts and updates do nothing yet.
+// alerts do nothing yet.
 type Settings struct {
 	EmailOn        bool
 	WebhookOn      bool
@@ -223,18 +224,45 @@ func (service *Service) Run(ctx context.Context) {
 			if ctx.Err() != nil {
 				return
 			}
-			service.tellAdminsOfSignIn(ctx, waiting)
+			service.tellAdmins(ctx, waiting, tickNewDeviceSignIns)
 		}
 	}
 }
 
-// tellAdminsOfSignIn sends one notification to every admin with that tick and the webhook on,
-// and mails it to every admin with that tick and the e-mail on. What is not delivered is written
-// to the log, with the admin's name and not the address: the address of a topic can be all that
+// TellOfSecurityUpdates tells every admin with the tick "Security updates are waiting" that
+// this many security updates wait on the server, the ways it switched on. It waits for the
+// answers; the count at 00:10 calls it.
+func (service *Service) TellOfSecurityUpdates(ctx context.Context, count int) {
+	server := service.settings.Current().Text(settings.Hostname)
+	if server == "" {
+		server = "the server"
+	}
+	waiting := notification{title: "Security updates are waiting", line: strconv.Itoa(count) + " security updates are waiting on " + server + "."}
+	if count == 1 {
+		waiting.line = "1 security update is waiting on " + server + "."
+	}
+	service.tellAdmins(ctx, waiting, tickSecurityUpdates)
+}
+
+// tick is one tick of what an admin wants to be told: its column, and what an admin who never
+// saved the page has.
+type tick struct {
+	column       string
+	beforeSaving bool
+}
+
+var (
+	tickNewDeviceSignIns = tick{column: "new_device_sign_ins", beforeSaving: settingsBeforeSaving.NewDeviceSignIns}
+	tickSecurityUpdates  = tick{column: "security_updates", beforeSaving: settingsBeforeSaving.SecurityUpdates}
+)
+
+// tellAdmins sends one notification to every admin with the tick and the webhook on, and mails
+// it to every admin with the tick and the e-mail on. What is not delivered is written to the
+// log, with the admin's name and not the address: the address of a topic can be all that
 // guards it.
-func (service *Service) tellAdminsOfSignIn(ctx context.Context, waiting notification) {
-	service.mailAdminsOfSignIn(ctx, waiting)
-	receivers, err := service.signInReceivers(ctx)
+func (service *Service) tellAdmins(ctx context.Context, waiting notification, about tick) {
+	service.mailAdmins(ctx, waiting, about)
+	receivers, err := service.webhookReceivers(ctx, about)
 	if err != nil {
 		log.Printf("a notification was not sent: %v", err)
 		return
@@ -250,12 +278,12 @@ func (service *Service) tellAdminsOfSignIn(ctx context.Context, waiting notifica
 	}
 }
 
-// mailAdminsOfSignIn mails one notification to every admin that wants it by e-mail.
-func (service *Service) mailAdminsOfSignIn(ctx context.Context, waiting notification) {
+// mailAdmins mails one notification to every admin with the tick that wants it by e-mail.
+func (service *Service) mailAdmins(ctx context.Context, waiting notification, about tick) {
 	if service.sendMail == nil {
 		return
 	}
-	receivers, err := service.signInMailReceivers(ctx)
+	receivers, err := service.mailReceivers(ctx, about)
 	if err != nil {
 		log.Printf("a notification was not mailed: %v", err)
 		return
@@ -267,17 +295,17 @@ func (service *Service) mailAdminsOfSignIn(ctx context.Context, waiting notifica
 	}
 }
 
-// signInMailReceivers lists the addresses of the admins who want to be told of sign-ins from new
-// devices by e-mail: an admin who never saved the page has the settings it would see there.
-// An admin that cannot sign in is told nothing.
-func (service *Service) signInMailReceivers(ctx context.Context) ([]receiver, error) {
-	const query = `SELECT accounts.username, accounts.email FROM accounts
+// mailReceivers lists the addresses of the admins with the tick who want to be told by e-mail:
+// an admin who never saved the page has the settings it would see there. An admin that cannot
+// sign in is told nothing.
+func (service *Service) mailReceivers(ctx context.Context, about tick) ([]receiver, error) {
+	query := `SELECT accounts.username, accounts.email FROM accounts
 		LEFT JOIN notification_settings ON notification_settings.username = accounts.username
 		WHERE accounts.role = 'admin' AND accounts.suspended = 0 AND accounts.not_finished = 0
 			AND COALESCE(notification_settings.email_on, ?) = 1
-			AND COALESCE(notification_settings.new_device_sign_ins, ?) = 1
+			AND COALESCE(notification_settings.` + about.column + `, ?) = 1
 		ORDER BY accounts.username`
-	return service.receivers(ctx, query, settingsBeforeSaving.EmailOn, settingsBeforeSaving.NewDeviceSignIns)
+	return service.receivers(ctx, query, settingsBeforeSaving.EmailOn, about.beforeSaving)
 }
 
 // receiver is an admin's webhook or e-mail address.
@@ -286,9 +314,9 @@ type receiver struct {
 	address  string
 }
 
-// signInReceivers lists the webhooks of the admins who want to be told of sign-ins from new devices.
-func (service *Service) signInReceivers(ctx context.Context) ([]receiver, error) {
-	const query = "SELECT username, webhook_address FROM notification_settings WHERE webhook_on = 1 AND new_device_sign_ins = 1 ORDER BY username"
+// webhookReceivers lists the webhooks of the admins with the tick.
+func (service *Service) webhookReceivers(ctx context.Context, about tick) ([]receiver, error) {
+	query := "SELECT username, webhook_address FROM notification_settings WHERE webhook_on = 1 AND " + about.column + " = 1 ORDER BY username"
 	return service.receivers(ctx, query)
 }
 
@@ -296,7 +324,7 @@ func (service *Service) signInReceivers(ctx context.Context) ([]receiver, error)
 func (service *Service) receivers(ctx context.Context, query string, values ...any) ([]receiver, error) {
 	rows, err := service.database.QueryContext(ctx, query, values...)
 	if err != nil {
-		return nil, fmt.Errorf("read who is told of sign-ins: %w", err)
+		return nil, fmt.Errorf("read who is told: %w", err)
 	}
 	defer rows.Close()
 
@@ -304,12 +332,12 @@ func (service *Service) receivers(ctx context.Context, query string, values ...a
 	for rows.Next() {
 		var found receiver
 		if err := rows.Scan(&found.username, &found.address); err != nil {
-			return nil, fmt.Errorf("read who is told of sign-ins: %w", err)
+			return nil, fmt.Errorf("read who is told: %w", err)
 		}
 		receivers = append(receivers, found)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read who is told of sign-ins: %w", err)
+		return nil, fmt.Errorf("read who is told: %w", err)
 	}
 	return receivers, nil
 }

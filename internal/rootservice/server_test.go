@@ -192,12 +192,12 @@ func TestServerKeepsHostileTextOnOneLogLine(t *testing.T) {
 	}
 }
 
+// Root, the update unit's user, is refused all but read_root_version (panelupdate_test.go).
 func TestServerRefusesEveryCallerButTheWebUser(t *testing.T) {
 	tests := []struct {
 		about  string
 		system *fakeSystem
 	}{
-		{"root", &fakeSystem{callerUid: 0}},
 		{"another user", &fakeSystem{callerUid: webUid + 1}},
 		{"a caller whose uid cannot be read", &fakeSystem{callerUid: webUid, peerUidErr: errors.New("no credentials")}},
 	}
@@ -220,7 +220,7 @@ func TestServerRefusesEveryCallerButTheWebUser(t *testing.T) {
 
 // A refused caller is answered at once: the server does not wait for a request it will not read.
 func TestServerDoesNotReadFromARefusedCaller(t *testing.T) {
-	server, _ := newTestServer(t, &fakeSystem{callerUid: 0})
+	server, _ := newTestServer(t, &fakeSystem{callerUid: webUid + 1})
 	server.requestTimeout = time.Hour
 
 	if line := answerLine(t, server, write("")); line != notAllowedLine {

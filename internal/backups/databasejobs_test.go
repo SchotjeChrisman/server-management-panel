@@ -9,6 +9,7 @@ import (
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/backupfile"
+	"serverpanel/internal/releaserules"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
 )
@@ -157,7 +158,7 @@ func TestDatabaseJobsRefusedBeforeTheyStart(t *testing.T) {
 			t.Errorf("the path %q: %v", path, err)
 		}
 	}
-	resellersMayNot := map[settings.Key]string{settings.BackupMaxDiskUsagePercent: "60"}
+	resellersMayNot := map[settings.Key]string{settings.BackupMaxDiskUsagePercent: "60", settings.ReleaseChannel: releaserules.Stable}
 	if err := fixture.service.settings.Save(ctx, settings.CardAdministrator, resellersMayNot); err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,9 @@
+{{- /*
+Ubuntu's automatic updates as an admin set them on Operating system updates. The name sorts after
+Ubuntu's 20auto-upgrades and 50unattended-upgrades, so these values win.
+*/ -}}
+// Written by the server panel. A change made by hand is overwritten.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "{{if .Install}}1{{else}}0{{end}}";
+Unattended-Upgrade::Automatic-Reboot "{{.Restart}}";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";

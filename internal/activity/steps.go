@@ -3,6 +3,7 @@ package activity
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -136,6 +137,45 @@ func (log *Log) Stop(ctx context.Context, number int64, by string) error {
 		return fmt.Errorf("mark activity entry %d to stop: %w", number, err)
 	}
 	return nil
+}
+
+// Close ends a running entry that an earlier run of the panel may have begun, with how its step at
+// this position ended and what it said. It says whether the entry was still running, so that
+// what follows a close, such as a message, happens once. The steps that wait were not done.
+func (log *Log) Close(ctx context.Context, number int64, position int, output []string, hasFailed bool) (wasRunning bool, err error) {
+	stepState, result := StepDone, Done
+	if hasFailed {
+		stepState, result = StepFailed, Failed
+	}
+	err = log.inTransaction(ctx, func(transaction *sql.Tx) error {
+		var started int64
+		const read = "SELECT started FROM activity WHERE id = ? AND result = 'running'"
+		if err := transaction.QueryRowContext(ctx, read, number).Scan(&started); errors.Is(err, sql.ErrNoRows) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		took := log.now().Sub(time.Unix(0, started))
+		statements := []struct {
+			statement string
+			values    []any
+		}{
+			{"UPDATE activity SET result = ?, took = ? WHERE id = ?", []any{string(result), int64(took), number}},
+			{"UPDATE activity_steps SET state = ? WHERE entry = ? AND position = ?", []any{string(stepState), number, position}},
+			{"UPDATE activity_steps SET state = ? WHERE entry = ? AND state = ?", []any{string(StepNotDone), number, string(StepWaiting)}},
+		}
+		for _, each := range statements {
+			if _, err := transaction.ExecContext(ctx, each.statement, each.values...); err != nil {
+				return err
+			}
+		}
+		wasRunning = true
+		return writeOutput(ctx, transaction, number, log.now(), output)
+	})
+	if err != nil {
+		return false, fmt.Errorf("close activity entry %d: %w", number, err)
+	}
+	return wasRunning, nil
 }
 
 // writeOutput adds output lines to an entry, all of one moment.

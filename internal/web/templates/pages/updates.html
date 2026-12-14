@@ -1,0 +1,66 @@
+{{/* Operating system updates (029): whether a restart is needed, what waits with Install all and
+     Check now, and the switches of Automatic updates. Takes a Page whose Content is an
+     UpdatesPage. Install all opens its question without a request; the typed question of a
+     restart is sent open by the answer to Restart now. The script shows both as modal dialogs. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{with .Content.RestartNeeded}}{{if .Title}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-c-alert pf-m-{{.Kind}} pf-m-inline">
+      {{template "alert-title" .}}
+      {{template "alert-text" .}}
+      <div class="pf-v6-c-alert__action-group">
+        <form method="post" action="{{$.Content.RestartPath}}">
+          <button class="pf-v6-c-button pf-m-link pf-m-inline" type="submit"><span class="pf-v6-c-button__text">Restart now</span></button>
+        </form>
+      </div>
+    </div>
+  </div>
+  {{end}}{{end}}
+  {{with .Content.Running}}{{if .Text}}
+  <div class="pf-v6-l-stack__item">
+    <p class="panel-text">{{template "status-label" "Running"}} {{.Text}} This page loads again until it has ended.{{with .Entry}}{{if .Path}} <a href="{{.Path}}">{{.Name}}</a>{{end}}{{end}}</p>
+  </div>
+  {{end}}{{end}}
+  {{if not .Content.IsInstalled}}
+  <div class="pf-v6-l-stack__item">
+    <p>The panel's units for operating system updates are not installed on this server.</p>
+  </div>
+  {{else}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-c-toolbar">
+      <div class="pf-v6-c-toolbar__content">
+        <div class="pf-v6-c-toolbar__content-section">
+          <div class="pf-v6-c-toolbar__item">{{template "filter" .Content.Filter}}</div>
+          {{if .Content.InstallLabel}}
+          <div class="pf-v6-c-toolbar__item">
+            <button class="pf-v6-c-button pf-m-primary" type="button" command="show-modal" commandfor="{{.Content.InstallQuestion.ID}}">
+              <span class="pf-v6-c-button__text">{{.Content.InstallLabel}}</span>
+            </button>
+          </div>
+          {{end}}
+          <div class="pf-v6-c-toolbar__item">
+            <form method="post" action="{{.Content.CheckPath}}">
+              <button class="pf-v6-c-button pf-m-secondary" type="submit"><span class="pf-v6-c-button__text">Check now</span></button>
+            </form>
+          </div>
+          <div class="pf-v6-c-toolbar__item pf-m-pagination">{{template "paging" .Content.Paging}}</div>
+        </div>
+      </div>
+    </div>
+    {{template "table" .Content.Updates}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Automatic updates"}}
+    {{template "form" .Content.Automatic}}
+    {{template "card-end"}}
+  </div>
+  {{end}}
+</div>
+{{if .Content.InstallLabel}}
+<form id="{{.Content.InstallQuestion.Form}}" method="post" action="{{.Content.InstallQuestion.PostsTo}}"></form>
+{{template "confirm-dialog" .Content.InstallQuestion}}
+{{end}}
+{{if .Content.RestartQuestion.Title}}{{template "typed-confirm-dialog" .Content.RestartQuestion}}{{end}}
+{{end}}

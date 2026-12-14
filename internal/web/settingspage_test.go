@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -27,7 +28,8 @@ func TestSettingsPageShowsBothCardsAsStored(t *testing.T) {
 		`name="overselling">`, "Overselling: allow resellers to sell more than they are allowed",
 		`name="suspend_reseller_over_bandwidth">`, "Suspend a reseller and his users when the reseller goes over his bandwidth limit",
 		`name="resellers_back_up_users" checked>`, "Allow a reseller to back up and restore his users",
-		`name="update_panel_automatically">`, "Update the panel automatically",
+		`name="update_panel_automatically" aria-describedby="field-update_panel_automatically-help">`, "Update the panel automatically", noReleaseKeyHelp,
+		"Release channel", `name="release_channel"`, `<option value="stable" selected>Stable</option><option value="testing">Testing</option><option value="rolling">Rolling</option>`, releaseChannelHelp,
 		"Allow users with less than", `name="backup_max_disk_usage_percent" value="60"`, "% disk usage to create backups (0 is off, 100 is always)",
 		"Save</span>",
 		`<h2 class="pf-v6-c-card__title-text">Server settings</h2>`,
@@ -67,7 +69,7 @@ func TestEachSettingsCardSavesItsOwnFields(t *testing.T) {
 	boss := panel.visitorAs("boss")
 
 	first := url.Values{
-		"overselling": {"on"}, "update_panel_automatically": {"on"}, "backup_max_disk_usage_percent": {"0"},
+		"overselling": {"on"}, "update_panel_automatically": {"on"}, "backup_max_disk_usage_percent": {"0"}, "release_channel": {"testing"},
 		// A field of the other card that came along is not looked at.
 		"timeout_seconds": {"999"},
 	}
@@ -82,14 +84,14 @@ func TestEachSettingsCardSavesItsOwnFields(t *testing.T) {
 
 	second := url.Values{
 		"hostname": {panelHostname}, "ns1": {"ns1.example.net"}, "ns2": {"ns2.example.net"},
-		"timeout_seconds": {"3600"}, "session_timeout_minutes": {"5"}, "max_upload_bytes": {"2147483647"}, "apache_log_backups": {"0"},
+		"timeout_seconds": {"3600"}, "session_timeout_minutes": {"5"}, "max_upload_bytes": {"2147483647"}, "apache_log_backups": {"1"},
 		"failed_sign_ins_before_block": {"3"}, "never_block_loopback": {"on"}, "partition_warning_percent": {"100"}, "partition_check_every": {"week"},
 		"overselling": {""},
 	}
 	wantRedirect(t, boss.post("/admin/settings/server", second), "/admin/settings?notice=settings-saved")
 	if got := settingsOf(panel, settings.Hostname, settings.NameServer1, settings.NameServer2, settings.TimeoutSeconds, settings.SessionTimeoutMinutes,
 		settings.MaxUploadBytes, settings.ApacheLogBackups, settings.LostPasswordRecovery, settings.FailedSignInsBeforeBlock, settings.NeverBlockLoopback,
-		settings.PartitionWarningPercent, settings.PartitionCheckEvery, settings.Overselling); got != "example.com ns1.example.net ns2.example.net 3600 5 2147483647 0 off 3 on 100 week on" {
+		settings.PartitionWarningPercent, settings.PartitionCheckEvery, settings.Overselling); got != "example.com ns1.example.net ns2.example.net 3600 5 2147483647 1 off 3 on 100 week on" {
 		t.Errorf("after the second card was saved the settings are %q", got)
 	}
 
@@ -97,6 +99,42 @@ func TestEachSettingsCardSavesItsOwnFields(t *testing.T) {
 	html := panel.visitorAs("second").get("/admin/settings?notice=settings-saved").Body.String()
 	wantAll(t, html, "Settings saved", `name="overselling" checked>`, `name="ns1" value="ns1.example.net"`, `name="never_block_loopback" checked>`,
 		`<option value="week" selected>Week</option>`, `name="lost_password_recovery">`)
+}
+
+// Rule: a save of the administrator card that turns "Suspend a reseller ..." off lets in at once
+// each reseller the count suspended for bandwidth; a save that keeps it on lets none in.
+func TestTurningResellerSuspensionsOffLetsTheCountsResellersIn(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	boss := panel.visitorAs("boss")
+	on := administratorCardFields()
+	on.Set("suspend_reseller_over_bandwidth", "on")
+	wantRedirect(t, boss.post("/admin/settings/administrator", on), "/admin/settings?notice=settings-saved")
+	for _, statement := range []string{
+		"UPDATE accounts SET suspended = 1 WHERE username = 'hostco'",
+		"INSERT INTO bandwidth_suspensions (username, month, lifted) VALUES ('hostco', '2026-12', 0)",
+	} {
+		if _, err := panel.database.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	isSuspended := func() bool {
+		t.Helper()
+		account, _, err := panel.store.Account(context.Background(), "hostco")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return account.Suspended
+	}
+
+	wantRedirect(t, boss.post("/admin/settings/administrator", on), "/admin/settings?notice=settings-saved")
+	if !isSuspended() {
+		t.Fatal("a save that kept the setting on let hostco in")
+	}
+	wantRedirect(t, boss.post("/admin/settings/administrator", administratorCardFields()), "/admin/settings?notice=settings-saved")
+	if isSuspended() {
+		t.Error("hostco is still suspended after the setting was turned off")
+	}
 }
 
 // Rule: "Apache log backups to keep" takes effect: saving the server card has the root service
@@ -115,8 +153,8 @@ func TestSavingTheServerCardWritesTheLogRotation(t *testing.T) {
 	}
 
 	wantRedirect(t, boss.post("/admin/settings/server", with(serverCardFields(panelHostname), "apache_log_backups", "7")), "/admin/settings?notice=settings-saved")
-	wantRedirect(t, boss.post("/admin/settings/server", with(serverCardFields(panelHostname), "apache_log_backups", "0")), "/admin/settings?notice=settings-saved")
-	if asked := panel.rootService.requests(); asked != "log rotation keeping 7, log rotation keeping 0" {
+	wantRedirect(t, boss.post("/admin/settings/server", with(serverCardFields(panelHostname), "apache_log_backups", "1")), "/admin/settings?notice=settings-saved")
+	if asked := panel.rootService.requests(); asked != "log rotation keeping 7, log rotation keeping 1" {
 		t.Errorf("the root service was asked %q, want the log rotation of each save", asked)
 	}
 
@@ -212,7 +250,7 @@ func TestRefusedSettingsCardStoresNothing(t *testing.T) {
 	}{
 		{"administrator", with(with(administratorCardFields(), "overselling", "on"), "backup_max_disk_usage_percent", "101"), "backup_max_disk_usage_percent"},
 		{"administrator", with(administratorCardFields(), "backup_max_disk_usage_percent", "06"), "backup_max_disk_usage_percent"},
-		{"administrator", url.Values{}, "backup_max_disk_usage_percent"},
+		{"administrator", url.Values{"release_channel": {"stable"}}, "backup_max_disk_usage_percent"},
 		{"server", with(with(serverCardFields(panelHostname), "ns1", "ns1.example.net"), "ns2", "Not_A_Name"), "ns2"},
 		{"server", serverCardFields("panel"), "hostname"},
 		{"server", serverCardFields(""), "hostname"},

@@ -1,0 +1,93 @@
+{{/* Panel updates (024): the card "This panel" with Update panel while the last check offers a
+     release, and the card "Last update" once an update has run. Takes a Page whose Content is a
+     PanelUpdatesPage. Check now is a form button that looks like a link. Update panel opens its
+     question without a request; the script shows it as a modal dialog. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{with .Content.Running}}{{if .Text}}
+  <div class="pf-v6-l-stack__item">
+    <p class="panel-text">{{template "status-label" "Running"}} {{.Text}} This page loads again until it has ended. <a href="{{.Entry.Path}}">{{.Entry.Name}}</a></p>
+  </div>
+  {{end}}{{end}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-c-card">
+      <div class="pf-v6-c-card__header">
+        <div class="pf-v6-c-card__header-main">
+          <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">This panel</h2></div>
+        </div>
+        {{if .Content.Offer.Title}}
+        <div class="pf-v6-c-card__actions">
+          <button class="pf-v6-c-button pf-m-secondary pf-m-small" type="button" command="show-modal" commandfor="{{.Content.Offer.ID}}">
+            <span class="pf-v6-c-button__text">Update panel</span>
+          </button>
+        </div>
+        {{end}}
+      </div>
+      <div class="pf-v6-c-card__body">
+        <dl class="pf-v6-c-description-list pf-m-horizontal">
+          <div class="pf-v6-c-description-list__group">
+            <dt class="pf-v6-c-description-list__term"><span class="pf-v6-c-description-list__text">Version</span></dt>
+            <dd class="pf-v6-c-description-list__description"><div class="pf-v6-c-description-list__text">{{.Content.Version}}</div></dd>
+          </div>
+          <div class="pf-v6-c-description-list__group">
+            <dt class="pf-v6-c-description-list__term"><span class="pf-v6-c-description-list__text">Root service</span></dt>
+            <dd class="pf-v6-c-description-list__description"><div class="pf-v6-c-description-list__text">{{.Content.RootVersion}}</div></dd>
+          </div>
+          <div class="pf-v6-c-description-list__group">
+            <dt class="pf-v6-c-description-list__term"><span class="pf-v6-c-description-list__text">Built with</span></dt>
+            <dd class="pf-v6-c-description-list__description"><div class="pf-v6-c-description-list__text">{{.Content.BuiltWith}}</div></dd>
+          </div>
+          <div class="pf-v6-c-description-list__group">
+            <dt class="pf-v6-c-description-list__term"><span class="pf-v6-c-description-list__text">Channel</span></dt>
+            <dd class="pf-v6-c-description-list__description">
+              <div class="pf-v6-c-description-list__text">{{.Content.Channel}} <a href="{{.Content.ChannelPath}}">Change</a></div>
+            </dd>
+          </div>
+          <div class="pf-v6-c-description-list__group">
+            <dt class="pf-v6-c-description-list__term"><span class="pf-v6-c-description-list__text">Newest version</span></dt>
+            <dd class="pf-v6-c-description-list__description">
+              <div class="pf-v6-c-description-list__text panel-cell-links">
+                {{with .Content.Newest}}
+                {{if .Label}}<span class="pf-v6-c-label pf-m-filled{{if .LabelColour}} pf-m-{{.LabelColour}}{{end}}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">{{.Label}}</span></span></span>{{end}}
+                {{if .Text}}<span>{{.Text}}</span>{{end}}
+                {{if .Link.Path}}<a href="{{.Link.Path}}" target="_blank" rel="noopener noreferrer">{{.Link.Name}}</a>{{end}}
+                {{end}}
+                <form method="post" action="{{.Content.CheckPath}}">
+                  <button class="pf-v6-c-button pf-m-link pf-m-inline" type="submit"><span class="pf-v6-c-button__text">Check now</span></button>
+                </form>
+              </div>
+              {{if .Content.Newest.Checked}}<p class="panel-description">{{.Content.Newest.Checked}}</p>{{end}}
+            </dd>
+          </div>
+          <div class="pf-v6-c-description-list__group">
+            <dt class="pf-v6-c-description-list__term"><span class="pf-v6-c-description-list__text">Usage data</span></dt>
+            <dd class="pf-v6-c-description-list__description">
+              <div class="pf-v6-c-description-list__text">None is collected or sent anywhere</div>
+              <p class="panel-description">The panel asks GitHub Releases for new versions only when an admin presses Check now or Update panel, or once a day while it updates automatically. GitHub sees the server's address and nothing else of it.</p>
+            </dd>
+          </div>
+          <div class="pf-v6-c-description-list__group">
+            <dt class="pf-v6-c-description-list__term"><span class="pf-v6-c-description-list__text">Licence</span></dt>
+            <dd class="pf-v6-c-description-list__description">
+              <div class="pf-v6-c-description-list__text"><a href="{{.Content.LicencesPath}}">Show licences of the software it uses</a></div>
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </div>
+  </div>
+  {{if .Content.LastUpdate.Lines}}
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Last update"}}
+    {{range .Content.LastUpdate.Lines}}<p class="panel-text">{{.}}</p>{{end}}
+    <p class="panel-text"><a href="{{.Content.LastUpdate.Details.Path}}">{{.Content.LastUpdate.Details.Name}}</a></p>
+    {{template "card-end"}}
+  </div>
+  {{end}}
+</div>
+{{if .Content.Offer.Title}}
+<form id="{{.Content.Offer.Form}}" method="post" action="{{.Content.Offer.PostsTo}}"><input type="hidden" name="version" value="{{.Content.OfferVersion}}"></form>
+{{template "confirm-dialog" .Content.Offer}}
+{{end}}
+{{end}}

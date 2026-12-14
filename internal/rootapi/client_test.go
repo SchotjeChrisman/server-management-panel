@@ -63,6 +63,12 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 			return err
 		}
 	}
+	reading := func(call func(Client) (any, error)) func(Client) error {
+		return func(client Client) error {
+			_, err := call(client)
+			return err
+		}
+	}
 	tests := []struct {
 		operation  Operation
 		call       func(Client) error
@@ -435,6 +441,56 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 			changing(func(client Client) ([]string, error) { return client.RemoveRun(ctx, RunFields{Run: "20261212-030000"}) }),
 			`{"run":"20261212-030000"}`,
 		},
+		{
+			WriteFirewall,
+			changing(func(client Client) ([]string, error) {
+				return client.WriteFirewall(ctx, FirewallFields{
+					Enabled: true, PanelPort: 2222,
+					Rules:   []FirewallRule{{Ports: "80, 443", Protocol: "tcp", Source: ""}},
+					Blocked: []BlockedAddress{{Address: "203.0.113.9", Seconds: 3600}},
+				})
+			}),
+			`{"enabled":true,"panel_port":2222,"rules":[{"ports":"80, 443","protocol":"tcp","source":""}],"blocked":[{"address":"203.0.113.9","seconds":3600}]}`,
+		},
+		{ReadFTPSignInFailures, reading(func(client Client) (any, error) {
+			return client.ReadFTPSignInFailures(ctx, FTPSignInFailuresFields{Since: 1796956946})
+		}), `{"since":1796956946}`},
+		{ReadUpdates, reading(func(client Client) (any, error) { return client.ReadUpdates(ctx) }), `{}`},
+		{RefreshUpdates, changing(func(client Client) ([]string, error) { return client.RefreshUpdates(ctx) }), `{}`},
+		{InstallUpdates, changing(func(client Client) ([]string, error) { return client.InstallUpdates(ctx) }), `{}`},
+		{WriteAutomaticUpdates, changing(func(client Client) ([]string, error) {
+			return client.WriteAutomaticUpdates(ctx, AutomaticUpdatesFields{Install: true, Restart: false})
+		}), `{"install":true,"restart":false}`},
+		{RestartServer, changing(func(client Client) ([]string, error) { return client.RestartServer(ctx) }), `{}`},
+		{ReadSSH, reading(func(client Client) (any, error) { return client.ReadSSH(ctx) }), `{}`},
+		{WriteSSHServer, changing(func(client Client) ([]string, error) {
+			return client.WriteSSHServer(ctx, SSHServerFields{PasswordLogins: PasswordLoginsOff})
+		}), `{"password_logins":"off"}`},
+		{WriteRootKeys, changing(func(client Client) ([]string, error) {
+			return client.WriteRootKeys(ctx, RootKeysFields{Keys: []SSHKey{{Type: "ssh-ed25519", Key: "AAAA"}}})
+		}), `{"keys":[{"type":"ssh-ed25519","key":"AAAA"}]}`},
+		{WriteAccountSSH, changing(func(client Client) ([]string, error) {
+			return client.WriteAccountSSH(ctx, AccountSSHFields{Username: "alice1", ShellAccess: true, Keys: []SSHKey{}})
+		}), `{"username":"alice1","shell_access":true,"keys":[]}`},
+		{LockSystemUser, changing(func(client Client) ([]string, error) {
+			return client.LockSystemUser(ctx, LockSystemUserFields{Username: "alice1", Locked: true})
+		}), `{"username":"alice1","locked":true}`},
+		{ReadServices, reading(func(client Client) (any, error) { return client.ReadServices(ctx) }), `{}`},
+		{ControlService, changing(func(client Client) ([]string, error) {
+			return client.ControlService(ctx, ServiceFields{Unit: "apache2.service", Action: "restart"})
+		}), `{"unit":"apache2.service","action":"restart"}`},
+		{ReadRootVersion, reading(func(client Client) (any, error) { return client.ReadRootVersion(ctx) }), `{}`},
+		{ReadLog, reading(func(client Client) (any, error) {
+			return client.ReadLog(ctx, LogFields{Log: "mail", Since: 3600, Contains: "rejected"})
+		}), `{"log":"mail","since":3600,"contains":"rejected"}`},
+		{CountDiskUsage, reading(func(client Client) (any, error) { return client.CountDiskUsage(ctx, UserFields{Username: "alice1"}) }), `{"username":"alice1"}`},
+		{ReadFileSystems, reading(func(client Client) (any, error) { return client.ReadFileSystems(ctx) }), `{}`},
+		{StagePanelUpdate, changing(func(client Client) ([]string, error) {
+			return client.StagePanelUpdate(ctx, StagePanelUpdateFields{Version: "0.11.0", Entry: 42})
+		}), `{"version":"0.11.0","entry":42}`},
+		{ReadPanelUpdate, reading(func(client Client) (any, error) {
+			return client.ReadPanelUpdate(ctx, ReadPanelUpdateFields{Version: "0.10.0"})
+		}), `{"version":"0.10.0"}`},
 	}
 	for _, test := range tests {
 		t.Run(string(test.operation), func(t *testing.T) {

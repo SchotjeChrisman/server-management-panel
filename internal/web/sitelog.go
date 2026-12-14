@@ -121,6 +121,8 @@ type SiteLog struct {
 	Choices []Field
 	// Lines are the lines of the log, oldest first, each on a line of its own; empty: none.
 	Lines string
+	// Absent is shown in place of the lines when the log itself is not there; empty: it is.
+	Absent string
 }
 
 // addSiteLogRoutes registers the page and the backed up logs.

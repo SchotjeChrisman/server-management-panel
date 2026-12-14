@@ -45,32 +45,40 @@ type Line struct {
 	Data     []byte          `json:"data,omitzero"`
 	Entries  []Entry         `json:"entries,omitzero"`
 	Progress *BackupProgress `json:"progress,omitzero"`
+	// Bandwidth is a part of what read_bandwidth counted (usage.go).
+	Bandwidth []BandwidthEntry `json:"bandwidth,omitzero"`
 }
 
 // IsPiece says whether the line is a piece of content and nothing else.
 func (line Line) IsPiece() bool {
-	return len(line.Data) > 0 && line.Entries == nil && line.Progress == nil && line.isNoAnswer()
+	return len(line.Data) > 0 && line.Entries == nil && line.Progress == nil && line.Bandwidth == nil && line.isNoAnswer()
 }
 
 // IsEntries says whether the line is a part of a listing and nothing else.
 func (line Line) IsEntries() bool {
-	return len(line.Entries) > 0 && line.Data == nil && line.Progress == nil && line.isNoAnswer()
+	return len(line.Entries) > 0 && line.Data == nil && line.Progress == nil && line.Bandwidth == nil && line.isNoAnswer()
 }
 
 // IsProgress says whether the line is a progress line of a long job and nothing else.
 func (line Line) IsProgress() bool {
-	return line.Progress != nil && line.Data == nil && line.Entries == nil && line.isNoAnswer()
+	return line.Progress != nil && line.Data == nil && line.Entries == nil && line.Bandwidth == nil && line.isNoAnswer()
+}
+
+// IsBandwidth says whether the line is a part of what read_bandwidth counted and nothing else.
+func (line Line) IsBandwidth() bool {
+	return len(line.Bandwidth) > 0 && line.Data == nil && line.Entries == nil && line.Progress == nil && line.isNoAnswer()
 }
 
 // IsEnd says whether the line is the web part's last line of write_file.
 func (line Line) IsEnd() bool {
 	return line.End && !line.OK && line.Error == "" && line.Output == nil && line.Result == nil && line.Data == nil &&
-		line.Entries == nil && line.Progress == nil
+		line.Entries == nil && line.Progress == nil && line.Bandwidth == nil
 }
 
-// IsAnswer says whether the line is an answer: it holds no content, no entries and no progress.
+// IsAnswer says whether the line is an answer: it holds no content, no entries, no progress and no
+// bandwidth.
 func (line Line) IsAnswer() bool {
-	return line.Data == nil && line.Entries == nil && line.Progress == nil
+	return line.Data == nil && line.Entries == nil && line.Progress == nil && line.Bandwidth == nil
 }
 
 func (line Line) isNoAnswer() bool {

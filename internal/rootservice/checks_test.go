@@ -104,8 +104,9 @@ func TestEveryOperationIsDoneWithItsAcceptedFields(t *testing.T) {
 // mail operations (mailserver_test.go, maildomain_test.go, mailpassword_test.go,
 // mailremoval_test.go and sendmail_test.go), the certificate operations
 // (servercertificate_test.go and sitecertificates_test.go), the cron operations
-// (crontab_test.go), the deploy operations (githosts_test.go and deploykey_test.go), and the
-// storage keys (storagekey_test.go).
+// (crontab_test.go), the deploy operations (githosts_test.go and deploykey_test.go), the
+// storage keys (storagekey_test.go), and the operations of server care (ftpfailures_test.go,
+// osupdates_test.go, sshserver_test.go, sshkeys_test.go, services_test.go and diskusage_test.go), and read_panel_update (panelupdate_test.go).
 func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 	switch operation {
 	case rootapi.CreateUser, rootapi.DeleteUser, rootapi.ReloadPHP, rootapi.ReloadWebServer, rootapi.ReloadNameServer,
@@ -117,7 +118,10 @@ func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 		rootapi.ReadMailUsage, rootapi.SendMail, rootapi.KeepServerCertificate, rootapi.MakeSelfSignedCertificate,
 		rootapi.MakeCertificateRequest, rootapi.StoreCertificate, rootapi.StoreCACertificates, rootapi.RemoveCertificate,
 		rootapi.ReadCertificate, rootapi.WriteCrontab, rootapi.RemoveCrontab, rootapi.WriteGitHosts, rootapi.MakeDeployKey,
-		rootapi.MakeStorageKey, rootapi.RemoveStorageKey, rootapi.RemoveRun:
+		rootapi.MakeStorageKey, rootapi.RemoveStorageKey, rootapi.RemoveRun, rootapi.ReadFTPSignInFailures, rootapi.ReadUpdates,
+		rootapi.WriteAutomaticUpdates, rootapi.RestartServer, rootapi.ReadSSH, rootapi.WriteSSHServer, rootapi.WriteRootKeys,
+		rootapi.WriteAccountSSH, rootapi.LockSystemUser, rootapi.ReadServices, rootapi.ControlService, rootapi.ReadRootVersion,
+		rootapi.ReadFileSystems, rootapi.ReadPanelUpdate:
 		return true
 	}
 	return false
@@ -341,8 +345,8 @@ func TestOperationsRefuseFieldsThatBreakARule(t *testing.T) {
 		{rootapi.ListFolders, "path", "a//b", "Give a folder inside public_html"},
 		{rootapi.ListFolders, "path", strings.Repeat("a/", 8) + "a", "Give a folder inside public_html"},
 
-		{rootapi.WriteLogRotation, "keep", -1, "from 0 to 99"},
-		{rootapi.WriteLogRotation, "keep", 100, "from 0 to 99"},
+		{rootapi.WriteLogRotation, "keep", 0, "from 1 to 99"},
+		{rootapi.WriteLogRotation, "keep", 100, "from 1 to 99"},
 		{rootapi.WriteLogRotation, "keep", "3\n}", "not valid"},
 
 		{rootapi.WriteZones, "pointers", []string{"www.example.net"}, "Leave out www."},

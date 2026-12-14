@@ -10,6 +10,7 @@ import (
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/rootapi"
+	"serverpanel/internal/usage"
 )
 
 // rowOf is how a list marks the row of this key, with its tick box.
@@ -71,7 +72,7 @@ func TestAccountLists(t *testing.T) {
 	}
 }
 
-// The three states a list shows, and that an account that was not finished can be deleted there.
+// The states a list shows, and that an account that was not finished can be deleted there.
 func TestListShowsTheStateOfAnAccount(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
@@ -81,6 +82,13 @@ func TestListShowsTheStateOfAnAccount(t *testing.T) {
 	if _, err := panel.database.Exec("UPDATE accounts SET not_finished = 1 WHERE username = 'bobby'"); err != nil {
 		t.Fatal(err)
 	}
+	// What the count leaves when it suspends carol for her bandwidth.
+	if _, err := panel.database.Exec("UPDATE accounts SET suspended = 1 WHERE username = 'carol'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := panel.database.Exec("INSERT INTO bandwidth_suspensions (username, month, lifted) VALUES ('carol', '2026-12', 0)"); err != nil {
+		t.Fatal(err)
+	}
 
 	html := asBoss.get("/admin/users").Body.String()
 	statusOfRow := regexp.MustCompile(`(?s)value="(\w+)" aria-label.*?data-label="Status">.*?__text">([^<]+)<`)
@@ -88,7 +96,7 @@ func TestListShowsTheStateOfAnAccount(t *testing.T) {
 	for _, match := range statusOfRow.FindAllStringSubmatch(html, -1) {
 		shown[match[1]] = match[2]
 	}
-	want := map[string]string{"alice": "Suspended", "bobby": "Not finished", "carol": "Active"}
+	want := map[string]string{"alice": "Suspended", "bobby": "Not finished", "carol": "Suspended (bandwidth)"}
 	for username, status := range want {
 		if shown[username] != status {
 			t.Errorf("%s is shown as %q, want %q", username, shown[username], status)
@@ -325,7 +333,7 @@ func TestStatusOf(t *testing.T) {
 		{accounts.Account{NotFinished: true, Suspended: true}, NotFinished},
 	}
 	for _, test := range tests {
-		if got := statusOf(test.account); got != test.want {
+		if got := statusOf(test.account, usage.Figures{}); got != test.want {
 			t.Errorf("statusOf(%+v) = %q, want %q", test.account, got, test.want)
 		}
 	}

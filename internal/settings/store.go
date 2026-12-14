@@ -19,6 +19,10 @@ CREATE TABLE settings (
 ) STRICT;
 `
 
+// LogBackupsAtLeastOneStep is a statement of milestone 10's step: "Apache log backups to keep"
+// was 0 to 99 and is 1 to 99, since logrotate throws a log away when it rotates it with 0.
+const LogBackupsAtLeastOneStep = "UPDATE settings SET value = '1' WHERE key = 'apache_log_backups' AND value = '0'"
+
 // FieldError is a refusal the person at the form can do something about: Field is the setting
 // that is wrong and Message a sentence to show under it.
 type FieldError struct {
@@ -170,6 +174,20 @@ func (store *Store) SetHostname(ctx context.Context, hostname string) error {
 	store.lock.Lock()
 	defer store.lock.Unlock()
 	return store.write(ctx, map[Key]string{Hostname: hostname, PreviousHostname: ""})
+}
+
+// SetFirewallOn stores whether the firewall is on.
+func (store *Store) SetFirewallOn(ctx context.Context, isOn bool) error {
+	store.lock.Lock()
+	defer store.lock.Unlock()
+	return store.write(ctx, map[Key]string{FirewallOn: tickText(isOn)})
+}
+
+// SetSSHPasswordLogins stores the word of the SSH switch: empty, "on" or "off".
+func (store *Store) SetSSHPasswordLogins(ctx context.Context, word string) error {
+	store.lock.Lock()
+	defer store.lock.Unlock()
+	return store.write(ctx, map[Key]string{SSHPasswordLogins: word})
 }
 
 // HostnameReached is told the name an admin has just signed in under. When that is the hostname,

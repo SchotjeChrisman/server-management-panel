@@ -17,7 +17,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"serverpanel/internal/accounts"
@@ -32,6 +34,7 @@ import (
 	"serverpanel/internal/deployments"
 	"serverpanel/internal/dns"
 	"serverpanel/internal/files"
+	"serverpanel/internal/firewall"
 	"serverpanel/internal/ftp"
 	"serverpanel/internal/gitservers"
 	"serverpanel/internal/ips"
@@ -39,14 +42,22 @@ import (
 	"serverpanel/internal/mail"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
+	"serverpanel/internal/osupdates"
+	"serverpanel/internal/panelupdate"
 	"serverpanel/internal/perlmodules"
+	"serverpanel/internal/releaserules"
+	"serverpanel/internal/releasesource"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/serverbackups"
+	"serverpanel/internal/serverlogs"
+	"serverpanel/internal/services"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/signin"
 	"serverpanel/internal/sitelogs"
 	"serverpanel/internal/siterules"
 	"serverpanel/internal/sites"
+	"serverpanel/internal/sshkeys"
+	"serverpanel/internal/usage"
 	"serverpanel/internal/welcome"
 )
 
@@ -780,8 +791,10 @@ type testPanel struct {
 	deployments  *deployments.Service
 	backups      *backups.Service
 	// backupRoot stands in for the root service's long jobs.
-	backupRoot    *fakeBackupRoot
-	serverBackups *serverbackups.Service
+	backupRoot *fakeBackupRoot
+	// backupDiskBytes is the disk space the last count found for every account.
+	backupDiskBytes *atomic.Int64
+	serverBackups   *serverbackups.Service
 	// home stands in for the root service's home operations, which the file manager asks.
 	home          *fakeHome
 	setupCodePath string
@@ -789,6 +802,24 @@ type testPanel struct {
 	// folder its Perl has; a test puts into them what it wants shown.
 	siteLogs   sitelogs.Folder
 	perlFolder string
+	// servicesRoot stands in for the root service's service operations.
+	servicesRoot *fakeServicesRoot
+	firewall     *firewall.Service
+	// firewallRoot stands in for the root service's firewall operations.
+	firewallRoot *fakeFirewallRoot
+	// sshRoot stands in for the root service's SSH operations.
+	sshRoot *fakeSSHRoot
+	// updatesRoot stands in for the root service's update operations, and runFiles for /run.
+	updatesRoot *fakeUpdatesRoot
+	runFiles    fstest.MapFS
+	osUpdates   *osupdates.Service
+	// logRoot stands in for the root service's read of the server's logs.
+	logRoot *fakeLogRoot
+	// usageRoot stands in for the root service's usage operations.
+	usageRoot *fakeUsageRoot
+	// panelRoot stands in for the root service's operations of Panel updates.
+	panelRoot    *fakePanelRoot
+	panelUpdates *panelupdate.Service
 }
 
 func newTestPanel(t *testing.T) *testPanel {
@@ -814,8 +845,15 @@ func newTestPanelNamed(t *testing.T, folder, hostname string) *testPanel {
 	return startTestPanel(t, folder, hostname, time.Now)
 }
 
-// startTestPanel starts a panel that reads the time from the clock given.
+// startTestPanel starts a panel that reads the time from the clock given. It holds no release key.
 func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time) *testPanel {
+	t.Helper()
+	return startTestPanelWithReleases(t, folder, hostname, now, releasesource.Source{Address: "https://127.0.0.1:1"}, nil)
+}
+
+// startTestPanelWithReleases starts a panel that takes its releases from the source, through the
+// client.
+func startTestPanelWithReleases(t *testing.T, folder, hostname string, now func() time.Time, source releasesource.Source, client *http.Client) *testPanel {
 	t.Helper()
 	ctx := context.Background()
 	database, err := accounts.OpenDatabase(filepath.Join(folder, databaseFile))
@@ -836,7 +874,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema, mail.Schema, lostpassword.Schema, sites.CertificateSchema, certificates.Schema, cronjobs.Schema, gitservers.Schema, deployments.Schema, apitokens.DeploySchema, backups.Schema, backups.DatabaseBackupsSchema, serverbackups.Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema, mail.Schema, lostpassword.Schema, sites.CertificateSchema, certificates.Schema, cronjobs.Schema, gitservers.Schema, deployments.Schema, apitokens.DeploySchema, backups.Schema, backups.DatabaseBackupsSchema, serverbackups.Schema, services.Schema, firewall.Schema, sshkeys.Schema, usage.Schema, panelupdate.Schema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -857,12 +895,16 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	domains.UseMail(mailService)
 	zones.CallToFollowRecords(mailService.RecordsChanged)
 	cronJobs := cronjobs.New(database, store, rootService, now)
+	sshRoot := newFakeSSHRoot()
+	sshKeys := sshkeys.New(database, store, sshRoot, settingsStore, now)
 	gitServers := gitservers.New(database, rootService, now)
 	deploymentService := deployments.New(database, store, rootService, gitServers, now)
 	t.Cleanup(deploymentService.Wait)
 	backupRoot := &fakeBackupRoot{}
 	backupService := backups.New(database, store, settingsStore, backupRoot, noBackupRows{databases: databaseService}, now)
 	t.Cleanup(backupService.Wait)
+	backupDiskBytes := new(atomic.Int64)
+	backupService.CallToReadDiskSpace(func(context.Context, string) (int64, error) { return backupDiskBytes.Load(), nil })
 	serverBackups := serverbackups.New(database, store, settingsStore, rootService, backupService, now)
 	t.Cleanup(serverBackups.Wait)
 	service.CallToCheckDelete(databaseService.CheckRemovable)
@@ -879,12 +921,16 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		if err := addresses.Release(ctx, username); err != nil {
 			return err
 		}
-		return databaseService.RemoveAllOf(ctx, username)
+		if err := databaseService.RemoveAllOf(ctx, username); err != nil {
+			return err
+		}
+		return sshKeys.RemoveKeysOf(ctx, username)
 	})
 	service.CallAfterChange(func(ctx context.Context, username string) error {
 		return errors.Join(
 			domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username), databaseService.FollowAccount(ctx, username),
-			mailService.FollowAccount(ctx, username), cronJobs.FollowAccount(ctx, username), ftpAccounts.EndProcessesOf(ctx, username),
+			mailService.FollowAccount(ctx, username), cronJobs.FollowAccount(ctx, username), sshKeys.FollowAccount(ctx, username),
+			ftpAccounts.EndProcessesOf(ctx, username),
 		)
 	})
 	if hostname != "" {
@@ -914,6 +960,48 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	selfSigned := &fakeCertificates{}
 	siteLogs := sitelogs.Folder{Path: filepath.Join(folder, "site-logs"), Zone: serverZone}
 	perlFolder := filepath.Join(folder, "perl5")
+	servicesRoot := newFakeServicesRoot()
+	isTellingAdmins := func() bool { return settingsStore.Current().IsOn(settings.NotifyAdminsOfDownService) }
+	serverServices := services.New(database, servicesRoot, services.Machine{Files: testMachine, Processors: testProcessors}, isTellingAdmins, messageSystem.SendFromServerToAdmins, now)
+	firewallRoot := &fakeFirewallRoot{sshPorts: []int{22}}
+	serverFirewall := firewall.New(database, firewallRoot, settingsStore, testPanelPort, addressesOfTheServer, sessions.ForgetAddress, now)
+	updatesRoot := newFakeUpdatesRoot()
+	runFiles := fstest.MapFS{}
+	osUpdates := osupdates.New(updatesRoot, runFiles, now)
+	t.Cleanup(osUpdates.Wait)
+	logRoot := &fakeLogRoot{}
+	usageRoot := &fakeUsageRoot{}
+	usageCount := usage.New(database, store, usageRoot, usage.Reach{
+		NameOwners:       func(context.Context) (map[string]usage.Owner, error) { return nil, nil },
+		DatabaseBytes:    databaseService.BytesOf,
+		NetworkInterface: func(context.Context) (string, error) { return testInterface, nil },
+		Machine:          fstest.MapFS{},
+		SetSuspended:     service.SetSuspendedByPanel,
+		SendMessage:      messageSystem.SendFromServer,
+		TellAdmins:       messageSystem.SendFromServerToAdmins,
+		SendMail:         func(context.Context, string, string, string) error { return nil },
+		IsSuspendingResellers: func() bool {
+			return settingsStore.Current().IsOn(settings.SuspendResellerOverBandwidth)
+		},
+		IsOverselling: func() bool { return settingsStore.Current().IsOn(settings.Overselling) },
+		PartitionWarning: func() (int, time.Duration) {
+			return settingsStore.Current().Number(settings.PartitionWarningPercent), time.Hour
+		},
+	}, now)
+	service.CallOnSuspensionByPerson(usageCount.NoteSuspensionByPerson)
+	service.CallToCheckHandingOut(usageCount.CheckHandingOut)
+	diskGuard := api.DiskGuard{RouteAddsData: RouteAddsData, IsOverDiskLimit: usageCount.IsOverDiskLimit}
+	panelRoot := &fakePanelRoot{rootVersion: testPanelVersion}
+	panelUpdates := panelupdate.New(database, panelRoot, activityLog, panelupdate.Reach{
+		Source:      source,
+		Client:      client,
+		Own:         releaserules.Build{Version: testPanelVersion, Built: 1000, Deploy: 1},
+		Folder:      filepath.Join(folder, "update"),
+		Channel:     func() string { return settingsStore.Current().Text(settings.ReleaseChannel) },
+		IsAutomatic: func() bool { return settingsStore.Current().IsOn(settings.UpdatePanelAutomatically) },
+		TellAdmins:  messageSystem.SendFromServerToAdmins,
+	}, now)
+	t.Cleanup(panelUpdates.Wait)
 	handler := NewHandler(Parts{
 		Accounts:        service,
 		Sessions:        sessions,
@@ -939,37 +1027,56 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		LostPassword:    lostPasswords,
 		SiteLogs:        siteLogs,
 		PerlModules:     perlmodules.New([]string{perlFolder}, now),
-		API:             api.NewHandler(service, tokens, sessions, activityLog, domains, deploymentService, now),
+		Services:        serverServices,
+		Firewall:        serverFirewall,
+		SSHKeys:         sshKeys,
+		OSUpdates:       osUpdates,
+		ServerLogs:      serverlogs.New(logRoot),
+		PanelUpdates:    panelUpdates,
+		Usage:           usageCount,
+		API:             api.NewHandler(service, tokens, sessions, activityLog, domains, deploymentService, diskGuard, now),
 		KeepCertificate: selfSigned.keepSelfSigned,
 		Certificates:    certificates.New(database, rootService, settingsStore, domains, now, func() error { return nil }),
 		Now:             now,
 		SetupCodePath:   setupCodePath,
 	})
 	return &testPanel{
-		t:             t,
-		database:      database,
-		handler:       handler,
-		store:         store,
-		service:       service,
-		messages:      messageSystem,
-		sessions:      sessions,
-		settings:      settingsStore,
-		activity:      activityLog,
-		tokens:        tokens,
-		notifications: notifications,
-		ips:           addresses,
-		sites:         domains,
-		webhooks:      webhooks,
-		certificates:  selfSigned,
-		rootService:   rootService,
-		deployments:   deploymentService,
-		backups:       backupService,
-		backupRoot:    backupRoot,
-		serverBackups: serverBackups,
-		home:          home,
-		setupCodePath: setupCodePath,
-		siteLogs:      siteLogs,
-		perlFolder:    perlFolder,
+		t:               t,
+		database:        database,
+		handler:         handler,
+		store:           store,
+		service:         service,
+		messages:        messageSystem,
+		sessions:        sessions,
+		settings:        settingsStore,
+		activity:        activityLog,
+		tokens:          tokens,
+		notifications:   notifications,
+		ips:             addresses,
+		sites:           domains,
+		webhooks:        webhooks,
+		certificates:    selfSigned,
+		rootService:     rootService,
+		deployments:     deploymentService,
+		backups:         backupService,
+		backupRoot:      backupRoot,
+		backupDiskBytes: backupDiskBytes,
+		serverBackups:   serverBackups,
+		home:            home,
+		setupCodePath:   setupCodePath,
+		siteLogs:        siteLogs,
+		perlFolder:      perlFolder,
+		servicesRoot:    servicesRoot,
+		firewall:        serverFirewall,
+		firewallRoot:    firewallRoot,
+		sshRoot:         sshRoot,
+		updatesRoot:     updatesRoot,
+		runFiles:        runFiles,
+		osUpdates:       osUpdates,
+		logRoot:         logRoot,
+		usageRoot:       usageRoot,
+		panelRoot:       panelRoot,
+		panelUpdates:    panelUpdates,
 	}
 }
 
@@ -1671,7 +1778,7 @@ func TestHomePages(t *testing.T) {
 	resellerHome := asHostco.get("/reseller").Body.String()
 	wantAll(t, resellerHome, resellerLink, userLink, "Signed in as hostco · package "+resellerPackage,
 		`href="/reseller/users/create"`, `href="/reseller/users"`, `href="/reseller/user-packages"`, `href="/reseller/passwords"`,
-		`<div class="pf-v6-c-description-list__text">1</div>`, "100000 MB", "Unlimited")
+		`<div class="pf-v6-c-description-list__text">1</div>`, "0 MB of 97.6 GB", "Unlimited")
 	wantNone(t, resellerHome, adminLink)
 
 	asAlice := panel.newVisitor()
@@ -1679,7 +1786,7 @@ func TestHomePages(t *testing.T) {
 	wantRedirect(t, asAlice.get("/"), "/user")
 	userHome := asAlice.get("/user").Body.String()
 	wantAll(t, userHome, userLink, "Signed in as alice · package "+userPackage, `href="/user/password"`,
-		"5000 MB", `<div class="pf-v6-c-description-list__text">0 of 25</div>`, "Unlimited")
+		"0 MB of 4.8 GB", `<div class="pf-v6-c-description-list__text">0 of 25</div>`, "Unlimited")
 	wantNone(t, userHome, adminLink, resellerLink)
 }
 

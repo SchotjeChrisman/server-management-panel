@@ -2,6 +2,7 @@ package signin
 
 import (
 	"fmt"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -139,5 +140,44 @@ func TestSignInBlocksAnAddress(t *testing.T) {
 	panel.clock.advance(blockTime)
 	if _, err := panel.signInFrom("boss", passwordOf("boss"), "203.0.113.7:50000"); err != nil {
 		t.Errorf("the right password an hour later: %v", err)
+	}
+}
+
+// Rule: the brake takes an IPv6 visitor by its /64, tells of every failure it counts with the
+// moment of the block it makes, and forgets an address an admin unblocked.
+func TestTheAddressBrakeTellsAndForgets(t *testing.T) {
+	t.Parallel()
+	panel := newPanel(t)
+	panel.addFirstAdmin("boss")
+	var told []AddressFailure
+	panel.sessions.CallOnAddressFailure(func(failure AddressFailure) { told = append(told, failure) })
+
+	limit := panel.settings.Current().Number(settings.FailedSignInsBeforeBlock)
+	for attempt := range limit {
+		remoteAddr := fmt.Sprintf("[2001:db8:1:2::%x]:40000", attempt+1)
+		if _, err := panel.signInFrom("boss", "not the password", remoteAddr); err != ErrWrongNameOrPassword {
+			t.Fatalf("wrong sign-in %d: %v", attempt+1, err)
+		}
+	}
+	if _, err := panel.signInFrom("boss", passwordOf("boss"), "[2001:db8:1:2::ffff]:40000"); err != ErrBlocked {
+		t.Fatalf("the right password from another address of the /64: %v, want ErrBlocked", err)
+	}
+	if _, err := panel.signInFrom("boss", passwordOf("boss"), "[2001:db8:1:3::1]:40000"); err != nil {
+		t.Fatalf("the right password from another /64: %v", err)
+	}
+	if len(told) != limit {
+		t.Fatalf("%d failures were told, want %d", len(told), limit)
+	}
+	last := told[limit-1]
+	if last.Address != netip.MustParseAddr(fmt.Sprintf("2001:db8:1:2::%x", limit)) || !last.BlockedUntil.Equal(last.Moment.Add(blockTime)) {
+		t.Errorf("the last failure was told as %+v", last)
+	}
+	if !told[0].BlockedUntil.IsZero() {
+		t.Errorf("the first failure was told with a block: %+v", told[0])
+	}
+
+	panel.sessions.ForgetAddress(netip.MustParseAddr("2001:db8:1:2::abcd"))
+	if _, err := panel.signInFrom("boss", passwordOf("boss"), "[2001:db8:1:2::ffff]:40000"); err != nil {
+		t.Errorf("the right password after the /64 was forgotten: %v", err)
 	}
 }

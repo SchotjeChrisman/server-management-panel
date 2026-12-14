@@ -13,6 +13,7 @@ import (
 	"serverpanel/internal/backupfile"
 	"serverpanel/internal/backups"
 	"serverpanel/internal/databases"
+	"serverpanel/internal/releaserules"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
 )
@@ -112,7 +113,7 @@ func (panel *testPanel) putBackups(username string, entries ...rootapi.Entry) {
 
 func (panel *testPanel) setBackupSettings(resellersMay bool, percent int) {
 	panel.t.Helper()
-	typed := map[settings.Key]string{settings.BackupMaxDiskUsagePercent: strconv.Itoa(percent)}
+	typed := map[settings.Key]string{settings.BackupMaxDiskUsagePercent: strconv.Itoa(percent), settings.ReleaseChannel: releaserules.Stable}
 	if resellersMay {
 		typed[settings.ResellersBackUpUsers] = "on"
 	}
@@ -203,9 +204,8 @@ func TestABackupRunsInTheBackground(t *testing.T) {
 
 	wantRedirect(t, alice.post(backupsPath+"/create", allParts()), backupsPath+"?notice=backup-started")
 	asked := panel.backupRoot.lastAsked()
-	limit := panel.account("alice").Limits.DiskSpaceMB.Value
-	if want := limit * 1024 * 1024 * 60 / 100; asked.Username != "alice" || len(asked.Parts) != len(backupfile.Parts) || asked.MaxHomeBytes != want {
-		t.Errorf("the root service was asked %+v, want every part of alice and max_home_bytes %d", asked, want)
+	if asked.Username != "alice" || len(asked.Parts) != len(backupfile.Parts) {
+		t.Errorf("the root service was asked %+v, want every part of alice", asked)
 	}
 	running := alice.get(backupsPath + "?notice=backup-started")
 	if running.Header().Get("Refresh") != secondsBetweenReloads {
@@ -275,9 +275,6 @@ func TestBackupsThatAreRefused(t *testing.T) {
 	wantRedirect(t, asBoss.post("/admin/users/alice/sign-in-as", nil), "/")
 	wantRedirect(t, asBoss.post(backupsPath+"/create", allParts()), backupsPath+"?notice=backup-started")
 	panel.backups.Wait()
-	if asked := panel.backupRoot.lastAsked(); asked.MaxHomeBytes != 0 {
-		t.Errorf("an admin acting as alice sent max_home_bytes %d, want 0", asked.MaxHomeBytes)
-	}
 
 	wantStatus(t, alice.post(backupsPath+"/delete", url.Values{"file": {"notes.txt"}}), http.StatusForbidden)
 	wantStatus(t, alice.post(backupsPath+"/delete", url.Values{"file": {"../" + testBackup}}), http.StatusForbidden)
@@ -289,6 +286,28 @@ func TestBackupsThatAreRefused(t *testing.T) {
 	busy := alice.post(backupsPath+"/create", allParts())
 	wantStatus(t, busy, http.StatusServiceUnavailable)
 	wantAll(t, busy.Body.String(), "Another backup, restore or deployment is running. Try again in a moment.")
+}
+
+// A user at the threshold of 023 is refused with its sentence and no job starts; below it the backup starts.
+func TestABackupOverTheThresholdIsRefused(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	alice := panel.aliceWithDomains()
+	panel.setBackupSettings(false, 60)
+	limit := panel.account("alice").Limits.DiskSpaceMB.Value
+	allowed := limit * 1024 * 1024 * 60 / 100
+
+	panel.backupDiskBytes.Store(allowed)
+	over := alice.post(backupsPath+"/create", allParts())
+	wantStatus(t, over, http.StatusUnprocessableEntity)
+	wantAll(t, over.Body.String(), "Backups are allowed below 60 % disk usage.")
+	if asked := panel.backupRoot.lastAsked(); asked.Username != "" {
+		t.Errorf("a refused backup asked the root service %+v", asked)
+	}
+
+	panel.backupDiskBytes.Store(allowed - 1)
+	wantRedirect(t, alice.post(backupsPath+"/create", allParts()), backupsPath+"?notice=backup-started")
+	panel.backups.Wait()
 }
 
 // "Delete" on a row deletes that one name in backups.

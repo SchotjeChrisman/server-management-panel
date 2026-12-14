@@ -62,7 +62,7 @@ func TestEditPackageReachesItsAccounts(t *testing.T) {
 	wantAll(t, asBoss.get(editPath).Body.String(), `name="domains" value="41"`, `name="disk_space" value="123456"`)
 	listed := asBoss.get("/admin/reseller-packages?notice=package-saved").Body.String()
 	wantAll(t, listed, "123456 MB", successMessageMark, "Package saved", "Every account on this package has the new limits.")
-	wantAll(t, asBoss.get("/admin/resellers/hostco").Body.String(), "123456 MB")
+	wantAll(t, asBoss.get("/admin/resellers/hostco").Body.String(), "0 MB of 120.5 GB")
 
 	// A user package of the same owner, and the accounts of other packages, are not touched.
 	wantRedirect(t, asHostco.post("/reseller/user-packages/edit/"+userPackage, with(limitValues(), "domains", "9")), "/reseller/user-packages?notice=package-saved")

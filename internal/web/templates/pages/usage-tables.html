@@ -1,0 +1,14 @@
+{{/* Tables of figures one below the other, each under its heading when it has one, and links
+     under the last. Takes a Page whose Content is a UsageTables. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{range .Content.Sections}}
+  <div class="pf-v6-l-stack__item">
+    {{if .Heading}}<h2 class="pf-v6-c-title pf-m-xl">{{.Heading}}</h2>{{end}}
+    {{template "table" .Table}}
+  </div>
+  {{end}}
+</div>
+{{range .Content.Links}}<p class="panel-under-form"><a href="{{.Path}}">{{.Name}}</a></p>{{end}}
+{{end}}

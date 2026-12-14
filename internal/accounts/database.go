@@ -33,7 +33,21 @@ const Schema = commentsSchema + preferencesSchema
 
 // SchemaVersion is the number of the milestone that last changed the tables. The file keeps it in
 // SQLite's user_version. Milestone 1 never set it, so its file reads 0 and there is no 1.
-const SchemaVersion = 9
+const SchemaVersion = 10
+
+// CheckSchemaNotNewer refuses a database file whose number is above SchemaVersion: a newer panel
+// wrote it, so this one would misread its tables. UpgradeSchemaTo leaves such a file alone; this
+// stops the program before anything reads or writes it. It changes nothing in the file.
+func CheckSchemaNotNewer(ctx context.Context, database *sql.DB) error {
+	var versionOfFile int
+	if err := database.QueryRowContext(ctx, "PRAGMA user_version").Scan(&versionOfFile); err != nil {
+		return fmt.Errorf("read the version of the database: %w", err)
+	}
+	if versionOfFile > SchemaVersion {
+		return fmt.Errorf("The database is of schema %d, newer than this panel's %d: the panel that wrote it is newer than this one.", versionOfFile, SchemaVersion)
+	}
+	return nil
+}
 
 // milestoneTwoVersion is the first number a file was given. Its step also takes a file of
 // milestone 1, which has none.

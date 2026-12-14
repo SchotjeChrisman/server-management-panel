@@ -49,15 +49,19 @@ func (pages accountPages) showAccountWith(w http.ResponseWriter, r *http.Request
 		fail(w, err)
 		return
 	}
-	limits := account.Limits
-	// Usage does not exist yet, so the limits stand alone where the drawing has "38 GB of 100 GB".
+	figures, err := pages.site.usage.Figures(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	limits, used := account.Limits, figures.Of(account.Username)
 	details := []Detail{
 		figure("Package", packageText(account)),
 		figure("Domain", firstDomainText(domains)),
 		figure("IP", address),
 		figure("E-mail", account.Email),
-		figure("Bandwidth", megabytesText(limits.BandwidthMB)),
-		figure("Disk space", megabytesText(limits.DiskSpaceMB)),
+		figure("Bandwidth", used.Bandwidth.OfLimitText(limits.BandwidthMB)),
+		figure("Disk usage", used.Disk.OfLimitText(limits.DiskSpaceMB)),
 	}
 	if userCounts != nil {
 		details = append(details,
@@ -70,7 +74,7 @@ func (pages accountPages) showAccountWith(w http.ResponseWriter, r *http.Request
 		Actions:    []Link{{Name: pages.modifyTitle(account), Path: pages.modifyPath(account.Username)}},
 		Posts:      pages.signInAsButtons(r, actor, account),
 		Content: AccountPage{
-			Details:  append(details, Detail{Term: columnStatus, Value: Cell{Status: statusOf(account)}}),
+			Details:  append(details, Detail{Term: columnStatus, Value: Cell{Status: statusOf(account, figures)}}),
 			Comments: comments,
 		},
 	})

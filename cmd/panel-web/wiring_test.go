@@ -68,8 +68,8 @@ func (root *fakeRootSocket) askedSince(soFar int) (asked []rootapi.Operation, al
 
 // Rule: the panel that main starts lets the server follow its accounts. A change of an account
 // writes its sites again, then locks its FTP accounts, then its database users, then its own
-// mailbox, then writes its domains' mail as suspended, then removes its crontab, and only then
-// ends its processes; a deleted account first loses its crontab, then its FTP accounts, then its
+// mailbox, then writes its domains' mail as suspended, then removes its crontab, then writes its
+// SSH access, then locks its system user, and directly after that ends its processes; a deleted account first loses its crontab, then its FTP accounts, then its
 // mail, then its sites, then its address, which is free again, and then its databases, directly
 // before its system user.
 func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
@@ -113,9 +113,11 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	writeSite, lock, end := slices.Index(asked, rootapi.WriteSite), slices.Index(asked, rootapi.LockFTP), slices.Index(asked, rootapi.EndAccountProcesses)
 	lockDatabaseUsers, lockMailbox, writeMail := slices.Index(asked, rootapi.LockDatabaseUsers), slices.Index(asked, rootapi.LockMainMailbox), slices.Index(asked, rootapi.WriteMailDomain)
 	removeCrontab := slices.Index(asked, rootapi.RemoveCrontab)
-	if !isInOrder(writeSite, lock, lockDatabaseUsers, lockMailbox, writeMail, removeCrontab, end) {
-		t.Errorf("a suspension asked the root service for %q, want the sites written again, then the FTP accounts locked, then the database users, "+
-			"then the mailbox, then the mail written, then the crontab removed, then the processes ended", asked)
+	writeSSHAccess, lockSystemUser := slices.Index(asked, rootapi.WriteAccountSSH), end-1
+	if len(asked) == 0 || asked[0] != rootapi.LockSystemUser || !isInOrder(writeSite, lock, lockDatabaseUsers, lockMailbox, writeMail, removeCrontab, writeSSHAccess, lockSystemUser, end) || asked[lockSystemUser] != rootapi.LockSystemUser {
+		t.Errorf("a suspension asked the root service for %q, want the system user locked before the mark, then the sites written again, "+
+			"then the FTP accounts locked, then the database users, then the mailbox, then the mail written, then the crontab removed, "+
+			"then the SSH access written, then the system user locked, directly before the processes are ended", asked)
 	}
 
 	if err := service.Delete(ctx, boss, accounts.LevelAdmin, []string{"webadm"}); err != nil {
@@ -311,6 +313,72 @@ func TestServedPanelBringsTheCronJobsInStepAtStart(t *testing.T) {
 			t.Fatalf("serve returned %v before it wrote the crontabs", err)
 		case <-deadline:
 			t.Fatal("serve did not ask the root service to write the crontab of an account with jobs")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// Rule: when panel-web starts it sends the firewall once.
+func TestServedPanelBringsTheFirewallInStepAtStart(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	data := openTestData(t, t.TempDir())
+	socketPath := filepath.Join(data.folder, "root.sock")
+	root := listenAsRoot(t, socketPath)
+	service := accounts.NewService(data.store, rootapi.Client{SocketPath: socketPath}, rootapi.ValidUsername, time.Now)
+	where := places{listenAddress: "127.0.0.1:0", socketPath: socketPath, setupCodePath: filepath.Join(data.folder, "setup-code"), tlsFolder: filepath.Join(data.folder, "tls")}
+	served := make(chan error, 1)
+	// serve returns only when its listener fails, so the goroutine ends with the test binary.
+	go func() { served <- serve(ctx, data.database, data.store, service, data.settings, where) }()
+
+	deadline := time.After(10 * time.Second)
+	for {
+		if asked, _ := root.askedSince(0); slices.Contains(asked, rootapi.WriteFirewall) {
+			return
+		}
+		select {
+		case err := <-served:
+			t.Fatalf("serve returned %v before it wrote the firewall", err)
+		case <-deadline:
+			t.Fatal("serve did not ask the root service to write the firewall")
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
+// Rule: the start of the served panel brings SSH in step, after the firewall: the SSH server's
+// file, root's key file, and then each account's SSH access and the lock of its system user.
+func TestServedPanelBringsSSHInStepAtStart(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	data := openTestData(t, t.TempDir())
+	socketPath := filepath.Join(data.folder, "root.sock")
+	root := listenAsRoot(t, socketPath)
+	service := accounts.NewService(data.store, rootapi.Client{SocketPath: socketPath}, rootapi.ValidUsername, time.Now)
+	if _, err := service.CreateFirstAdmin(ctx, accounts.NewAccount{Username: "boss", Email: "boss@example.com", Password: "the password of boss"}); err != nil {
+		t.Fatal(err)
+	}
+	where := places{listenAddress: "127.0.0.1:0", socketPath: socketPath, setupCodePath: filepath.Join(data.folder, "setup-code"), tlsFolder: filepath.Join(data.folder, "tls")}
+	served := make(chan error, 1)
+	// serve returns only when its listener fails, so the goroutine ends with the test binary.
+	go func() { served <- serve(ctx, data.database, data.store, service, data.settings, where) }()
+
+	deadline := time.After(10 * time.Second)
+	for {
+		if asked, _ := root.askedSince(0); slices.Contains(asked, rootapi.LockSystemUser) {
+			writeFirewall, writeServer, writeRootKeys := slices.Index(asked, rootapi.WriteFirewall), slices.Index(asked, rootapi.WriteSSHServer), slices.Index(asked, rootapi.WriteRootKeys)
+			writeAccess, lockUser := slices.Index(asked, rootapi.WriteAccountSSH), slices.Index(asked, rootapi.LockSystemUser)
+			if !isInOrder(writeFirewall, writeServer, writeRootKeys, writeAccess, lockUser) {
+				t.Errorf("the start asked the root service for %q, want the firewall, then the SSH server's file, then root's keys, "+
+					"then the account's SSH access, then the lock of its system user", asked)
+			}
+			return
+		}
+		select {
+		case err := <-served:
+			t.Fatalf("serve returned %v before it brought SSH in step", err)
+		case <-deadline:
+			t.Fatal("serve did not ask the root service to lock or unlock the system user of an account")
 		case <-time.After(20 * time.Millisecond):
 		}
 	}

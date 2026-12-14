@@ -1,0 +1,40 @@
+{{/* System / services info: the figures of the machine, then the services with their state.
+     Takes a Page whose Content is a ServicesPage. The question Stop asks is sent open; the
+     script shows it as a modal dialog. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "System information"}}
+    {{template "description-list" .Content.System}}
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <h2 class="pf-v6-c-title pf-m-xl">{{.Content.Services.Label}}</h2>
+    <p class="panel-description">{{.Content.Hint}}</p>
+    {{template "table" .Content.Services}}
+  </div>
+</div>
+{{with .Content.StopQuestion}}{{if .Title}}
+<dialog class="pf-v6-c-modal-box pf-m-sm" id="stop-question" open data-modal aria-labelledby="stop-question-title" aria-describedby="stop-question-text">
+  <div class="pf-v6-c-modal-box__close">
+    <a class="pf-v6-c-button pf-m-plain" href="{{.PagePath}}" aria-label="Close">
+      <span class="pf-v6-c-button__icon">{{template "icon-close"}}</span>
+    </a>
+  </div>
+  <header class="pf-v6-c-modal-box__header">
+    <div class="pf-v6-c-modal-box__header-main">
+      <h2 class="pf-v6-c-modal-box__title" id="stop-question-title">{{.Title}}</h2>
+    </div>
+  </header>
+  <div class="pf-v6-c-modal-box__body" id="stop-question-text">{{.Text}}</div>
+  <footer class="pf-v6-c-modal-box__footer">
+    <form method="post" action="{{.PostsTo}}">
+      {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+      <button class="pf-v6-c-button pf-m-danger" type="submit"><span class="pf-v6-c-button__text">Stop</span></button>
+    </form>
+    <a class="pf-v6-c-button pf-m-link" href="{{.PagePath}}"><span class="pf-v6-c-button__text">Cancel</span></a>
+  </footer>
+</dialog>
+{{end}}{{end}}
+{{end}}

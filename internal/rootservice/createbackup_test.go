@@ -256,11 +256,9 @@ func TestCreateBackupRefusesFieldsThatBreakARule(t *testing.T) {
 			fields.Parts = []string{backupfile.PartDatabases}
 			fields.Databases = []rootapi.BackupDatabase{{Name: alice + "_shop", User: alice + "_shop"}, {Name: alice + "_shop", User: alice + "_a"}}
 		}),
-		"max_home_bytes below 0":  change(func(fields *rootapi.CreateBackupFields) { fields.MaxHomeBytes = -1 }),
-		"max_home_bytes too high": change(func(fields *rootapi.CreateBackupFields) { fields.MaxHomeBytes = rootapi.MaxHomeBytes + 1 }),
-		"no destination":          change(func(fields *rootapi.CreateBackupFields) { fields.Destination = "" }),
-		"another destination":     change(func(fields *rootapi.CreateBackupFields) { fields.Destination = "storage" }),
-		"a run into the home":     change(func(fields *rootapi.CreateBackupFields) { fields.Run = "20261212-030000" }),
+		"no destination":      change(func(fields *rootapi.CreateBackupFields) { fields.Destination = "" }),
+		"another destination": change(func(fields *rootapi.CreateBackupFields) { fields.Destination = "storage" }),
+		"a run into the home": change(func(fields *rootapi.CreateBackupFields) { fields.Run = "20261212-030000" }),
 		"a run without a name": change(func(fields *rootapi.CreateBackupFields) {
 			fields.Destination = rootapi.DestinationRun
 		}),

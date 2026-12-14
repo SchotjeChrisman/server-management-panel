@@ -1,6 +1,7 @@
-{{/* Logs: the choices of what is shown, on one line with the button that sends them, then the
-     lines of the log. Takes a Page whose Content is a SiteLog. The lines hold what visitors
-     sent: they are text inside a pre element, escaped like every text of a page. */}}
+{{/* Logs of a site (144) and of the server (033): the choices of what is shown, on one line with
+     the button that sends them, then the lines of the log. Takes a Page whose Content is a
+     SiteLog. The lines hold what visitors sent: they are text inside a pre element, escaped like
+     every text of a page. */}}
 {{template "frame" .}}
 {{define "content"}}
 <div class="pf-v6-l-stack pf-m-gutter">
@@ -18,7 +19,9 @@
     </form>
   </div>
   <div class="pf-v6-l-stack__item">
-    {{if .Content.Lines}}
+    {{if .Content.Absent}}
+    <p class="panel-description">{{.Content.Absent}}</p>
+    {{else if .Content.Lines}}
     <div class="pf-v6-c-code-block">
       <div class="pf-v6-c-code-block__content">
         <pre class="pf-v6-c-code-block__pre"><code class="pf-v6-c-code-block__code">{{.Content.Lines}}</code></pre>

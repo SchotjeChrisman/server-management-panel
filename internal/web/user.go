@@ -41,6 +41,7 @@ func (site *site) addUserRoutes(mux *http.ServeMux) {
 	site.addStatisticsRoutes(mux)
 	site.addSiteLogRoutes(mux)
 	mux.Handle("GET "+perlModulesPage.Path, site.at(accounts.LevelUser, site.showPerlModules))
+	site.addServicesRoutes(mux, accounts.LevelUser)
 	site.addOwnSignInRoutes(mux)
 	site.userMessages().addRoutes(mux)
 }
@@ -77,11 +78,11 @@ func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []
 	if highestLevel(actor) == accounts.LevelUser {
 		own = append(own, site.userMessages().list())
 	}
-	advanced := []Link{perlModulesPage}
+	advanced := []Link{perlModulesPage, userServicesPage}
 	if domain != "" {
 		advanced = []Link{
 			cronJobsPage.link(domain), mimeTypesPage.link(domain), handlersPage.link(domain), redirectsPage.link(domain), pointersPage.link(domain),
-			perlModulesPage, {Name: phpSettingsTitle, Path: phpSettingsPath(domain)}, {Name: deploymentsTitle, Path: deploymentsPath(domain)},
+			perlModulesPage, userServicesPage, {Name: phpSettingsTitle, Path: phpSettingsPath(domain)}, {Name: deploymentsTitle, Path: deploymentsPath(domain)},
 		}
 		if actor.Limits.SSL {
 			advanced = append(advanced, Link{Name: sslTitle, Path: sslPath(domain)})
@@ -144,6 +145,12 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 		fail(w, err)
 		return
 	}
+	figures, err := site.usage.Figures(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	used := figures.Of(actor.Username)
 	description := signedInAs(actor)
 	if domain != "" {
 		description += " · the pages below work on the chosen domain"
@@ -156,10 +163,9 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 		Content: Home{
 			Groups:     site.userHomeGroups(actor, domainNamed(own, domain)),
 			PanelTitle: "Your account",
-			// Usage does not exist yet, so most limits stand alone where the drawing has "3 of 25".
 			Figures: []Detail{
-				figure("Disk space", megabytesText(limits.DiskSpaceMB)),
-				figure("Bandwidth", megabytesText(limits.BandwidthMB)),
+				usageFigure("Disk space", used.Disk, limits.DiskSpaceMB),
+				usageFigure("Bandwidth", used.Bandwidth, limits.BandwidthMB),
 				figure("E-mail accounts", usedOfLimit(mailCounts.Mailboxes.Whole(), limits.EmailAccounts)),
 				figure("FTP accounts", usedOfLimit(ftpCounts.Whole(), limits.FTPAccounts)),
 				figure("Databases", countAgainstLimit(databaseCount, limits.MySQLDatabases)),

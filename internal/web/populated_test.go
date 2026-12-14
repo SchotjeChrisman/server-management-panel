@@ -78,12 +78,19 @@ func populatedDatabase(t *testing.T) []byte {
 	ctx := context.Background()
 	folder := t.TempDir()
 	panel := newTestPanelIn(t, folder)
+	// The accounts stand as on a server whose resellers handed out more than they have before
+	// overselling was checked: webhaus's user package is unlimited.
+	panel.service.CallToCheckHandingOut(nil)
 	boss := panel.addBoss()
 	hostco := panel.addHostco(boss)
 	panel.addAlice(hostco)
 	panel.addPackage(boss, accounts.KindReseller, spareResellerPackage)
 	panel.addPackage(boss, accounts.KindUser, bossUserPackage)
-	panel.addPackage(hostco, accounts.KindUser, spareUserPackage)
+	// Within hostco's disk space, so that hostco may give it to alice while overselling is off.
+	spareLimits := accounts.LimitsForm{DiskSpaceMB: "5000", NameServers: string(accounts.NameServersNone)}
+	if _, err := panel.service.AddPackage(ctx, hostco, accounts.KindUser, accounts.PackageForm{Name: spareUserPackage, Limits: spareLimits}); err != nil {
+		t.Fatal(err)
+	}
 
 	second, err := panel.service.CreateAdmin(ctx, boss, newAccount("second", ""))
 	if err != nil {

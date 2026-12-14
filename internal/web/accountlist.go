@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/usage"
 )
 
 // The columns a list of accounts can have between the name and the status.
@@ -51,7 +52,12 @@ func (pages accountPages) showListWith(w http.ResponseWriter, r *http.Request, a
 		fail(w, err)
 		return
 	}
-	list := pages.listView(userCounts, domainCounts)
+	figures, err := pages.site.usage.Figures(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	list := pages.listView(userCounts, domainCounts, figures)
 	shown := list.show(list.query(r), listed)
 	var rows []Row
 	for _, account := range shown.Items {
@@ -75,8 +81,8 @@ func (pages accountPages) showListWith(w http.ResponseWriter, r *http.Request, a
 
 // listView describes the list to the list view: the name, the columns of these pages, the
 // number of users where accounts have users, the number of domains where accounts have domains
-// by a create form, and the status. The search looks at the name.
-func (pages accountPages) listView(userCounts, domainCounts map[string]int) list[accounts.Account] {
+// by a create form, the bandwidth and disk space, and the status. The search looks at the name.
+func (pages accountPages) listView(userCounts, domainCounts map[string]int, figures usage.Figures) list[accounts.Account] {
 	columns := []listColumn[accounts.Account]{{Key: "username", Title: pages.noun, Cell: pages.nameCell}}
 	columns = append(columns, pages.columns...)
 	if userCounts != nil {
@@ -85,9 +91,10 @@ func (pages accountPages) listView(userCounts, domainCounts map[string]int) list
 	if pages.hasFirstDomain() {
 		columns = append(columns, countColumn("domains", "Domains", domainCounts))
 	}
+	columns = append(columns, usageColumns(figures)...)
 	columns = append(columns, listColumn[accounts.Account]{
 		Key: "status", Title: columnStatus,
-		Cell: func(account accounts.Account) Cell { return Cell{Status: statusOf(account)} },
+		Cell: func(account accounts.Account) Cell { return Cell{Status: statusOf(account, figures)} },
 	})
 	return list[accounts.Account]{
 		Path:        pages.list.Path,

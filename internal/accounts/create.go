@@ -98,6 +98,9 @@ func (service *Service) checkedNewAccount(ctx context.Context, actor Account, le
 		return Account{}, err
 	}
 	account.Limits, account.PackageOwner, account.PackageName = pkg.Limits, pkg.Owner, pkg.Name
+	if err := service.checkHandingOut(ctx, actor, level, account); err != nil {
+		return Account{}, err
+	}
 	return account, nil
 }
 

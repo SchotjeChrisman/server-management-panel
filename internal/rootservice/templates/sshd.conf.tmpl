@@ -1,0 +1,18 @@
+{{- /*
+The panel's part of the SSH server's configuration. The server takes the first value it reads, so
+the name 00- puts this file before a cloud image's own. Panel accounts log in only with the keys
+the root service wrote for them, never by password.
+*/ -}}
+# Written by the server panel. A change made by hand is overwritten.
+{{- if .PasswordAuthentication}}
+PasswordAuthentication {{.PasswordAuthentication}}
+{{- end}}
+{{- if .KeyboardInteractiveOff}}
+KbdInteractiveAuthentication no
+{{- end}}
+Match User root
+    AuthorizedKeysFile .ssh/authorized_keys .ssh/authorized_keys2 {{.RootKeyFile}}
+Match Group {{.AccountsGroup}}
+    AuthorizedKeysFile {{.AccountKeysFolder}}/%u
+    PasswordAuthentication no
+    KbdInteractiveAuthentication no

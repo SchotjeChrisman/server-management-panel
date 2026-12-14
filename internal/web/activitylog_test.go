@@ -88,6 +88,7 @@ func administratorCardFields() url.Values {
 		"notify_admins_of_down_service": {"on"},
 		"resellers_back_up_users":       {"on"},
 		"backup_max_disk_usage_percent": {"60"},
+		"release_channel":               {"stable"},
 	}
 }
 

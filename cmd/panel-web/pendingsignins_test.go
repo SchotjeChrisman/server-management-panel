@@ -42,3 +42,33 @@ func TestDailyLookRemovesPendingSignInsPastTheirTime(t *testing.T) {
 		t.Errorf("after the daily look %d pending sign-ins are left, the last %q; want the one that still waits alone", left, kept)
 	}
 }
+
+// Rule: a failed panel sign-in reaches the firewall, which stores it for the reason of a block.
+func TestAFailedPanelSignInIsNotedByTheFirewall(t *testing.T) {
+	ctx := context.Background()
+	data := openTestData(t, t.TempDir())
+	anyUsername := func(string) error { return nil }
+	service := accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now)
+	if _, err := service.CreateFirstAdmin(ctx, accounts.NewAccount{Username: "boss", Email: "boss@example.com", Password: "the password of boss"}); err != nil {
+		t.Fatal(err)
+	}
+	panel := startedPanel(t, data, service)
+	if _, _, err := panel.sessions.SignIn(ctx, "boss", "not the password", false, signin.Browser{RemoteAddr: "[2001:db8:1:2::9]:4000"}); err == nil {
+		t.Fatal("the wrong password signed in")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var address string
+		err := data.database.QueryRowContext(ctx, "SELECT address FROM sign_in_failures WHERE service = 'panel'").Scan(&address)
+		if err == nil {
+			if address != "2001:db8:1:2::" {
+				t.Errorf("the failure is stored from %s, want the /64's first address", address)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no failure was stored: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}

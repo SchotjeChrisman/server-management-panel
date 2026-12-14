@@ -1,0 +1,44 @@
+{{/* Firewall (028): the switch, the rules with Add rule, and the blocked addresses with Block an
+     address. Takes a Page whose Content is a FirewallPage. Add firewall rule (149) and Block an
+     address are sent open by their own addresses; the script shows them as modal dialogs. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{if not .Content.IsInstalled}}
+<p>The firewall is not installed on this server.</p>
+{{else}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{template "form" .Content.Switch}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <h2 class="pf-v6-c-title pf-m-xl">{{.Content.Rules.Label}}</h2>
+      <a class="pf-v6-c-button pf-m-primary" href="{{.Content.AddRulePath}}"><span class="pf-v6-c-button__text">Add rule</span></a>
+    </div>
+    {{template "table" .Content.Rules}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <h2 class="pf-v6-c-title pf-m-xl">{{.Content.Blocks.Label}}</h2>
+      <a class="pf-v6-c-button pf-m-secondary" href="{{.Content.BlockPath}}"><span class="pf-v6-c-button__text">Block an address</span></a>
+    </div>
+    {{if .Content.IsOn}}{{template "table" .Content.Blocks}}{{else}}<p class="panel-description">The firewall is off, so no address is blocked here.</p>{{end}}
+  </div>
+</div>
+{{with .Content.Dialog}}{{if .Title}}
+<dialog class="pf-v6-c-modal-box pf-m-sm" id="firewall-dialog" open data-modal aria-labelledby="firewall-dialog-title">
+  <div class="pf-v6-c-modal-box__close">
+    <a class="pf-v6-c-button pf-m-plain" href="{{.Form.CancelPath}}" aria-label="Close">
+      <span class="pf-v6-c-button__icon">{{template "icon-close"}}</span>
+    </a>
+  </div>
+  <header class="pf-v6-c-modal-box__header">
+    <div class="pf-v6-c-modal-box__header-main">
+      <h2 class="pf-v6-c-modal-box__title" id="firewall-dialog-title">{{.Title}}</h2>
+    </div>
+  </header>
+  <div class="pf-v6-c-modal-box__body">{{template "form" .Form}}</div>
+</dialog>
+{{end}}{{end}}
+{{end}}
+{{end}}

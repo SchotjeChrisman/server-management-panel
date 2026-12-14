@@ -15,6 +15,7 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/sites"
 	"serverpanel/internal/steps"
+	"serverpanel/internal/usage"
 )
 
 // This file holds Domain setup of User level: the list of the account's domains with suspend
@@ -68,6 +69,13 @@ func (site *site) showDomainsWith(w http.ResponseWriter, r *http.Request, actor 
 		fail(w, err)
 		return
 	}
+	figures, err := site.usage.DomainFigures(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	bandwidthOf := func(domain sites.Domain) usage.Figure { return figures[domain.Name].Bandwidth }
+	diskOf := func(domain sites.Domain) usage.Figure { return figures[domain.Name].Disk }
 	list := list[sites.Domain]{
 		Path:     domainSetupPage.Path,
 		SearchIn: func(domain sites.Domain) string { return domain.Name },
@@ -75,6 +83,8 @@ func (site *site) showDomainsWith(w http.ResponseWriter, r *http.Request, actor 
 			{Key: "domain", Title: "Domain", Cell: func(domain sites.Domain) Cell {
 				return Cell{Text: domain.Name, Path: chosenDomainPath(domain.Name)}
 			}},
+			domainFigureColumn("bandwidth", "Bandwidth", bandwidthOf),
+			domainFigureColumn("disk", "Disk", diskOf),
 			{
 				Key: "subdomains", Title: "Subdomains",
 				Cell:    func(domain sites.Domain) Cell { return Cell{Text: strconv.Itoa(subdomainCounts[domain.Name])} },
@@ -384,4 +394,13 @@ func firstDomainText(domains []sites.Domain) string {
 		names = append(names, strconv.Itoa(more)+" more")
 	}
 	return strings.Join(names, " and ")
+}
+
+// domainFigureColumn shows a domain's figure, sorted by it.
+func domainFigureColumn(key, title string, figureOf func(sites.Domain) usage.Figure) listColumn[sites.Domain] {
+	return listColumn[sites.Domain]{
+		Key: key, Title: title,
+		Cell:    func(domain sites.Domain) Cell { return Cell{Text: figureOf(domain).Text()} },
+		Compare: func(a, b sites.Domain) int { return cmp.Compare(figureOf(a).Bytes, figureOf(b).Bytes) },
+	}
 }

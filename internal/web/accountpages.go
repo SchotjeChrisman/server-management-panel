@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/usage"
 )
 
 // accountPages is the pages about the accounts of one role at one level: the list with its
@@ -103,10 +104,12 @@ func (pages accountPages) home() Link {
 	return levelLink(pages.level)
 }
 
-func statusOf(account accounts.Account) Status {
+func statusOf(account accounts.Account, figures usage.Figures) Status {
 	switch {
 	case account.NotFinished:
 		return NotFinished
+	case account.Suspended && figures.IsSuspendedForBandwidth(account.Username):
+		return SuspendedForBandwidth
 	case account.Suspended:
 		return Suspended
 	}

@@ -195,27 +195,6 @@ func TestTheFloorEndsABackup(t *testing.T) {
 	}
 }
 
-// Rule: a home at max_home_bytes or more is refused before anything is written, and one that
-// cannot be measured too; 0 measures nothing.
-func TestTheThresholdIsMeasuredFirst(t *testing.T) {
-	home := newHome(t)
-	put(t, home+"/site/big", string(make([]byte, 100)))
-	fields := rootapi.CreateBackupFields{Username: "alice", Parts: []string{backupfile.PartFTPSettings}, MaxHomeBytes: 100}
-	mustBeRefused(t, runBackup(t, home, fields, time.Hour, nil), rootapi.CodeOverThreshold)
-	if isThere(home + "/backups") {
-		t.Error("a home over the threshold got a folder of backups")
-	}
-	fields.MaxHomeBytes = 101
-	mustBeDone(t, runBackup(t, home, fields, time.Hour, nil))
-
-	if err := os.Mkdir(home+"/closed", 0o000); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { os.Chmod(home+"/closed", 0o700) })
-	fields.MaxHomeBytes = 1 << 30
-	mustBeRefused(t, runBackup(t, home, fields, time.Hour, nil), rootapi.CodeUnmeasured)
-}
-
 // A dump goes in as databases/<name>.sql.gz; one that fails is named with its last line and the
 // backup is whole. The timer's progress lines name the database being dumped.
 func TestTheDumpsOfABackup(t *testing.T) {

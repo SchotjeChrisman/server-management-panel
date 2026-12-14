@@ -239,6 +239,7 @@ func (site *site) createBackup(w http.ResponseWriter, r *http.Request, actor acc
 	watcher := site.watchJobs(r, actor.Username, whatBacksUp)
 	err := site.backups.Create(r.Context(), backupSessionOf(r, actor), ticked, watcher)
 	var fieldError *accounts.FieldError
+	var overThreshold *backups.OverThresholdError
 	switch {
 	case err == nil:
 		sendOnWithNotice(w, r, backupsPath, noticeBackupStarted)
@@ -248,7 +249,7 @@ func (site *site) createBackup(w http.ResponseWriter, r *http.Request, actor acc
 		showProblem(w, http.StatusForbidden, Problem{Title: "Not allowed", Text: err.Error(), Back: Link{Name: "Back to User level", Path: UserLevel.Path}})
 	case errors.As(err, &fieldError):
 		site.showBackupsWith(w, r, actor, notDone{status: statusRefusedForm, fieldError: fieldError}, []string{})
-	case errors.Is(err, backups.ErrBackupsOff), errors.Is(err, backups.ErrManifestTooLarge):
+	case errors.Is(err, backups.ErrBackupsOff), errors.Is(err, backups.ErrManifestTooLarge), errors.As(err, &overThreshold):
 		site.showBackupsWith(w, r, actor, notDone{status: statusRefusedForm, message: Alert{Kind: Failure, Title: err.Error()}}, ticked)
 	default:
 		answerServiceError(w, err)

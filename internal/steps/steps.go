@@ -38,6 +38,10 @@ type Step struct {
 	// fixed phrase with checked names, such as "Write web server configuration of example.org".
 	Phrase string
 	Run    func(ctx context.Context) (output []string, err error)
+	// GoesOnWhenFailed says the steps after this one are started also when it fails, because
+	// they stand on what it did for the most part. The job still ends as failed, with this step's
+	// failure.
+	GoesOnWhenFailed bool
 }
 
 // ErrStopped means the watcher answered before a step that the job is not to go on. What the
@@ -68,7 +72,8 @@ func (failed *FailedError) Unwrap() error {
 }
 
 // Run does the steps of one job in order and tells the watcher of each; a nil watcher means
-// nobody follows the job. It stops at the first step that fails, with a *FailedError, and
+// nobody follows the job. It stops at the first step that fails, with a *FailedError, unless
+// that step goes on when failed, and
 // before the step at which the watcher says not to go on, with ErrStopped. finish, when given,
 // is what the job writes down after its last step; the job has failed when that fails.
 func Run(ctx context.Context, watcher Watcher, subject string, list []Step, finish func(ctx context.Context) error) error {
@@ -89,16 +94,29 @@ func Run(ctx context.Context, watcher Watcher, subject string, list []Step, fini
 }
 
 func runEach(ctx context.Context, watcher Watcher, list []Step) error {
+	var firstFailure *FailedError
 	for position, step := range list {
 		if !watcher.StepStarts(ctx, position) {
+			if firstFailure != nil {
+				return firstFailure
+			}
 			return ErrStopped
 		}
 		output, err := step.Run(ctx)
-		if err != nil {
-			watcher.StepEnded(ctx, position, slices.Concat(output, []string{err.Error()}), true)
-			return &FailedError{Position: position, Phrase: step.Phrase, Output: output, Err: err}
+		if err == nil {
+			watcher.StepEnded(ctx, position, output, false)
+			continue
 		}
-		watcher.StepEnded(ctx, position, output, false)
+		watcher.StepEnded(ctx, position, slices.Concat(output, []string{err.Error()}), true)
+		if firstFailure == nil {
+			firstFailure = &FailedError{Position: position, Phrase: step.Phrase, Output: output, Err: err}
+		}
+		if !step.GoesOnWhenFailed {
+			return firstFailure
+		}
+	}
+	if firstFailure != nil {
+		return firstFailure
 	}
 	return nil
 }

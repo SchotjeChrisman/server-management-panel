@@ -117,6 +117,29 @@ func TestRunStopsAtTheStepThatFails(t *testing.T) {
 	)
 }
 
+// Rule: a step that goes on when failed lets the later steps run, and the job still fails with
+// that step's failure and without its finish.
+func TestRunGoesOnAfterAStepThatGoesOnWhenFailed(t *testing.T) {
+	refusal := errors.New("one home was too large to walk")
+	watcher, job := newNotes(), &job{fails: map[string]error{"Test": refusal}}
+	list := job.steps()
+	list[1].GoesOnWhenFailed = true
+	err := Run(context.Background(), watcher, "", list, job.finish)
+
+	var failed *FailedError
+	if !errors.As(err, &failed) || failed.Position != 1 || !errors.Is(err, refusal) {
+		t.Fatalf("the answer is %v, want the failure of the second step", err)
+	}
+	job.wantRan(t, "Write, Test, Reload")
+	watcher.want(t,
+		"begin : Write, Test, Reload",
+		"step 0 starts", "step 0 ended, failed false: write said this",
+		"step 1 starts", "step 1 ended, failed true: test said this | one home was too large to walk",
+		"step 2 starts", "step 2 ended, failed false: reload said this",
+		"end, failed true",
+	)
+}
+
 // Rule: the job looks to the watcher before it starts each step. When the watcher says not to
 // go on, neither that step nor one after it runs, and what was done stays done.
 func TestRunStopsBeforeTheStepTheWatcherRefuses(t *testing.T) {

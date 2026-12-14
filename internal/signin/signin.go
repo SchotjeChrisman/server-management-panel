@@ -53,7 +53,7 @@ func (sessions *Sessions) SignIn(ctx context.Context, username, password string,
 	defer sessions.signInLock.Unlock()
 
 	now := sessions.now()
-	if sessions.failedByAddress.isBlocked(addressWithoutPort(browser.RemoteAddr), now) {
+	if sessions.failedByAddress.isBlocked(brakeKey(browser.RemoteAddr), now) {
 		return SignedIn{}, "", ErrBlocked
 	}
 	account, mayEnter, err := sessions.mayEnter(ctx, username, password)

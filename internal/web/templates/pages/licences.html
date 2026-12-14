@@ -1,0 +1,18 @@
+{{/* Licences of Panel updates: one heading and one pre element per piece of software. Takes a
+     Page whose Content is a LicencesPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{range .Content.Licences}}
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" .Name}}
+    <div class="pf-v6-c-code-block">
+      <div class="pf-v6-c-code-block__content">
+        <pre class="pf-v6-c-code-block__pre"><code class="pf-v6-c-code-block__code">{{.Text}}</code></pre>
+      </div>
+    </div>
+    {{template "card-end"}}
+  </div>
+  {{end}}
+</div>
+{{end}}

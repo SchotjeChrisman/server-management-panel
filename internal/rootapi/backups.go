@@ -33,17 +33,15 @@ type BackupDatabase struct {
 // CreateBackupFields are the fields of create_backup. Destination is where the file goes: the
 // account's folder of backups, or with DestinationRun the folder of Run among the server's runs,
 // which the root service writes from what the copy sends. Parts are the form names of backupfile;
-// Pasted are the domains whose certificate panel-web names as pasted; MaxHomeBytes, when it is
-// not 0, has the copy measure the home first and write nothing at that size or more.
+// Pasted are the domains whose certificate panel-web names as pasted.
 type CreateBackupFields struct {
-	Username     string           `json:"username"`
-	Destination  string           `json:"destination"`
-	Run          string           `json:"run,omitzero"`
-	Parts        []string         `json:"parts"`
-	Domains      []string         `json:"domains"`
-	Pasted       []string         `json:"pasted"`
-	Databases    []BackupDatabase `json:"databases"`
-	MaxHomeBytes int64            `json:"max_home_bytes"`
+	Username    string           `json:"username"`
+	Destination string           `json:"destination"`
+	Run         string           `json:"run,omitzero"`
+	Parts       []string         `json:"parts"`
+	Domains     []string         `json:"domains"`
+	Pasted      []string         `json:"pasted"`
+	Databases   []BackupDatabase `json:"databases"`
 }
 
 // Where create_backup writes the file.
@@ -51,9 +49,6 @@ const (
 	DestinationHome = "home"
 	DestinationRun  = "run"
 )
-
-// MaxHomeBytes is the most max_home_bytes takes, the largest integer a JSON number holds exactly.
-const MaxHomeBytes = 9007199254740991
 
 // BackupProgress is how far a long job came: how many entries and bytes, and which database it
 // works on.
@@ -94,12 +89,8 @@ type BackupResult struct {
 }
 
 // What a backup is refused with besides the codes of the home operations. The copy may answer
-// the first three; the last is the root service's own.
+// the first; the last is the root service's own.
 const (
-	// CodeOverThreshold: the home holds max_home_bytes or more.
-	CodeOverThreshold = "over_threshold"
-	// CodeUnmeasured: a folder of the home could not be read while it was measured.
-	CodeUnmeasured = "unmeasured"
 	// CodeLowSpace: less than a tenth of the disk was free before or while the file was written.
 	CodeLowSpace = "low_space"
 	// CodeKeyGone: the key that seals is gone while its mark says it was made.

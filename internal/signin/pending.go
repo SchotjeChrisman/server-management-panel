@@ -112,7 +112,7 @@ func (sessions *Sessions) secondStep(ctx context.Context, pendingToken string, t
 	if !found {
 		return SignedIn{}, ErrNoPendingSignIn
 	}
-	if sessions.failedByAddress.isBlocked(addressWithoutPort(browser.RemoteAddr), now) {
+	if sessions.failedByAddress.isBlocked(brakeKey(browser.RemoteAddr), now) {
 		return SignedIn{}, ErrBlocked
 	}
 	if sessions.failedByAccount.isBlocked(pending.username, now) {

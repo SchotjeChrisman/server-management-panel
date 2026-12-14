@@ -78,6 +78,16 @@ func (service *Service) EditPackage(ctx context.Context, actor Account, kind Pac
 	if err != nil {
 		return err
 	}
+	if kind == KindUser {
+		changed := make([]Account, len(naming))
+		for position, account := range naming {
+			changed[position] = account
+			changed[position].Limits = limits
+		}
+		if err := service.checkHandingOut(ctx, actor, LevelReseller, changed...); err != nil {
+			return err
+		}
+	}
 	if err := service.store.setPackageLimits(ctx, pkg, limits); err != nil {
 		return err
 	}

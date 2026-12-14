@@ -7,10 +7,12 @@ import (
 	"maps"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/releaserules"
 )
 
 func TestCheckHostname(t *testing.T) {
@@ -89,10 +91,11 @@ func TestRuleOfEachSetting(t *testing.T) {
 		{TimeoutSeconds, []string{"1", "20", "3600"}, append([]string{"0", "3601"}, notNumbers...)},
 		{SessionTimeoutMinutes, []string{"5", "60", "1440"}, append([]string{"0", "4", "1441"}, notNumbers...)},
 		{MaxUploadBytes, []string{"1", "10485760", "2147483647"}, append([]string{"0", "2147483648"}, notNumbers...)},
-		{ApacheLogBackups, []string{"0", "3", "99"}, append([]string{"100"}, notNumbers...)},
+		{ApacheLogBackups, []string{"1", "3", "99"}, append([]string{"0", "100"}, notNumbers...)},
 		{FailedSignInsBeforeBlock, []string{"3", "10", "100"}, append([]string{"0", "2", "101"}, notNumbers...)},
 		{PartitionWarningPercent, []string{"1", "90", "100"}, append([]string{"0", "101"}, notNumbers...)},
 		{PartitionCheckEvery, []string{"hour", "day", "week"}, []string{"", "Day", "month", "day "}},
+		{ReleaseChannel, []string{"stable", "testing", "rolling"}, []string{"", "Stable", "beta", "stable "}},
 		{PHPMemoryLimit, []string{"16M", "256M", "1024M"}, append([]string{"15M", "1025M", "256", "256m", "256MB", "1G"}, notNumbers...)},
 		{PHPUploadLimit, []string{"1M", "64M", "1024M"}, append([]string{"0M", "1025M", "64", "64m"}, notNumbers...)},
 		{PHPRunSeconds, []string{"1", "60", "300"}, append([]string{"0", "301", "60s", "60 seconds"}, notNumbers...)},
@@ -143,6 +146,7 @@ func TestFreshInstall(t *testing.T) {
 		NeverBlockLoopback:           false,
 		PHPOPcache:                   true,
 		BackupScheduleOn:             false,
+		FirewallOn:                   false,
 	}
 	for key, want := range wantOn {
 		if values.IsOn(key) != want {
@@ -170,7 +174,7 @@ func TestFreshInstall(t *testing.T) {
 	}
 	wantText := map[Key]string{
 		Hostname: "", NameServer1: "", NameServer2: "", PartitionCheckEvery: EveryDay, PreviousHostname: "",
-		PHPMemoryLimit: "256M", PHPUploadLimit: "64M",
+		PHPMemoryLimit: "256M", PHPUploadLimit: "64M", SSHPasswordLogins: "", ReleaseChannel: "stable",
 	}
 	for key, want := range wantText {
 		if values.Text(key) != want {
@@ -199,7 +203,7 @@ func TestSaveStoresACardAndKeepsItOverARestart(t *testing.T) {
 	database := newTestDatabase(t)
 	store := openStore(t, database)
 
-	administrator := map[Key]string{Overselling: "on", BackupMaxDiskUsagePercent: "75"}
+	administrator := map[Key]string{Overselling: "on", BackupMaxDiskUsagePercent: "75", ReleaseChannel: releaserules.Testing}
 	if err := store.Save(ctx, CardAdministrator, administrator); err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +220,9 @@ func TestSaveStoresACardAndKeepsItOverARestart(t *testing.T) {
 	for name, values := range map[string]Values{"after the save": store.Current(), "after a restart": openStore(t, database).Current()} {
 		if !values.IsOn(Overselling) || values.IsOn(NotifyAdminsOfDownService) || values.IsOn(ResellersBackUpUsers) {
 			t.Errorf("%s: the ticks of the first card are not as sent", name)
+		}
+		if values.Text(ReleaseChannel) != releaserules.Testing {
+			t.Errorf("%s: the release channel is %q", name, values.Text(ReleaseChannel))
 		}
 		if values.Number(BackupMaxDiskUsagePercent) != 75 || values.Number(SessionTimeoutMinutes) != 15 || values.Number(FailedSignInsBeforeBlock) != 3 {
 			t.Errorf("%s: the numbers are not as sent", name)
@@ -264,7 +271,7 @@ func TestSaveOfOneCardLeavesTheOtherAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A form of the first card that also carries a field of the second one.
-	administrator := map[Key]string{BackupMaxDiskUsagePercent: "10", TimeoutSeconds: "1", PreviousHostname: "evil.example.com"}
+	administrator := map[Key]string{BackupMaxDiskUsagePercent: "10", ReleaseChannel: releaserules.Stable, TimeoutSeconds: "1", PreviousHostname: "evil.example.com"}
 	if err := store.Save(ctx, CardAdministrator, administrator); err != nil {
 		t.Fatal(err)
 	}
@@ -386,6 +393,61 @@ func TestSetHostnameSetsTheNameOutright(t *testing.T) {
 	}
 	wantHostnames(t, store, "set on the server", "third.example.com", "")
 	wantHostnames(t, openStore(t, database), "after a restart", "third.example.com", "")
+}
+
+func TestSetFirewallOnIsKept(t *testing.T) {
+	ctx := context.Background()
+	database := newTestDatabase(t)
+	if err := openStore(t, database).SetFirewallOn(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if !openStore(t, database).Current().IsOn(FirewallOn) {
+		t.Error("the firewall is off after a restart")
+	}
+}
+
+// Rule: ssh_password_logins is empty on a fresh install, keeps the word it was given, and Open
+// refuses a stored word that is not empty, on or off.
+func TestSSHPasswordLoginsIsKept(t *testing.T) {
+	ctx := context.Background()
+	database := newTestDatabase(t)
+	if word := openStore(t, database).Current().Text(SSHPasswordLogins); word != "" {
+		t.Fatalf("a fresh install has %q, want nothing", word)
+	}
+	if err := openStore(t, database).SetSSHPasswordLogins(ctx, "off"); err != nil {
+		t.Fatal(err)
+	}
+	if word := openStore(t, database).Current().Text(SSHPasswordLogins); word != "off" {
+		t.Errorf("after a restart the word is %q, want off", word)
+	}
+	if _, err := database.ExecContext(ctx, "UPDATE settings SET value = 'yes' WHERE key = ?", string(SSHPasswordLogins)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Open(ctx, database); err == nil {
+		t.Error("Open took the word yes")
+	}
+}
+
+// Rule: the step of milestone 10 makes a stored 0 of "Apache log backups to keep" a 1 and leaves
+// every other value, and every other setting, as it was; Open takes the result.
+func TestTheStepOfMilestoneTenMakesAStoredZeroLogBackupAOne(t *testing.T) {
+	ctx := context.Background()
+	for stored, want := range map[string]string{"0": "1", "7": "7"} {
+		database := newTestDatabase(t)
+		if _, err := database.ExecContext(ctx, "INSERT INTO settings (key, value) VALUES ('apache_log_backups', ?), ('backup_hour', '0')", stored); err != nil {
+			t.Fatal(err)
+		}
+		if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, LogBackupsAtLeastOneStep); err != nil {
+			t.Fatal(err)
+		}
+		if got := openStore(t, database).Current().Number(ApacheLogBackups); strconv.Itoa(got) != want {
+			t.Errorf("a stored %s reads %d after the step, want %s", stored, got, want)
+		}
+		var hour string
+		if err := database.QueryRowContext(ctx, "SELECT value FROM settings WHERE key = 'backup_hour'").Scan(&hour); err != nil || hour != "0" {
+			t.Errorf("the step changed another setting: %q, %v", hour, err)
+		}
+	}
 }
 
 func TestOpenRefusesAStoredValueOutsideItsRule(t *testing.T) {

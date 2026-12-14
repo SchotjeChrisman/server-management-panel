@@ -156,6 +156,28 @@ const (
 	noticeAdultFilterSaved      = "adult-filter-saved"
 
 	noticePasswordReset = "password-reset"
+
+	noticeServiceStarted   = "service-started"
+	noticeServiceStopped   = "service-stopped"
+	noticeServiceRestarted = "service-restarted"
+
+	noticeRuleAdded        = "rule-added"
+	noticeRuleDeleted      = "rule-deleted"
+	noticeFirewallOn       = "firewall-on"
+	noticeFirewallOff      = "firewall-off"
+	noticeAddressBlocked   = "address-blocked"
+	noticeAddressUnblocked = "address-unblocked"
+
+	noticeUpdatesCheckStarted   = "updates-check-started"
+	noticeUpdatesInstallStarted = "updates-install-started"
+	noticeAutomaticUpdatesSaved = "automatic-updates-saved"
+	noticeRestartStarted        = "restart-started"
+	noticePanelChecked          = "panel-checked"
+	noticePanelUpdateStarted    = "panel-update-started"
+
+	noticeKeyAdded            = "key-added"
+	noticeKeyDeleted          = "key-deleted"
+	noticePasswordLoginsSaved = "password-logins-saved"
 )
 
 var notices = map[string]Alert{
@@ -299,6 +321,28 @@ var notices = map[string]Alert{
 	noticeAdultFilterSaved:      {Kind: Success, Title: "Adult filter saved"},
 
 	noticePasswordReset: {Kind: Success, Title: "Password saved", Text: "Sign in with the new password."},
+
+	noticeServiceStarted:   {Kind: Success, Title: "Service started"},
+	noticeServiceStopped:   {Kind: Success, Title: "Service stopped", Text: "It stays stopped until something starts it again."},
+	noticeServiceRestarted: {Kind: Success, Title: "Service restarted"},
+
+	noticeRuleAdded:        {Kind: Success, Title: "Rule added", Text: "The firewall allows it now."},
+	noticeRuleDeleted:      {Kind: Success, Title: "Rule deleted", Text: "The firewall refuses what only it allowed."},
+	noticeFirewallOn:       {Kind: Success, Title: "Firewall on", Text: "Everything the rules do not allow is refused."},
+	noticeFirewallOff:      {Kind: Success, Title: "Firewall off", Text: "The panel's rules and blocks are gone from the server."},
+	noticeAddressBlocked:   {Kind: Success, Title: "Address blocked", Text: "It reaches nothing on this server until the block ends."},
+	noticeAddressUnblocked: {Kind: Success, Title: "Address unblocked"},
+
+	noticeUpdatesCheckStarted:   {Kind: Success, Title: "Checking for updates", Text: "This page loads again until the check has ended."},
+	noticeUpdatesInstallStarted: {Kind: Success, Title: "Installing the updates", Text: "This page loads again until they are installed."},
+	noticeAutomaticUpdatesSaved: {Kind: Success, Title: "Automatic updates saved", Text: "The switches show what Ubuntu does now."},
+	noticeRestartStarted:        {Kind: Success, Title: "The server restarts", Text: "The panel is away until the server is back."},
+	noticePanelChecked:          {Kind: Success, Title: "Checked for a newer version"},
+	noticePanelUpdateStarted:    {Kind: Success, Title: "The panel is being updated", Text: "It restarts and is away for up to two minutes."},
+
+	noticeKeyAdded:            {Kind: Success, Title: "Key added", Text: "It logs in from the next login on."},
+	noticeKeyDeleted:          {Kind: Success, Title: "Key deleted", Text: "It no longer logs in."},
+	noticePasswordLoginsSaved: {Kind: Success, Title: "Password logins saved", Text: "The switch shows what the SSH server does now."},
 }
 
 // sendOnWithNotice answers a POST that worked: the browser goes on to the page at path, which

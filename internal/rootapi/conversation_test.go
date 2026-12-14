@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +62,8 @@ func TestWhatALineIs(t *testing.T) {
 		{Line{End: true, OK: true}, false, false, false, true},
 		{Line{OK: true}, false, false, false, true},
 		{Line{Error: "missing"}, false, false, false, true},
+		{Line{Bandwidth: []BandwidthEntry{{Source: SourceWeb}}, Data: []byte("a")}, false, false, false, false},
+		{Line{Bandwidth: []BandwidthEntry{{Source: SourceWeb}}, End: true}, false, false, false, false},
 	}
 	for _, test := range tests {
 		if test.line.IsPiece() != test.isPiece || test.line.IsEntries() != test.isEntries || test.line.IsEnd() != test.isEnd || test.line.IsAnswer() != test.isAnswer {
@@ -68,6 +71,51 @@ func TestWhatALineIs(t *testing.T) {
 				test.line.IsPiece(), test.line.IsEntries(), test.line.IsEnd(), test.line.IsAnswer(),
 				test.isPiece, test.isEntries, test.isEnd, test.isAnswer)
 		}
+	}
+}
+
+func TestWhatALineOfBandwidthIs(t *testing.T) {
+	entries := []BandwidthEntry{{Source: SourceWeb, Domain: "example.org", Bytes: 1}}
+	isBandwidth := map[bool][]Line{
+		true:  {{Bandwidth: entries}},
+		false: {{Bandwidth: []BandwidthEntry{}}, {Bandwidth: entries, OK: true}, {Bandwidth: entries, Data: []byte("a")}, {Bandwidth: entries, Entries: []Entry{{Name: "a"}}}, {OK: true}},
+	}
+	for want, lines := range isBandwidth {
+		for _, line := range lines {
+			if line.IsBandwidth() != want || line.IsPiece() || line.IsEntries() || line.IsProgress() {
+				t.Errorf("%+v: bandwidth %v, want %v and no other kind", line, line.IsBandwidth(), want)
+			}
+		}
+	}
+}
+
+func TestReadBandwidthGathersTheLinesUpToTheEnd(t *testing.T) {
+	client := startConversation(t, func(lines *Lines, _ net.Conn) {
+		lines.Write(Answer{OK: true})
+		lines.Write(Line{Bandwidth: []BandwidthEntry{{Source: SourceFTP, Username: "alice1", Bytes: 6}}})
+		lines.Write(Line{Bandwidth: []BandwidthEntry{{Source: SourceWeb, Domain: "example.org", Bytes: 7}}})
+		lines.Write(Answer{OK: true, End: true, Result: []byte(`{"skipped_lines":2,"dropped_bytes":50}`)})
+	})
+
+	bandwidth, err := client.ReadBandwidth(context.Background(), BandwidthFields{Day: "2026-12-10"})
+
+	want := Bandwidth{
+		Entries:      []BandwidthEntry{{Source: SourceFTP, Username: "alice1", Bytes: 6}, {Source: SourceWeb, Domain: "example.org", Bytes: 7}},
+		BandwidthEnd: BandwidthEnd{SkippedLines: 2, DroppedBytes: 50},
+	}
+	if err != nil || !reflect.DeepEqual(bandwidth, want) {
+		t.Errorf("read %+v, %v; want %+v", bandwidth, err, want)
+	}
+}
+
+func TestReadBandwidthCutOffBeforeTheEndIsAnError(t *testing.T) {
+	client := startConversation(t, func(lines *Lines, _ net.Conn) {
+		lines.Write(Answer{OK: true})
+		lines.Write(Line{Bandwidth: []BandwidthEntry{{Source: SourceFTP, Username: "alice1", Bytes: 6}}})
+		lines.Write(Answer{Error: CodeFailed})
+	})
+	if _, err := client.ReadBandwidth(context.Background(), BandwidthFields{Day: "2026-12-10"}); err == nil {
+		t.Error("read a count that ended in a refusal")
 	}
 }
 

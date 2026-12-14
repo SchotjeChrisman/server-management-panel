@@ -61,6 +61,12 @@ type Service struct {
 	beforeDelete func(ctx context.Context, username string) error
 	// afterChange is what CallAfterChange was given; nil: nothing.
 	afterChange func(ctx context.Context, username string) error
+	// keepOut is what CallBeforeKeepingOut was given; nil: nothing.
+	keepOut func(ctx context.Context, username string) error
+	// suspendedByPerson is what CallOnSuspensionByPerson was given; nil: nothing.
+	suspendedByPerson func(ctx context.Context, username string, suspended bool) error
+	// checkUsersLimits is what CallToCheckHandingOut was given; nil: nothing is refused.
+	checkUsersLimits func(reseller Account, usersLimits []Limits) error
 
 	// changes is held by every method that changes something, so two requests cannot race each other.
 	changes sync.Mutex
@@ -96,6 +102,32 @@ func (service *Service) CallBeforeDelete(letGo func(ctx context.Context, usernam
 // cannot call them by name. It is set once, before the service is used.
 func (service *Service) CallAfterChange(follow func(ctx context.Context, username string) error) {
 	service.afterChange = follow
+}
+
+// CallBeforeKeepingOut has the service call a function before it stores the suspended mark of
+// an account, by a person or by the panel, and not before it lets one in. The program hands it
+// what locks the system users the mark keeps out, so that a panel-web cut off between the lock
+// and the mark leaves them locked; the start of the panel unlocks one whose mark was never
+// stored. When the function fails nothing is changed. It is set once, before the service is used.
+func (service *Service) CallBeforeKeepingOut(keepOut func(ctx context.Context, username string) error) {
+	service.keepOut = keepOut
+}
+
+// CallOnSuspensionByPerson has the service call a function before a person suspends or
+// unsuspends an account, and not before the panel does it by itself. The count of usage hands it
+// what tells its suspensions for bandwidth that a person decided. When the function fails
+// nothing is changed. It is set once, before the service is used.
+func (service *Service) CallOnSuspensionByPerson(told func(ctx context.Context, username string, suspended bool) error) {
+	service.suspendedByPerson = told
+}
+
+// CallToCheckHandingOut has the service ask a function before a change at Reseller level gives
+// the users of a reseller other limits: creating a user, giving one a package, setting its limits
+// by hand and editing a user package. It gets the reseller and the limits all its users would
+// have, and its error refuses the change. The program hands it the overselling check of the
+// count of usage. It is set once, before the service is used.
+func (service *Service) CallToCheckHandingOut(check func(reseller Account, usersLimits []Limits) error) {
+	service.checkUsersLimits = check
 }
 
 // ErrChangeNotFollowed means a change of an account is stored, but the server could not be

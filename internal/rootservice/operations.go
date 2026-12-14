@@ -105,6 +105,21 @@ var operations = map[rootapi.Operation]operation{
 	rootapi.RemoveRun:        coded(changing((*job).removeRun)),
 
 	rootapi.CloseDatabaseDoors: coded(changing((*job).closeDatabaseDoors)),
+
+	rootapi.ReadFTPSignInFailures: coded(reading((*job).readFTPSignInFailures)),
+	rootapi.ReadUpdates:           coded(reading((*job).readUpdates)),
+	rootapi.WriteAutomaticUpdates: coded(changing((*job).writeAutomaticUpdates)),
+	rootapi.RestartServer:         coded(changing((*job).restartServer)),
+	rootapi.ReadSSH:               coded(reading((*job).readSSH)),
+	rootapi.WriteSSHServer:        coded(changing((*job).writeSSHServer)),
+	rootapi.WriteRootKeys:         coded(changing((*job).writeRootKeys)),
+	rootapi.WriteAccountSSH:       coded(changing((*job).writeAccountSSH)),
+	rootapi.LockSystemUser:        coded(changing((*job).lockSystemUser)),
+	rootapi.ReadServices:          coded(reading((*job).readServices)),
+	rootapi.ControlService:        coded(changing((*job).controlService)),
+	rootapi.ReadRootVersion:       coded(reading((*job).readRootVersion)),
+	rootapi.ReadFileSystems:       coded(reading((*job).readFileSystems)),
+	rootapi.ReadPanelUpdate:       coded(reading((*job).readPanelUpdate)),
 }
 
 // operate runs one request.
@@ -259,7 +274,10 @@ func (job *job) deleteUser(fields rootapi.UserFields) error {
 		if err := job.removeCrontabOf(name); err != nil {
 			return err
 		}
-		return job.removeDeployTasksOf(name)
+		if err := job.removeDeployTasksOf(name); err != nil {
+			return err
+		}
+		return job.removeKeyFile(accountKeyFile(name))
 	}
 	// Only create_user puts users into this group, so a user outside it was not made by the panel.
 	isPanelAccount, err := job.system.UserInGroup(name, rootapi.AccountsGroup)
@@ -277,6 +295,11 @@ func (job *job) deleteUser(fields rootapi.UserFields) error {
 		return err
 	}
 	if err := job.removeDeployTasksOf(name); err != nil {
+		return err
+	}
+	// A username is given again after a delete, and the old key file would let the new
+	// account's shell in with the old keys.
+	if err := job.removeKeyFile(accountKeyFile(name)); err != nil {
 		return err
 	}
 	if err := job.endProcessesOf(name); err != nil {

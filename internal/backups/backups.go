@@ -217,6 +217,8 @@ type Service struct {
 	rootService RootService
 	reader      Reader
 	now         func() time.Time
+	// diskBytes is the disk space of an account as the last count found it.
+	diskBytes func(ctx context.Context, username string) (int64, error)
 	// doorRetry stands in for the constant in the tests.
 	doorRetry time.Duration
 
@@ -233,6 +235,12 @@ func New(database *sql.DB, accountStore *accounts.Store, settingsStore *settings
 		database: database, accounts: accountStore, settings: settingsStore, rootService: rootService, reader: reader, now: now,
 		doorRetry: doorRetry,
 	}
+}
+
+// CallToReadDiskSpace gives the service the count of disk space that the threshold of 023 reads.
+// It is called once, before the first request: the count is made after the backups are.
+func (service *Service) CallToReadDiskSpace(diskBytes func(ctx context.Context, username string) (int64, error)) {
+	service.diskBytes = diskBytes
 }
 
 // Wait returns when every long job that was started has its end stored.

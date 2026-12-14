@@ -11,6 +11,7 @@ import (
 
 	"serverpanel/internal/deployrules"
 	"serverpanel/internal/rootapi"
+	"serverpanel/internal/usage"
 )
 
 const (
@@ -105,6 +106,37 @@ func TestATokenStartsADeploymentAndFollowsIt(t *testing.T) {
 	if shown != want {
 		t.Errorf("the deployment is %+v, want %+v", shown, want)
 	}
+}
+
+// Rule: a deployment through the API is refused with 422 for an account the count marked over
+// its disk space limit, and nothing is deployed.
+func TestADeploymentOfAnAccountOverItsDiskLimitIsRefused(t *testing.T) {
+	fixture := newFixture(t)
+	fixture.overDisk["alice"] = true
+
+	answer := fixture.call("POST", deploymentsAddress(deployedDomain), bearer(fixture.writeToken))
+	wantError(t, "a deployment over the disk limit", answer, http.StatusUnprocessableEntity)
+	if !strings.Contains(answer.Body.String(), usage.OverDiskLimitText) {
+		t.Errorf("the answer is %s, want the sentence of the disk limit", answer.Body)
+	}
+	fixture.deployments.Wait()
+	if deployed := fixture.rootService.deployedDomains(); len(deployed) != 0 {
+		t.Errorf("the root service deployed %v for an account over its disk limit", deployed)
+	}
+}
+
+// Rule: a POST route that the table of routes that add data does not name answers 500 before
+// its handler runs.
+func TestARouteTheTableDoesNotNameFails(t *testing.T) {
+	fixture := newFixture(t)
+	fixture.unnamed[startDeploymentPath] = true
+
+	wantError(t, "a route the table does not name", fixture.call("POST", deploymentsAddress(deployedDomain), bearer(fixture.writeToken)), http.StatusInternalServerError)
+	fixture.deployments.Wait()
+	if deployed := fixture.rootService.deployedDomains(); len(deployed) != 0 {
+		t.Errorf("the root service deployed %v through a route the table does not name", deployed)
+	}
+	wantError(t, "a path without a route", fixture.call("POST", "/api/v1/nothing", bearer(fixture.writeToken)), http.StatusNotFound)
 }
 
 // Rule: a deploy token reaches the two routes of exactly its domain and gets 403 on every other

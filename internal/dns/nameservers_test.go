@@ -332,3 +332,23 @@ func TestNameServersOf(t *testing.T) {
 		t.Errorf("the name servers are %v (%v), want %v", targets, err, want)
 	}
 }
+
+// Rule: the name servers a reseller's users get are its own pair, else NS1 and NS2 of
+// Administrator settings; without either each zone names its own, so none is fixed.
+func TestTheNameServersOfAResellersUsers(t *testing.T) {
+	fixture := newFixture(t)
+	hostco := fixture.account("hostco")
+	wantNames := func(want [2]string, wantFixed bool) {
+		t.Helper()
+		names, isFixed, err := fixture.service.NameServersOfUsers(ctx, hostco)
+		if err != nil || isFixed != wantFixed || (isFixed && names != want) {
+			t.Errorf("the names are %v, fixed %t (%v); want %v, fixed %t", names, isFixed, err, want, wantFixed)
+		}
+	}
+	wantNames([2]string{}, false)
+	fixture.saveNameServers("ns1.hostco.example", "ns2.hostco.example")
+	wantNames([2]string{"ns1.hostco.example", "ns2.hostco.example"}, true)
+	fixture.addDomain("hostco", "hostco.example.org")
+	fixture.addPair(1, "hostco.example.org", pairAddresses[0], pairAddresses[1])
+	wantNames([2]string{"ns1.hostco.example.org", "ns2.hostco.example.org"}, true)
+}

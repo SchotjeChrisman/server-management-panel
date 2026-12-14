@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"net"
 	"net/netip"
+	"slices"
 	"sync"
 
 	"serverpanel/internal/accounts"
@@ -191,4 +192,18 @@ func (service *Service) Addresses(ctx context.Context) ([]string, error) {
 		addresses[position] = address.Address
 	}
 	return addresses, nil
+}
+
+// ServerAddress returns the address of the list that is the server's own; isListed is false
+// while the list has none.
+func (service *Service) ServerAddress(ctx context.Context) (address string, isListed bool, err error) {
+	listed, err := listed(ctx, service.database)
+	if err != nil {
+		return "", false, err
+	}
+	position := slices.IndexFunc(listed, func(address Address) bool { return address.Status == Server })
+	if position < 0 {
+		return "", false, nil
+	}
+	return listed[position].Address, true, nil
 }

@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -232,5 +233,13 @@ func TestPanelAnswersNoPageOverPlainHTTP(t *testing.T) {
 	}
 	if answer.StatusCode != http.StatusBadRequest || strings.Contains(string(body), "<") || len(answer.Cookies()) != 0 {
 		t.Errorf("plain HTTP got status %d, cookies %v and the body %q, want a refusal that is no page", answer.StatusCode, answer.Cookies(), body)
+	}
+}
+
+// Rule: milestone 10's step of the database makes a stored 0 of "Apache log backups to keep" a 1;
+// what the statement does is tried in the settings package.
+func TestMilestoneTenStepHoldsTheLogBackupsStatement(t *testing.T) {
+	if !slices.Contains(milestoneTenStatements, settings.LogBackupsAtLeastOneStep) {
+		t.Error("milestone 10's step does not make a stored 0 of the log backups a 1")
 	}
 }

@@ -26,7 +26,7 @@ func TestABackupForARunHasEveryPart(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked := fixture.rootService.asked[0]
-	if asked.Destination != rootapi.DestinationRun || asked.Run != testRun || !slices.Equal(asked.Parts, backupfile.Parts) || asked.MaxHomeBytes != 0 {
+	if asked.Destination != rootapi.DestinationRun || asked.Run != testRun || !slices.Equal(asked.Parts, backupfile.Parts) {
 		t.Errorf("the root service was asked %+v, want every part into the run without a threshold", asked)
 	}
 	if backup.Domains != 1 || backup.Databases != 1 || backup.Result.Size != 2048 || backup.IsWithoutDatabases || !slices.Equal(backup.Output, []string{"wrote"}) {

@@ -464,7 +464,7 @@ func TestWriteDefaultSitesStagesTheFileAndMakesItsLink(t *testing.T) {
 
 func TestWriteLogRotationRewritesTheFile(t *testing.T) {
 	job := newJob(t, &fakeSystem{})
-	for _, keep := range []int{0, 99} {
+	for _, keep := range []int{1, 99} {
 		ask(t, job, rootapi.WriteLogRotation, rootapi.LogRotationFields{Keep: keep})
 	}
 	if content := readFile(t, job.path(logRotationFile)); !strings.Contains(content, "    rotate 99\n") {

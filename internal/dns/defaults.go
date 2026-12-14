@@ -119,12 +119,33 @@ func (service *Service) nameServersOfNewZone(ctx context.Context, owner accounts
 	if err != nil || hasPair {
 		return pair, err
 	}
-	current := service.settings.Current()
-	first, second := current.Text(settings.NameServer1), current.Text(settings.NameServer2)
-	if first != "" && second != "" && first != second {
-		return [2]nameServer{{first, address}, {second, address}}, nil
+	if names, isSet := service.settingsNameServers(); isSet {
+		return [2]nameServer{{names[0], address}, {names[1], address}}, nil
 	}
 	return [2]nameServer{{"ns1." + domain, address}, {"ns2." + domain, address}}, nil
+}
+
+// settingsNameServers returns NS1 and NS2 of Administrator settings; isSet is false unless both
+// are given and differ.
+func (service *Service) settingsNameServers() (names [2]string, isSet bool) {
+	current := service.settings.Current()
+	first, second := current.Text(settings.NameServer1), current.Text(settings.NameServer2)
+	return [2]string{first, second}, first != "" && second != "" && first != second
+}
+
+// NameServersOfUsers returns the two names every new zone of the users of a reseller names: the
+// reseller's own pair, else NS1 and NS2 of Administrator settings. isFixed is false when neither
+// is there, and each zone names ns1 and ns2 under its own domain.
+func (service *Service) NameServersOfUsers(ctx context.Context, reseller accounts.Account) (names [2]string, isFixed bool, err error) {
+	pair, hasPair, err := service.firstPairOf(ctx, reseller.Username)
+	if err != nil {
+		return names, false, err
+	}
+	if hasPair {
+		return [2]string{pair[0].name, pair[1].name}, true, nil
+	}
+	names, isFixed = service.settingsNameServers()
+	return names, isFixed, nil
 }
 
 // accountAbove is the username whose own name servers a domain's zone names: the owner's own

@@ -229,6 +229,7 @@
       <li class="pf-v6-c-menu__list-item{{if .IsDanger}} pf-m-danger{{end}}">
         <form method="post" action="{{.PostsTo}}">
           {{if .Field}}<input type="hidden" name="{{.Field}}" value="{{.Value}}">{{end}}
+          {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
           <button class="pf-v6-c-menu__item" type="submit">
             <span class="pf-v6-c-menu__item-main">
               <span class="pf-v6-c-menu__item-text">{{.Label}}</span>
@@ -256,7 +257,7 @@
 {{define "cell"}}{{if .Icon}}<i class="fas fa-{{.Icon}} panel-cell-icon" aria-hidden="true"></i>{{end}}{{if .Status}}{{template "status-label" .Status}}{{else if .Links}}<span class="panel-cell-links">{{range .Links}}{{if .PostsTo}}<form method="post" action="{{.PostsTo}}">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button class="pf-v6-c-button pf-m-link pf-m-inline" type="submit">{{.Name}}</button></form>{{else}}<a href="{{.Path}}"{{if .IsOutside}} target="_blank" rel="noopener noreferrer"{{end}}>{{.Name}}</a>{{end}}{{end}}</span>{{else if .Path}}<a href="{{.Path}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}{{end}}
 
 {{/* "status-label" takes a Status. */}}
-{{define "status-label"}}<span class="pf-v6-c-label pf-m-filled {{if or (eq . "Active") (eq . "On") (eq . "Done") (eq . "Free") (eq . "Yes") (eq . "Valid") (eq . "Live") (eq . "Reachable") (eq . "Complete")}}pf-m-green{{else if or (eq . "Wrong name") (eq . "Self-signed")}}pf-m-orange{{else if or (eq . "Suspended") (eq . "Medium") (eq . "Stopped")}}pf-m-yellow{{else if or (eq . "Open") (eq . "Running") (eq . "Shared") (eq . "Redirect") (eq . "Your page") (eq . "Default for new sites") (eq . "Domain")}}pf-m-blue{{else if eq . "Server"}}pf-m-purple{{else if or (eq . "Owned") (eq . "FTP")}}pf-m-teal{{else if not (or (eq . "Off") (eq . "Closed") (eq . "Low") (eq . "Waiting") (eq . "Not done") (eq . "Alias") (eq . "No address") (eq . "Server's page") (eq . "User") (eq . "Replaced") (eq . "Not checked yet"))}}pf-m-red{{end}}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">{{.}}</span></span></span>{{end}}
+{{define "status-label"}}<span class="pf-v6-c-label pf-m-filled {{if or (eq . "Active") (eq . "On") (eq . "Done") (eq . "Free") (eq . "Yes") (eq . "Valid") (eq . "Live") (eq . "Reachable") (eq . "Complete") (eq . "Allow")}}pf-m-green{{else if or (eq . "Wrong name") (eq . "Self-signed")}}pf-m-orange{{else if or (eq . "Suspended") (eq . "Suspended (bandwidth)") (eq . "Medium") (eq . "Stopped")}}pf-m-yellow{{else if or (eq . "Open") (eq . "Running") (eq . "Shared") (eq . "Redirect") (eq . "Your page") (eq . "Default for new sites") (eq . "Domain")}}pf-m-blue{{else if eq . "Server"}}pf-m-purple{{else if or (eq . "Owned") (eq . "FTP")}}pf-m-teal{{else if not (or (eq . "Off") (eq . "Closed") (eq . "Low") (eq . "Waiting") (eq . "Not done") (eq . "Alias") (eq . "No address") (eq . "Server's page") (eq . "User") (eq . "Replaced") (eq . "Not checked yet") (eq . "Starting") (eq . "Stopping") (eq . "Regular"))}}pf-m-red{{end}}"><span class="pf-v6-c-label__content"><span class="pf-v6-c-label__text">{{.}}</span></span></span>{{end}}
 
 {{/* "confirm-dialog" takes a ConfirmDialog. It stays closed until a toolbar
      button opens it. Close and Cancel submit the small form with

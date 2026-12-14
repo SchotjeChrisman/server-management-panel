@@ -3,9 +3,9 @@ package backups
 import (
 	"context"
 	"fmt"
+	"math"
 
 	"serverpanel/internal/accounts"
-	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
 )
 
@@ -66,24 +66,28 @@ func refusalOfSession(actingRole accounts.Role, resellersMayBackUp bool) error {
 	return nil
 }
 
-// maxHomeBytes is what Create backup sends as max_home_bytes: 0 for an account the threshold does
-// not bind, else the disk space limit times the percent by 100, rounded down.
-func maxHomeBytes(owner accounts.Account, actingRole accounts.Role, percent int) (int64, error) {
+// checkThreshold refuses a backup of an account the threshold binds when its disk space, as the
+// last count of milestone 10 found it, is at or over the percent of its disk space limit. An
+// account not counted yet takes 0 bytes.
+func (service *Service) checkThreshold(ctx context.Context, owner accounts.Account, actingRole accounts.Role, percent int) error {
 	const off, always = 0, 100
 	isBound := owner.Role == accounts.RoleUser && actingRole != accounts.RoleAdmin
 	switch {
 	case !isBound:
-		return 0, nil
+		return nil
 	case percent == off:
-		return 0, ErrBackupsOff
+		return ErrBackupsOff
 	case percent >= always || owner.Limits.DiskSpaceMB.Unlimited:
-		return 0, nil
+		return nil
 	}
-	limit := min(owner.Limits.DiskSpaceMB.Value, rootapi.MaxHomeBytes/bytesPerMB) * bytesPerMB
+	limit := min(owner.Limits.DiskSpaceMB.Value, math.MaxInt64/bytesPerMB) * bytesPerMB
 	allowed := limit/always*int64(percent) + limit%always*int64(percent)/always
-	// A home of 0 bytes is at the threshold already; 0 would mean not to measure.
-	if allowed <= 0 {
-		return 0, &OverThresholdError{Percent: percent}
+	used, err := service.diskBytes(ctx, owner.Username)
+	if err != nil {
+		return err
 	}
-	return allowed, nil
+	if used >= allowed {
+		return &OverThresholdError{Percent: percent}
+	}
+	return nil
 }

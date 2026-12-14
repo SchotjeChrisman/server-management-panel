@@ -366,13 +366,34 @@ func TestSignInFromANewDeviceIsMailedToEveryAdminThatAskedForIt(t *testing.T) {
 	}
 
 	fixture.service.SignedInFromNewDevice("second", "203.0.113.9:51234")
-	fixture.service.tellAdminsOfSignIn(context.Background(), <-fixture.service.queue)
+	fixture.service.tellAdmins(context.Background(), <-fixture.service.queue, tickNewDeviceSignIns)
 
 	// boss never saved the page and has the drawn ticks; second turned the tick off, third the
 	// e-mail; fourth is suspended; hostco is no admin.
 	got := mailbox.received()
 	if len(got) != 1 || !strings.HasPrefix(got[0], "boss@example.com: Sign-in from a new device: The admin second signed in") {
 		t.Errorf("mailed %q, want boss alone", got)
+	}
+}
+
+// Rule: the security updates that wait go to each admin with the tick "Security updates are
+// waiting", by webhook and by e-mail as it switched them on, and to nobody without the tick:
+// an admin who never saved the page has it off.
+func TestSecurityUpdatesGoToTheAdminsWithTheTick(t *testing.T) {
+	receiver := newTestReceiver(t)
+	fixture := newFixture(t, receiver.transport())
+	mailbox := fixture.mailTo()
+	fixture.save("second", Settings{EmailOn: true, WebhookOn: true, WebhookAddress: "https://hooks.example.net/second", SecurityUpdates: true})
+	fixture.save("third", Settings{WebhookOn: true, WebhookAddress: "https://hooks.example.net/third", NewDeviceSignIns: true})
+
+	fixture.service.TellOfSecurityUpdates(context.Background(), 3)
+
+	if got := mailbox.received(); len(got) != 1 || got[0] != "second@example.com: Security updates are waiting: 3 security updates are waiting on "+panelHostname+".\n" {
+		t.Errorf("mailed %q, want second alone", got)
+	}
+	got := receiver.waitFor(t, 1)
+	if len(got) != 1 || got[0].path != "/second" || got[0].title != "Security updates are waiting" {
+		t.Errorf("the webhooks got %+v, want second's alone", got)
 	}
 }
 
@@ -470,7 +491,7 @@ func TestSignInNotificationThatIsNotDeliveredIsLoggedWithItsReason(t *testing.T)
 		if waiting := len(fixture.service.queue); waiting != 1 {
 			t.Fatalf("%s: %d notifications wait after the sign-in, want 1", test.why, waiting)
 		}
-		fixture.service.tellAdminsOfSignIn(context.Background(), <-fixture.service.queue)
+		fixture.service.tellAdmins(context.Background(), <-fixture.service.queue, tickNewDeviceSignIns)
 
 		lines := strings.Split(strings.TrimSuffix(logged.String(), "\n"), "\n")
 		const what = `the notification "Sign-in from a new device" `

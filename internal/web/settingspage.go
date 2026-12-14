@@ -10,6 +10,7 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
 	"serverpanel/internal/certificates"
+	"serverpanel/internal/releaserules"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/steps"
 )
@@ -127,7 +128,25 @@ func sentence(inputs ...Field) []Field {
 	return []Field{{Kind: Sentence, Inputs: inputs}}
 }
 
-func administratorCard(shown shownSettings) SettingsCard {
+// The helper lines of updating the panel automatically and of the release channel.
+const (
+	automaticPanelUpdatesHelp = "Once a day the panel checks GitHub Releases for a newer version of its channel and installs it."
+	noReleaseKeyHelp          = "Does nothing while the panel holds no release key."
+	releaseChannelHelp        = "Stable: tested versions only. Testing: alphas and betas too. Rolling: every change to main, for development."
+)
+
+// administratorCard is the first card. holdsReleaseKey says whether updating the panel
+// automatically can do anything.
+func administratorCard(shown shownSettings, holdsReleaseKey bool) SettingsCard {
+	automatic := shown.tick(settings.UpdatePanelAutomatically, "Update the panel automatically")
+	automatic[0].Help = automaticPanelUpdatesHelp
+	if !holdsReleaseKey {
+		automatic[0].Help = noReleaseKeyHelp
+	}
+	channel := Field{Kind: Select, Name: string(settings.ReleaseChannel), Label: "Release channel", Value: shown.text(settings.ReleaseChannel), Help: releaseChannelHelp}
+	for _, value := range releaserules.Channels {
+		channel.Options = append(channel.Options, Option{Value: value, Label: channelNames[value]})
+	}
 	return SettingsCard{
 		Title:  "Administrator settings",
 		Action: settingsCardPath(settings.CardAdministrator),
@@ -136,7 +155,8 @@ func administratorCard(shown shownSettings) SettingsCard {
 			shown.tick(settings.Overselling, "Overselling: allow resellers to sell more than they are allowed"),
 			shown.tick(settings.SuspendResellerOverBandwidth, "Suspend a reseller and his users when the reseller goes over his bandwidth limit"),
 			shown.tick(settings.ResellersBackUpUsers, "Allow a reseller to back up and restore his users"),
-			shown.tick(settings.UpdatePanelAutomatically, "Update the panel automatically"),
+			automatic,
+			sentence(channel),
 			sentence(shown.inSentence(settings.BackupMaxDiskUsagePercent,
 				"Allow users with less than", "% disk usage to create backups (0 is off, 100 is always)")),
 		},
@@ -237,7 +257,7 @@ func (site *site) showSettings(w http.ResponseWriter, r *http.Request, actor acc
 		return
 	}
 	stored := storedSettings(site.settings.Current())
-	site.showSettingsCards(w, r, actor, http.StatusOK, administratorCard(stored), serverCard(stored, certificate))
+	site.showSettingsCards(w, r, actor, http.StatusOK, administratorCard(stored, site.panelUpdates.HoldsKey()), serverCard(stored, certificate))
 }
 
 func (site *site) showSettingsCards(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, cards ...SettingsCard) {
@@ -323,6 +343,20 @@ func (site *site) saveSettings(card settings.Card) levelHandler {
 			fail(w, err)
 			return
 		}
+		if before.Text(settings.ReleaseChannel) != site.settings.Current().Text(settings.ReleaseChannel) {
+			site.panelUpdates.ForgetCheck()
+		}
+		if before.IsOn(settings.SuspendResellerOverBandwidth) && !site.settings.Current().IsOn(settings.SuspendResellerOverBandwidth) {
+			// The resellers the count suspended are let in at once, not at the next count.
+			lines, err := site.usage.LetInResellers(r.Context())
+			for _, line := range lines {
+				log.Print(line)
+			}
+			if err != nil {
+				fail(w, err)
+				return
+			}
+		}
 		if card == settings.CardServer {
 			// The certificate the panel made itself must be one for the names it now answers under.
 			if err := site.keepCertificate(site.settings.Current().Hostnames()); err != nil {
@@ -396,7 +430,7 @@ func (site *site) requestServerCertificate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	stored := storedSettings(site.settings.Current())
-	site.showSettingsCards(w, r, actor, statusRefusedForm, administratorCard(stored), serverCard(stored, certificate))
+	site.showSettingsCards(w, r, actor, statusRefusedForm, administratorCard(stored, site.panelUpdates.HoldsKey()), serverCard(stored, certificate))
 }
 
 // changesFTPServer says whether a save changed a setting the FTP server takes: Timeout, its
@@ -456,9 +490,9 @@ func (site *site) showRefusedCard(w http.ResponseWriter, r *http.Request, actor 
 		return
 	}
 	stored := storedSettings(site.settings.Current())
-	administrator, server := administratorCard(stored), serverCard(stored, certificate)
+	administrator, server := administratorCard(stored, site.panelUpdates.HoldsKey()), serverCard(stored, certificate)
 	if card == settings.CardAdministrator {
-		administrator = administratorCard(typedSettings(r)).withError(fieldError)
+		administrator = administratorCard(typedSettings(r), site.panelUpdates.HoldsKey()).withError(fieldError)
 	} else {
 		server = serverCard(typedSettings(r), certificate).withError(fieldError)
 	}

@@ -17,7 +17,7 @@ func (service *Service) Suspend(ctx context.Context, actor Account, level Level,
 	if err != nil {
 		return err
 	}
-	return service.turnSuspension(ctx, targets)
+	return service.turnSuspension(ctx, targets, true)
 }
 
 // SetSuspended sets the suspended mark of one account to what is asked, outright: an account
@@ -34,18 +34,45 @@ func (service *Service) SetSuspended(ctx context.Context, actor Account, level L
 	if target.Suspended == suspended {
 		return nil
 	}
-	return service.turnSuspension(ctx, []Account{target})
+	return service.turnSuspension(ctx, []Account{target}, true)
+}
+
+// SetSuspendedByPanel is the panel's own suspension of an account, which the count of usage
+// makes when the account goes over its bandwidth limit and takes back in the next month. It is
+// a suspension as a person makes it, with every step the rest of the panel follows it with.
+// hasChanged is false for an account that has that mark already, or that does not exist.
+func (service *Service) SetSuspendedByPanel(ctx context.Context, username string, suspended bool) (hasChanged bool, err error) {
+	service.changes.Lock()
+	defer service.changes.Unlock()
+
+	target, found, err := service.store.Account(ctx, username)
+	if err != nil || !found || target.Suspended == suspended {
+		return false, err
+	}
+	return true, service.turnSuspension(ctx, []Account{target}, false)
 }
 
 // turnSuspension turns the suspended mark of every target around, unless that would leave the
-// panel without an admin that can sign in. The caller holds the lock and has checked that the
-// actor may do this to each of them.
-func (service *Service) turnSuspension(ctx context.Context, targets []Account) error {
+// panel without an admin that can sign in. isByPerson says a person asked for it, which the
+// function of CallOnSuspensionByPerson is told of first. The caller holds the lock and has
+// checked that the actor may do this to each of them.
+func (service *Service) turnSuspension(ctx context.Context, targets []Account, isByPerson bool) error {
 	if err := service.checkAdminRemainsAfterTurning(ctx, targets); err != nil {
 		return err
 	}
 	var turned []string
 	for _, target := range targets {
+		if isByPerson && service.suspendedByPerson != nil {
+			if err := service.suspendedByPerson(ctx, target.Username, !target.Suspended); err != nil {
+				return err
+			}
+		}
+		if !target.Suspended && service.keepOut != nil {
+			if err := service.keepOut(ctx, target.Username); err != nil {
+				// The targets marked before this one are followed all the same.
+				return errors.Join(err, service.follow(ctx, turned...))
+			}
+		}
 		if err := service.store.setSuspended(ctx, target.Username, !target.Suspended, service.now()); err != nil {
 			return err
 		}
@@ -184,6 +211,10 @@ func (service *Service) GivePackage(ctx context.Context, actor Account, level Le
 	if err != nil {
 		return err
 	}
+	target.Limits = pkg.Limits
+	if err := service.checkHandingOut(ctx, actor, level, target); err != nil {
+		return err
+	}
 	if err := service.store.setLimits(ctx, username, pkg.Limits, pkg.Owner, pkg.Name); err != nil {
 		return err
 	}
@@ -202,6 +233,10 @@ func (service *Service) SetLimits(ctx context.Context, actor Account, level Leve
 	}
 	limits, err := ParseLimits(form, PackageKindFor(target.Role))
 	if err != nil {
+		return err
+	}
+	target.Limits = limits
+	if err := service.checkHandingOut(ctx, actor, level, target); err != nil {
 		return err
 	}
 	if err := service.store.setLimits(ctx, username, limits, "", ""); err != nil {

@@ -94,11 +94,24 @@ func (site *site) showStatisticsWith(w http.ResponseWriter, r *http.Request, act
 		fail(w, err)
 		return
 	}
+	figures, err := site.usage.Figures(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	domainFigures, err := site.usage.DomainFigures(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	ofAccount, ofDomain := figures.Of(actor.Username), domainFigures[domain.Name]
 	limits := actor.Limits
 	usage := Table{
 		Label:   "Usage and limits",
 		Columns: []Column{{Title: "Setting"}, {Title: domain.Name}, {Title: "Whole account"}, {Title: "Maximum usage"}},
 		Rows: []Row{
+			textRow("Disk space", ofDomain.Disk.Text(), ofAccount.Disk.Text(), sizeLimitText(limits.DiskSpaceMB)),
+			textRow("Bandwidth", ofDomain.Bandwidth.Text(), ofAccount.Bandwidth.Text(), sizeLimitText(limits.BandwidthMB)),
 			countedRow("Domains", notCounted, len(own), limits.Domains),
 			countedRow("Subdomains", strconv.Itoa(subdomains[domain.Name]), total(subdomains), limits.Subdomains),
 			countedRow("E-mail accounts", strconv.Itoa(mailCounts.Mailboxes.OfDomain(domain.Name)), mailCounts.Mailboxes.Whole(), limits.EmailAccounts),
@@ -116,7 +129,7 @@ func (site *site) showStatisticsWith(w http.ResponseWriter, r *http.Request, act
 	}
 	showInFrame(w, r, status, actor, accounts.LevelUser, "statistics", Page{
 		Title:       statisticsPage.name,
-		Description: "The limits count the whole account, not one domain.",
+		Description: "The limits count the whole account, not one domain. Over the bandwidth limit the site stops until next month.",
 		Breadcrumb:  domainBreadcrumb(domain.Name),
 		Content: Statistics{
 			Logs: Toolbar{Links: []Link{
@@ -147,7 +160,7 @@ func switchRow(setting string, isOn bool) Row {
 }
 
 func ownEmailForm(domain, email string) Form {
-	help := "This account's e-mail address."
+	help := "Where warnings about this account's limits go."
 	if email != "" && mailrules.CheckOutsideAddress(email) != nil {
 		help += " " + noMailToAddressText
 	}

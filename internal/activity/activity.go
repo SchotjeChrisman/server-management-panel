@@ -155,14 +155,20 @@ func (log *Log) entriesWhere(ctx context.Context, condition string, values ...an
 // stopped did not finish, so its entry is set to failed, with the step it was at; the steps
 // after that one were not done.
 func (log *Log) FailRunning(ctx context.Context) error {
+	return log.FailRunningExcept(ctx, 0)
+}
+
+// FailRunningExcept is FailRunning that leaves one entry running: the panel update that is not
+// over yet, which the panel that runs now closes when the update's result has ended.
+func (log *Log) FailRunningExcept(ctx context.Context, kept int64) error {
 	statements := []string{
-		"UPDATE activity_steps SET state = 'failed' WHERE state = 'running'",
-		"UPDATE activity_steps SET state = 'not done' WHERE state = 'waiting'",
-		"UPDATE activity SET result = 'failed' WHERE result = 'running'",
+		"UPDATE activity_steps SET state = 'failed' WHERE state = 'running' AND entry != ?",
+		"UPDATE activity_steps SET state = 'not done' WHERE state = 'waiting' AND entry != ?",
+		"UPDATE activity SET result = 'failed' WHERE result = 'running' AND id != ?",
 	}
 	err := log.inTransaction(ctx, func(transaction *sql.Tx) error {
 		for _, statement := range statements {
-			if _, err := transaction.ExecContext(ctx, statement); err != nil {
+			if _, err := transaction.ExecContext(ctx, statement, kept); err != nil {
 				return err
 			}
 		}
@@ -172,6 +178,15 @@ func (log *Log) FailRunning(ctx context.Context) error {
 		return fmt.Errorf("fail the activity entries that were left running: %w", err)
 	}
 	return nil
+}
+
+// RunningCount is how many entries run now.
+func (log *Log) RunningCount(ctx context.Context) (int, error) {
+	var count int
+	if err := log.database.QueryRowContext(ctx, "SELECT count(*) FROM activity WHERE result = 'running'").Scan(&count); err != nil {
+		return 0, fmt.Errorf("count the running activity entries: %w", err)
+	}
+	return count, nil
 }
 
 // inTransaction runs statements that belong together: all of them are written, or none.

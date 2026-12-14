@@ -126,15 +126,10 @@ func (work *backupWork) progress() *rootapi.BackupProgress {
 	return progress
 }
 
-// write measures when asked to, writes the backup and gives it its name. A backup for a run of
+// write writes the backup and gives it its name. A backup for a run of
 // the server goes to the root service as data lines instead, which writes the file itself.
 // Either way the dumps lie in the folder of backups while they are written.
 func (work *backupWork) write(ctx context.Context, manifest, sealed []byte) (rootapi.BackupResult, error) {
-	if work.fields.MaxHomeBytes > 0 {
-		if err := measureHome(ctx, work.home, work.fields.MaxHomeBytes); err != nil {
-			return rootapi.BackupResult{}, err
-		}
-	}
 	if err := makeBackupsFolder(work.home); err != nil {
 		return rootapi.BackupResult{}, err
 	}

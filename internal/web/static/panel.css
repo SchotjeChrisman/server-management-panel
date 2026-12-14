@@ -69,6 +69,35 @@
   align-items: start;
 }
 
+/* The bar under a figure of a home page: PatternFly's colours on the browser's own element,
+   which needs no style attribute for its width. */
+.panel-figure-bar {
+  display: block;
+  inline-size: 100%;
+  block-size: 0.5rem;
+  margin-block-start: var(--pf-t--global--spacer--xs);
+  appearance: none;
+  border: 0;
+  border-radius: var(--pf-t--global--border--radius--small);
+  background-color: var(--pf-t--global--border--color--default);
+  color: var(--pf-t--global--color--brand--default);
+}
+
+.panel-figure-bar::-webkit-progress-bar {
+  border-radius: inherit;
+  background-color: var(--pf-t--global--border--color--default);
+}
+
+.panel-figure-bar::-webkit-progress-value {
+  border-radius: inherit;
+  background-color: var(--pf-t--global--color--brand--default);
+}
+
+.panel-figure-bar::-moz-progress-bar {
+  border-radius: inherit;
+  background-color: var(--pf-t--global--color--brand--default);
+}
+
 @media (min-width: 62rem) {
   .panel-home {
     grid-template-columns: 1fr 18.75rem;

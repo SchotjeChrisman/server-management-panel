@@ -80,6 +80,13 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 	site.addSourceControlRoutes(mux)
 	site.addBackupStorageRoutes(mux)
 	site.addServerBackupRoutes(mux)
+	site.addServicesRoutes(mux, accounts.LevelAdmin)
+	site.addFirewallRoutes(mux)
+	site.addSSHKeysRoutes(mux)
+	site.addUpdatesRoutes(mux)
+	site.addServerLogRoutes(mux)
+	site.addPanelUpdatesRoutes(mux)
+	site.addUsageRoutes(mux)
 }
 
 func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
@@ -98,9 +105,33 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 		fail(w, err)
 		return
 	}
+	machine, err := site.services.SystemInfo()
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	used, err := site.usage.Figures(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	figures := []Detail{loadFigure(machine), memoryFigure(machine)}
+	if disk, isKnown := site.diskFigure(r); isKnown {
+		figures = append(figures, disk)
+	}
+	figures = append(figures,
+		figure("Bandwidth this month", used.Total().Bandwidth.Text()),
+		figure("Resellers", countText(resellers)),
+		figure("Users", countText(users)),
+		figure("Domains", strconv.Itoa(total(domainCounts))),
+	)
+	if updates, isKnown := site.updatesFigure(r); isKnown {
+		figures = append(figures, updates)
+	}
 	showInFrame(w, r, http.StatusOK, actor, accounts.LevelAdmin, "level-home", Page{
 		Title:       AdminLevel.Name,
 		Description: signedInAs(actor),
+		Posts:       []Link{{Name: "Reboot", Path: restartPath}},
 		Content: Home{
 			Groups: []LinkGroup{
 				{
@@ -109,11 +140,11 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 				},
 				{
 					Title: "Server",
-					Links: []Link{ipManagerPage, dnsAdministrationPage, adminSettingsPage},
+					Links: []Link{ipManagerPage, dnsAdministrationPage, adminServicesPage, usagePage, adminSettingsPage, panelUpdatesPage},
 				},
 				{
 					Title: "Server care",
-					Links: []Link{phpVersionsPage, backupsPage},
+					Links: []Link{firewallPage, updatesPage, sshKeysPage, phpVersionsPage, backupsPage, serverLogsPage},
 				},
 				{
 					Title: "Activity and automation",
@@ -121,11 +152,7 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 				},
 			},
 			PanelTitle: "This server",
-			Figures: []Detail{
-				figure("Resellers", countText(resellers)),
-				figure("Users", countText(users)),
-				figure("Domains", strconv.Itoa(total(domainCounts))),
-			},
+			Figures:    figures,
 		},
 	})
 }

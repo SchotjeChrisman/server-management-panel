@@ -48,6 +48,17 @@ type fixture struct {
 	readToken   string
 	writeToken  string
 	deployToken string
+	// overDisk are the accounts the count marked over their disk space limit, and unnamed the
+	// routes the table of routes that add data leaves out.
+	overDisk map[string]bool
+	unnamed  map[string]bool
+}
+
+// routesAddingData stands in for the pages' table of routes.
+var routesAddingData = map[string]bool{
+	startDeploymentPath:                          true,
+	"POST /api/v1/accounts/{username}/suspend":   false,
+	"POST /api/v1/accounts/{username}/unsuspend": false,
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -84,9 +95,18 @@ func newFixture(t *testing.T) *fixture {
 		log:         activity.New(database, now),
 		deployments: deploymentService,
 		rootService: rootService,
+		overDisk:    map[string]bool{},
+		unnamed:     map[string]bool{},
 	}
 	domains := sites.New(database, store, nil, settingsStore, nil, nil, now)
-	fixture.handler = NewHandler(service, fixture.tokens, signin.NewSessions(database, store, settingsStore, now), fixture.log, domains, deploymentService, now)
+	diskGuard := DiskGuard{
+		RouteAddsData: func(pattern string) (bool, bool) {
+			isAddingData, isNamed := routesAddingData[pattern]
+			return isAddingData, isNamed && !fixture.unnamed[pattern]
+		},
+		IsOverDiskLimit: func(_ context.Context, username string) (bool, error) { return fixture.overDisk[username], nil },
+	}
+	fixture.handler = NewHandler(service, fixture.tokens, signin.NewSessions(database, store, settingsStore, now), fixture.log, domains, deploymentService, diskGuard, now)
 
 	fixture.addAccount("boss", accounts.RoleAdmin, "boss", "")
 	fixture.addAccount("second", accounts.RoleAdmin, "boss", "")

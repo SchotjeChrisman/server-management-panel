@@ -173,7 +173,7 @@ const (
 var copyCodes = []string{
 	CodeMissing, CodeExists, CodeDenied, CodeNotFolder, CodeNotFile, CodeNotEmpty, CodeOutside,
 	CodeTooLarge, CodeTooMany, CodeNotText, CodeChanged, CodeDiskFull, CodeFailed,
-	CodeOverThreshold, CodeUnmeasured, CodeLowSpace, CodeNotBackup,
+	CodeLowSpace, CodeNotBackup,
 }
 
 // IsCopyCode says whether a code is one the account-work copy may answer with.

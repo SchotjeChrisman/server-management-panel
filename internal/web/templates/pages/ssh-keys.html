@@ -1,0 +1,60 @@
+{{/* SSH keys (030): the switch of password logins, and the keys with Add key. Takes a Page whose
+     Content is an SSHKeysPage. Add key is sent open by its own address and the switch's question
+     by the answer to the switch; the script shows them as modal dialogs. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{if not .Content.IsInstalled}}
+<p>There is no SSH server on this server.</p>
+{{else}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{template "form" .Content.Switch}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <a class="pf-v6-c-button pf-m-primary" href="{{.Content.AddKeyPath}}"><span class="pf-v6-c-button__text">Add key</span></a>
+    </div>
+    {{template "table" .Content.Keys}}
+    {{with .Content.RootsOwnNote}}<p class="panel-description">{{.}}</p>{{end}}
+  </div>
+</div>
+{{with .Content.Dialog}}{{if .Title}}
+<dialog class="pf-v6-c-modal-box pf-m-sm" id="ssh-keys-dialog" open data-modal aria-labelledby="ssh-keys-dialog-title">
+  <div class="pf-v6-c-modal-box__close">
+    <a class="pf-v6-c-button pf-m-plain" href="{{.Form.CancelPath}}" aria-label="Close">
+      <span class="pf-v6-c-button__icon">{{template "icon-close"}}</span>
+    </a>
+  </div>
+  <header class="pf-v6-c-modal-box__header">
+    <div class="pf-v6-c-modal-box__header-main">
+      <h2 class="pf-v6-c-modal-box__title" id="ssh-keys-dialog-title">{{.Title}}</h2>
+    </div>
+  </header>
+  <div class="pf-v6-c-modal-box__body">{{template "form" .Form}}</div>
+</dialog>
+{{end}}{{end}}
+{{$button := .Content.QuestionButton}}
+{{with .Content.Question}}{{if .Title}}
+<dialog class="pf-v6-c-modal-box pf-m-sm" id="password-logins-question" open data-modal aria-labelledby="password-logins-question-title" aria-describedby="password-logins-question-text">
+  <div class="pf-v6-c-modal-box__close">
+    <a class="pf-v6-c-button pf-m-plain" href="{{.PagePath}}" aria-label="Close">
+      <span class="pf-v6-c-button__icon">{{template "icon-close"}}</span>
+    </a>
+  </div>
+  <header class="pf-v6-c-modal-box__header">
+    <div class="pf-v6-c-modal-box__header-main">
+      <h2 class="pf-v6-c-modal-box__title" id="password-logins-question-title">{{.Title}}</h2>
+    </div>
+  </header>
+  <div class="pf-v6-c-modal-box__body" id="password-logins-question-text">{{.Text}}</div>
+  <footer class="pf-v6-c-modal-box__footer">
+    <form method="post" action="{{.PostsTo}}">
+      {{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
+      <button class="pf-v6-c-button pf-m-primary" type="submit"><span class="pf-v6-c-button__text">{{$button}}</span></button>
+    </form>
+    <a class="pf-v6-c-button pf-m-link" href="{{.PagePath}}"><span class="pf-v6-c-button__text">Cancel</span></a>
+  </footer>
+</dialog>
+{{end}}{{end}}
+{{end}}
+{{end}}
