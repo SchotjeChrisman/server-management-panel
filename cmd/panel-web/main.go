@@ -11,6 +11,7 @@ import (
 	"context"
 	"crypto/tls"
 	"database/sql"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
@@ -25,6 +26,8 @@ import (
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/dns"
+	"serverpanel/internal/files"
+	"serverpanel/internal/ftp"
 	"serverpanel/internal/ips"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
@@ -57,7 +60,7 @@ const (
 )
 
 // What every package that keeps tables hands the steps that bring a database file up to date:
-// the tables that came with milestone 2, those of milestone 3 and those of milestone 4.
+// the tables that came with milestone 2, and those of milestones 3, 4 and 5.
 var (
 	tableStatements = []string{
 		accounts.Schema, signin.Schema, settings.Schema, messages.Schema, welcome.Schema,
@@ -65,11 +68,13 @@ var (
 	}
 	milestoneThreeStatements = []string{ips.Schema, sites.Schema, activity.StepsSchema}
 	milestoneFourStatements  = []string{dns.Schema}
+	milestoneFiveStatements  = []string{ftp.Schema}
 )
 
 const (
 	milestoneThree = 3
 	milestoneFour  = 4
+	milestoneFive  = 5
 )
 
 // upgradeSchema brings a database file up to date, one milestone's step after the other.
@@ -80,7 +85,10 @@ func upgradeSchema(ctx context.Context, database *sql.DB) error {
 	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneThree, milestoneThreeStatements...); err != nil {
 		return err
 	}
-	return accounts.UpgradeSchemaTo(ctx, database, milestoneFour, milestoneFourStatements...)
+	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneFour, milestoneFourStatements...); err != nil {
+		return err
+	}
+	return accounts.UpgradeSchemaTo(ctx, database, milestoneFive, milestoneFiveStatements...)
 }
 
 // places is where the panel listens, where it reaches panel-root, where it keeps its files and
@@ -142,8 +150,8 @@ func main() {
 	}
 }
 
-// serve answers requests over HTTPS until it fails. Beside that it brings the web server and
-// then the name server in step once, sends the notifications that wait, and once a day it looks at what it also looks
+// serve answers requests over HTTPS until it fails. Beside that it brings the web server, the
+// name server and then the FTP server in step once, sends the notifications that wait, and once a day it looks at what it also looks
 // at when it starts.
 func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service *accounts.Service, settingsStore *settings.Store, where places) error {
 	panel, err := newServer(ctx, database, store, service, settingsStore, where)
@@ -158,6 +166,7 @@ func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service
 	go func() {
 		panel.bringInStep(ctx, whatBringsWebServerInStep, panel.sites.BringInStep)
 		panel.bringInStep(ctx, whatBringsNameServerInStep, panel.zones.BringInStep)
+		panel.bringInStep(ctx, whatBringsFTPServerInStep, panel.ftp.BringInStep)
 	}()
 	go func() {
 		for range time.Tick(timeBetweenLooks) {
@@ -181,18 +190,20 @@ type panel struct {
 	sessions      *signin.Sessions
 	sites         *sites.Service
 	zones         *dns.Service
+	ftp           *ftp.Service
 }
 
-// What the Activity log calls the two start-up runs.
+// What the Activity log calls the three start-up runs.
 const (
 	whatBringsWebServerInStep  = "Bring the web server in step"
 	whatBringsNameServerInStep = "Bring the name server in step"
+	whatBringsFTPServerInStep  = "Bring the FTP server in step"
 )
 
-// bringInStep is what the panel does once when it starts, for the web server and then for the
-// name server: the root service gets everything of the server again, as one Activity entry with
-// its steps. A failure is logged and the panel serves all the same: the sites and the zones
-// answer as they did before.
+// bringInStep is what the panel does once when it starts, for the web server, the name server
+// and then the FTP server: the root service gets everything of the server again, as one Activity
+// entry with its steps. A failure is logged and the panel serves all the same: the sites, the
+// zones and FTP answer as they did before.
 func (panel *panel) bringInStep(ctx context.Context, what string, run func(ctx context.Context, watcher steps.Watcher) error) {
 	entry := activity.Entry{What: what, For: activity.ForServer, StartedBy: activity.StartedByPanel, Started: time.Now(), Result: activity.Failed}
 	watcher := panel.activity.Watch(func(string) activity.Entry { return entry })
@@ -241,15 +252,24 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	domains := sites.New(database, store, addresses, settingsStore, rootService, lookUpIPv4, time.Now)
 	zones := dns.New(database, store, addresses, settingsStore, domains, rootService, time.Now)
 	domains.UseZones(zones)
-	// Before the accounts that were not finished are cleared away: one of them may have sites
-	// and addresses. The sites go first, while the account still has the address they answer on.
+	ftpAccounts := ftp.New(database, store, domains, addresses, settingsStore, rootService)
+	domains.UseFTP(ftpAccounts)
+	// Before the accounts that were not finished are cleared away: one of them may have FTP
+	// accounts, sites and addresses. The FTP accounts go first, while the account still has the
+	// domains its anonymous FTP is on, and the sites before the address they answer on.
 	service.CallBeforeDelete(func(ctx context.Context, username string) error {
+		if err := ftpAccounts.RemoveAllOf(ctx, username); err != nil {
+			return err
+		}
 		if err := domains.RemoveSitesOf(ctx, username); err != nil {
 			return err
 		}
 		return addresses.Release(ctx, username)
 	})
-	service.CallAfterChange(domains.WriteSitesOf)
+	// The FTP accounts follow also when the sites did not: a kept-out account must lose its FTP.
+	service.CallAfterChange(func(ctx context.Context, username string) error {
+		return errors.Join(domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username))
+	})
 	// Before first run is looked at: an admin that was not finished must not keep first run closed.
 	started := time.Now()
 	cleared, err := service.ClearNotFinished(ctx)
@@ -296,6 +316,8 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			IPs:             addresses,
 			Sites:           domains,
 			DNS:             zones,
+			Files:           files.New(rootService),
+			FTP:             ftpAccounts,
 			SiteLogs:        sitelogs.Folder{Path: where.siteLogsFolder, Zone: time.Local},
 			PerlModules:     perlmodules.New(perlmodules.LibraryFolders, time.Now),
 			API:             api.NewHandler(service, tokens, sessions, activityLog, time.Now),
@@ -307,7 +329,10 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		// Certificates stays empty, so the choice is made anew for every connection.
 		TLSConfig: &tls.Config{GetCertificate: certificates.Choose},
 	}
-	return &panel{server: server, certificates: certificates, activity: activityLog, notifications: notifications, sessions: sessions, sites: domains, zones: zones}, nil
+	return &panel{
+		server: server, certificates: certificates, activity: activityLog, notifications: notifications, sessions: sessions,
+		sites: domains, zones: zones, ftp: ftpAccounts,
+	}, nil
 }
 
 // lookUpIPv4 asks the server's resolver for the IPv4 addresses of a name, for "Points at this

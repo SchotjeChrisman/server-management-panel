@@ -66,7 +66,14 @@ func TestStartOfThePanelTidiesActivity(t *testing.T) {
 		}
 	}
 
-	panel := startedPanel(t, data, service)
+	// The account is let go of as a deleted one is, which asks the root service.
+	socketPath := filepath.Join(data.folder, "root.sock")
+	listenAsRoot(t, socketPath)
+	where := places{socketPath: socketPath, setupCodePath: filepath.Join(data.folder, "setup-code"), tlsFolder: filepath.Join(data.folder, "tls")}
+	panel, err := newServer(ctx, data.database, data.store, service, data.settings, where)
+	if err != nil {
+		t.Fatal(err)
+	}
 	entries := entriesOf(t, log)
 	const cleared = "Delete the account halfmade, which was not finished"
 	if len(entries) != 4 || entries["left running"].Result != activity.Failed || entries["done before"].Result != activity.Done ||
@@ -155,5 +162,31 @@ func TestNameServerStartUpRunIsWrittenToActivity(t *testing.T) {
 	steps, err := panel.activity.Steps(context.Background(), entry.Number)
 	if err != nil || len(steps) != 1 || steps[0].Phrase != "Reload name server" || steps[0].State != activity.StepFailed {
 		t.Errorf("the steps of the run are %+v, %v, want the reload of a server without domains, failed", steps, err)
+	}
+}
+
+// Rule: after the name server's, the start-up run of the FTP server is written to Activity as
+// "Bring the FTP server in step", started by the panel, with a lock step for every account and
+// the FTP server written last. One that fails is logged as failed and the panel serves all the
+// same: here no root service listens.
+func TestFTPServerStartUpRunIsWrittenToActivity(t *testing.T) {
+	data := openTestData(t, t.TempDir())
+	anyUsername := func(string) error { return nil }
+	service := accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now)
+	panel := startedPanel(t, data, service)
+	if _, err := service.CreateFirstAdmin(context.Background(), accounts.NewAccount{Username: "boss", Email: "boss@example.com", Password: "the password of boss"}); err != nil {
+		t.Fatal(err)
+	}
+
+	panel.bringInStep(context.Background(), whatBringsFTPServerInStep, panel.ftp.BringInStep)
+
+	entry, found := entriesOf(t, panel.activity)[whatBringsFTPServerInStep]
+	if !found || entry.What != "Bring the FTP server in step" || entry.For != activity.ForServer || entry.StartedBy != activity.StartedByPanel || entry.Result != activity.Failed {
+		t.Fatalf("the entry of the FTP server's run is %+v, want it failed, for the server and started by the panel", entry)
+	}
+	steps, err := panel.activity.Steps(context.Background(), entry.Number)
+	if err != nil || len(steps) != 2 || steps[0].Phrase != "Unlock the FTP accounts of boss" || steps[0].State != activity.StepFailed ||
+		steps[1].Phrase != "Write the FTP server configuration" || steps[1].State != activity.StepNotDone {
+		t.Errorf("the steps of the run are %+v, %v, want the lock of boss failed and the FTP server after it not done", steps, err)
 	}
 }

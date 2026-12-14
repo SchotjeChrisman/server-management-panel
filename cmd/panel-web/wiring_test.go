@@ -67,8 +67,8 @@ func (root *fakeRootSocket) askedSince(soFar int) (asked []rootapi.Operation, al
 }
 
 // Rule: the panel that main starts lets the server follow its accounts. A change of an account
-// writes its sites again, and a deleted account first loses its sites, then its address, which
-// is free again.
+// writes its sites again and then locks its FTP accounts and ends its processes, and a deleted
+// account first loses its FTP accounts, then its sites, then its address, which is free again.
 func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	ctx := context.Background()
 	data := openTestData(t, t.TempDir())
@@ -104,17 +104,18 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 		t.Fatal(err)
 	}
 	asked, soFar := root.askedSince(soFar)
-	if !slices.Contains(asked, rootapi.WriteSite) {
-		t.Errorf("a suspension asked the root service for %q, want the sites written again", asked)
+	writeSite, lock, end := slices.Index(asked, rootapi.WriteSite), slices.Index(asked, rootapi.LockFTP), slices.Index(asked, rootapi.EndAccountProcesses)
+	if writeSite < 0 || writeSite > lock || lock > end {
+		t.Errorf("a suspension asked the root service for %q, want the sites written again, then the FTP accounts locked, then the processes ended", asked)
 	}
 
 	if err := service.Delete(ctx, boss, accounts.LevelAdmin, []string{"webadm"}); err != nil {
 		t.Fatal(err)
 	}
 	asked, _ = root.askedSince(soFar)
-	removeSite, deleteUser := slices.Index(asked, rootapi.RemoveSite), slices.Index(asked, rootapi.DeleteUser)
-	if removeSite < 0 || removeSite > deleteUser {
-		t.Errorf("a deletion asked the root service for %q, want the site removed before the user", asked)
+	removeFTP, removeSite, deleteUser := slices.Index(asked, rootapi.RemoveAllFTP), slices.Index(asked, rootapi.RemoveSite), slices.Index(asked, rootapi.DeleteUser)
+	if removeFTP < 0 || removeFTP > removeSite || removeSite > deleteUser {
+		t.Errorf("a deletion asked the root service for %q, want the FTP accounts removed, then the site, then the user", asked)
 	}
 	var status string
 	if err := data.database.QueryRowContext(ctx, "SELECT status FROM ips WHERE address = ?", address).Scan(&status); err != nil {
