@@ -139,6 +139,23 @@ func (service *Service) SetPasswordOnServer(ctx context.Context, username, passw
 	return service.storePassword(ctx, username, NewPassword{Password: password, Repeat: password})
 }
 
+// ResetPassword is for the link of a lost password: whoever opened it had the account's mailbox,
+// which stands in for the current password. Like every password change it ends the account's
+// sessions and trusted devices; two-step sign-in stays as it is.
+func (service *Service) ResetPassword(ctx context.Context, username string, password NewPassword) error {
+	service.changes.Lock()
+	defer service.changes.Unlock()
+
+	_, found, err := service.store.Account(ctx, username)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return ErrNotAllowed
+	}
+	return service.storePassword(ctx, username, password)
+}
+
 func (service *Service) storePassword(ctx context.Context, username string, password NewPassword) error {
 	if err := passwords.Check(password.Password); err != nil {
 		return &FieldError{Field: FieldPassword, Message: err.Error()}
