@@ -81,6 +81,11 @@ func (store *Store) HasAccounts(ctx context.Context) (bool, error) {
 	return count > 0, nil
 }
 
+// All returns every account, finished or not, by username.
+func (store *Store) All(ctx context.Context) ([]Account, error) {
+	return store.accountsWhere(ctx, "1 = 1")
+}
+
 func (store *Store) accountsWithRole(ctx context.Context, role Role) ([]Account, error) {
 	return store.accountsWhere(ctx, "role = ?", string(role))
 }
