@@ -134,3 +134,46 @@ func wantFieldError(t *testing.T, answer *httptest.ResponseRecorder, field strin
 		t.Errorf("refused on %q, want %q: %+v", got.Field, field, got)
 	}
 }
+
+// A user package reads back the limits only a reseller has as their zero values, and takes no other.
+func TestAUserPackageTakesNoResellerOnlyLimit(t *testing.T) {
+	fixture := newFixture(t)
+	fixture.addPackage("boss", accounts.KindUser, "Direct")
+	write := bearer(fixture.writeToken)
+	const one = "/api/v1/reseller/user-packages/Direct"
+	readBack := decode[Package](t, fixture.call("GET", one, write)).Limits
+	for field, change := range map[string]func(*Limits){
+		"ips":             func(limits *Limits) { limits.IPs = nil },
+		"name_servers":    func(limits *Limits) { limits.NameServers = "bogus" },
+		"share_server_ip": func(limits *Limits) { limits.ShareServerIP = true },
+		"ssh_for_users":   func(limits *Limits) { limits.SSHForUsers = true },
+	} {
+		limits := readBack
+		change(&limits)
+		body, err := json.Marshal(limits)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantFieldError(t, fixture.send("PUT", one+"/limits", write, string(body)), field)
+	}
+	body, err := json.Marshal(readBack)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantStatusOf(t, fixture.send("PUT", one+"/limits", write, string(body)), http.StatusOK)
+}
+
+// An admin sees every user at Admin level but changes the limits of none it did not create: it
+// gets the same 403 for a body that would be refused as for one that would be taken.
+func TestLimitsOfAUserOfAnotherAreRefusedBeforeTheBody(t *testing.T) {
+	fixture := newFixture(t)
+	write := bearer(fixture.writeToken)
+	const alice = "/api/v1/admin/users/alice"
+	limits := decode[AccountDetails](t, fixture.call("GET", alice, write)).Account.Limits
+	limits.NameServers = "bogus"
+	body, err := json.Marshal(limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantError(t, "a body refused for a user of hostco", fixture.send("PUT", alice+"/limits", write, string(body)), http.StatusForbidden)
+}

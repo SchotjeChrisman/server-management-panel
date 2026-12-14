@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"maps"
+	"net/http"
 	"reflect"
 	"slices"
 	"strconv"
@@ -60,6 +61,47 @@ func (limits *Limits) UnmarshalJSON(data []byte) error {
 		}
 	}
 	return nil
+}
+
+// answerUnfitLimits answers 422 and returns true when limits that set every limit left one out, or,
+// for a user, give a limit only a reseller has another value than a user reads back: the service
+// would drop it, and the limits would not read back as sent.
+func answerUnfitLimits(w http.ResponseWriter, limits Limits, isForUser bool) bool {
+	field, message := limits.leftOut, messageLimitLeftOut
+	if field == "" && isForUser {
+		field, message = limits.resellerOnlyGiven(), messageResellerOnlyLimit
+	}
+	if field == "" {
+		return false
+	}
+	answer(w, http.StatusUnprocessableEntity, ErrorAnswer{Error: message, Field: field})
+	return true
+}
+
+const messageResellerOnlyLimit = "Only a reseller has this limit: give it as a user reads it back."
+
+// limitsOfUser returns stored limits of a user or a user package as the API writes them: the
+// limits only a reseller has read as their zero values, whatever is stored, as a body must give them.
+func limitsOfUser(stored accounts.Limits) Limits {
+	limits := LimitsOf(stored)
+	limits.IPs, limits.NameServers, limits.ShareServerIP, limits.SSHForUsers = new(int64(0)), "", false, false
+	return limits
+}
+
+// resellerOnlyGiven returns the first limit, by name, that only a reseller has and that these
+// limits give another value than a user reads back; "" when there is none.
+func (limits Limits) resellerOnlyGiven() string {
+	switch {
+	case limits.IPs == nil || *limits.IPs != 0:
+		return "ips"
+	case limits.NameServers != "":
+		return "name_servers"
+	case limits.ShareServerIP:
+		return "share_server_ip"
+	case limits.SSHForUsers:
+		return "ssh_for_users"
+	}
+	return ""
 }
 
 // LimitsOf returns stored limits as the API writes them.

@@ -263,11 +263,15 @@ func (api *handler) figuresFor(ctx context.Context, from caller, set accountSet)
 }
 
 func (figures accountFigures) managed(stored accounts.Account) ManagedAccount {
+	limits := LimitsOf(stored.Limits)
+	if stored.Role == accounts.RoleUser {
+		limits = limitsOfUser(stored.Limits)
+	}
 	return ManagedAccount{
 		Username: stored.Username, Role: string(stored.Role), Creator: stored.Creator, Email: stored.Email,
 		Package: stored.PackageName, Suspended: stored.Suspended, NotFinished: stored.NotFinished,
 		SuspendedForBandwidth: figures.isSuspendedForBandwidth(stored.Username),
-		Limits:                LimitsOf(stored.Limits), Usage: figures.usage(stored.Username),
+		Limits:                limits, Usage: figures.usage(stored.Username),
 		Users: figures.users[stored.Username], Domains: figures.domains[stored.Username],
 	}
 }
@@ -390,8 +394,12 @@ func (api *handler) setManagedLimits(w http.ResponseWriter, r *http.Request, fro
 		answerServiceError(w, err)
 		return
 	}
-	if limits.leftOut != "" {
-		answer(w, http.StatusUnprocessableEntity, ErrorAnswer{Error: messageLimitLeftOut, Field: limits.leftOut})
+	// A caller that may not change the account learns nothing from how its body would be refused.
+	if !accounts.May(from.account, set.level, accounts.ActionModify, stored) {
+		answerServiceError(w, accounts.ErrNotAllowed)
+		return
+	}
+	if answerUnfitLimits(w, limits, set.role == accounts.RoleUser) {
 		return
 	}
 	if err := api.accounts.SetLimits(r.Context(), from.account, set.level, stored.Username, limits.form()); err != nil {

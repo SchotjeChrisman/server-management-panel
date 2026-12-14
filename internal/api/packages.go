@@ -110,6 +110,9 @@ type NewPackage struct {
 const FieldPackageName = "name"
 
 func packageOf(stored accounts.Package) Package {
+	if stored.Kind == accounts.KindUser {
+		return Package{Name: stored.Name, Limits: limitsOfUser(stored.Limits)}
+	}
 	return Package{Name: stored.Name, Limits: LimitsOf(stored.Limits)}
 }
 
@@ -127,8 +130,7 @@ func (api *handler) listPackages(w http.ResponseWriter, r *http.Request, from ca
 }
 
 func (api *handler) addPackage(w http.ResponseWriter, r *http.Request, from caller, set packageSet, body NewPackage) {
-	if body.Limits.leftOut != "" {
-		answer(w, http.StatusUnprocessableEntity, ErrorAnswer{Error: messageLimitLeftOut, Field: body.Limits.leftOut})
+	if answerUnfitLimits(w, body.Limits, set.kind == accounts.KindUser) {
 		return
 	}
 	form := accounts.PackageForm{Name: body.Name, Limits: body.Limits.form()}
@@ -160,8 +162,7 @@ func (api *handler) showPackage(w http.ResponseWriter, r *http.Request, from cal
 }
 
 func (api *handler) setPackageLimits(w http.ResponseWriter, r *http.Request, from caller, set packageSet, limits Limits) {
-	if limits.leftOut != "" {
-		answer(w, http.StatusUnprocessableEntity, ErrorAnswer{Error: messageLimitLeftOut, Field: limits.leftOut})
+	if answerUnfitLimits(w, limits, set.kind == accounts.KindUser) {
 		return
 	}
 	name := r.PathValue("name")
