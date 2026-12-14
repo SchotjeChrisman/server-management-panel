@@ -43,6 +43,9 @@ func TestReadBodyRefusesWhatItCannotTrust(t *testing.T) {
 		{"empty", ``, "application/json", maxBodyBytes, http.StatusBadRequest},
 		{"broken", `{"name": `, "application/json", maxBodyBytes, http.StatusBadRequest},
 		{"wrong type", `{"name": 7}`, "application/json", maxBodyBytes, http.StatusBadRequest},
+		{"null for a text", `{"name": null}`, "application/json", maxBodyBytes, http.StatusBadRequest},
+		{"null for a number inside", `{"inner": {"port": null}}`, "application/json", maxBodyBytes, http.StatusBadRequest},
+		{"null for an object", `{"inner": null}`, "application/json", maxBodyBytes, http.StatusBadRequest},
 		{"form", `name=a`, "application/x-www-form-urlencoded", maxBodyBytes, http.StatusUnsupportedMediaType},
 		{"too large", `{"name": "` + strings.Repeat("a", 100) + `"}`, "application/json", 50, http.StatusRequestEntityTooLarge},
 	} {

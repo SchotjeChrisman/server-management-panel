@@ -37,7 +37,7 @@ func readBody[T any](w http.ResponseWriter, r *http.Request, limit int64) (T, bo
 		answerError(w, http.StatusRequestEntityTooLarge, messageTooLarge)
 		return value, false
 	}
-	if err != nil || !isOneObjectWithoutRepeats(body) || !hasExactNames(body, reflect.TypeFor[T]()) {
+	if err != nil || !isOneObjectWithoutRepeats(body) || !fitsType(body, reflect.TypeFor[T]()) {
 		answerError(w, http.StatusBadRequest, messageUnreadable)
 		return value, false
 	}
@@ -104,20 +104,25 @@ func foldedName(name string) string {
 	}, name)
 }
 
-// hasExactNames says whether every name in body is the JSON name of a field of the type it is
-// decoded into, letter for letter. encoding/json takes "Suspended" for "suspended"; the API takes
-// only the name its description gives.
-func hasExactNames(body []byte, of reflect.Type) bool {
+// fitsType says whether every name in body is the JSON name of a field of the type it is decoded
+// into, letter for letter, and whether a null stands only where the type can hold none.
+// encoding/json takes "Suspended" for "suspended" and null for false, 0 or ""; the API takes only
+// the names its description gives, and null only where it writes a value as nullable.
+func fitsType(body []byte, of reflect.Type) bool {
 	var parsed any
 	if err := json.Unmarshal(body, &parsed); err != nil {
 		return false
 	}
-	return areNamesExact(parsed, of)
+	return valueFitsType(parsed, of)
 }
 
-// areNamesExact says whether the names of a parsed value are those of the type it is decoded
-// into. A value of another shape is left to the decoder, which refuses it.
-func areNamesExact(value any, of reflect.Type) bool {
+// valueFitsType says whether the names of a parsed value are those of the type it is decoded into,
+// and whether it is null only for a type that can hold none. A value of another shape is left to
+// the decoder, which refuses it.
+func valueFitsType(value any, of reflect.Type) bool {
+	if value == nil {
+		return isNullable(of)
+	}
 	for of.Kind() == reflect.Pointer {
 		of = of.Elem()
 	}
@@ -125,7 +130,7 @@ func areNamesExact(value any, of reflect.Type) bool {
 	case map[string]any:
 		if of.Kind() == reflect.Map {
 			for _, inner := range parsed {
-				if !areNamesExact(inner, of.Elem()) {
+				if !valueFitsType(inner, of.Elem()) {
 					return false
 				}
 			}
@@ -137,7 +142,7 @@ func areNamesExact(value any, of reflect.Type) bool {
 		fields := fieldsByJSONName(of)
 		for name, inner := range parsed {
 			field, isField := fields[name]
-			if !isField || !areNamesExact(inner, field.Type) {
+			if !isField || !valueFitsType(inner, field.Type) {
 				return false
 			}
 		}
@@ -146,12 +151,22 @@ func areNamesExact(value any, of reflect.Type) bool {
 			return true
 		}
 		for _, inner := range parsed {
-			if !areNamesExact(inner, of.Elem()) {
+			if !valueFitsType(inner, of.Elem()) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// isNullable says whether a JSON null decodes into the type as "none": a pointer, a list, a map or
+// any value. Into any other type it would decode as the zero value, which a client did not send.
+func isNullable(of reflect.Type) bool {
+	switch of.Kind() {
+	case reflect.Pointer, reflect.Slice, reflect.Map, reflect.Interface:
+		return true
+	}
+	return false
 }
 
 // hasNoRepeatsInValue reads one value and says whether it was valid JSON without a repeated name.
