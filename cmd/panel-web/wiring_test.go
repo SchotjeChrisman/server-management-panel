@@ -67,8 +67,9 @@ func (root *fakeRootSocket) askedSince(soFar int) (asked []rootapi.Operation, al
 }
 
 // Rule: the panel that main starts lets the server follow its accounts. A change of an account
-// writes its sites again and then locks its FTP accounts and ends its processes, and a deleted
-// account first loses its FTP accounts, then its sites, then its address, which is free again.
+// writes its sites again, then locks its FTP accounts and ends its processes, then locks its
+// database users; a deleted account first loses its FTP accounts, then its sites, then its
+// address, which is free again, and then its databases, directly before its system user.
 func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	ctx := context.Background()
 	data := openTestData(t, t.TempDir())
@@ -98,6 +99,9 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	if err := panel.sites.Add(ctx, webadm, "webadm.example.org", nil); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := data.database.ExecContext(ctx, "INSERT INTO databases (name, username, not_finished) VALUES ('webadm_shop', 'webadm', 0)"); err != nil {
+		t.Fatal(err)
+	}
 	_, soFar := root.askedSince(0)
 
 	if err := service.Suspend(ctx, boss, accounts.LevelAdmin, []string{"webadm"}); err != nil {
@@ -105,8 +109,9 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	}
 	asked, soFar := root.askedSince(soFar)
 	writeSite, lock, end := slices.Index(asked, rootapi.WriteSite), slices.Index(asked, rootapi.LockFTP), slices.Index(asked, rootapi.EndAccountProcesses)
-	if writeSite < 0 || writeSite > lock || lock > end {
-		t.Errorf("a suspension asked the root service for %q, want the sites written again, then the FTP accounts locked, then the processes ended", asked)
+	lockDatabaseUsers := slices.Index(asked, rootapi.LockDatabaseUsers)
+	if writeSite < 0 || writeSite > lock || lock > end || end > lockDatabaseUsers {
+		t.Errorf("a suspension asked the root service for %q, want the sites written again, then the FTP accounts locked, then the processes ended, then the database users locked", asked)
 	}
 
 	if err := service.Delete(ctx, boss, accounts.LevelAdmin, []string{"webadm"}); err != nil {
@@ -114,8 +119,16 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	}
 	asked, _ = root.askedSince(soFar)
 	removeFTP, removeSite, deleteUser := slices.Index(asked, rootapi.RemoveAllFTP), slices.Index(asked, rootapi.RemoveSite), slices.Index(asked, rootapi.DeleteUser)
-	if removeFTP < 0 || removeFTP > removeSite || removeSite > deleteUser {
-		t.Errorf("a deletion asked the root service for %q, want the FTP accounts removed, then the site, then the user", asked)
+	removeDatabase := slices.Index(asked, rootapi.RemoveDatabase)
+	if removeFTP < 0 || removeFTP > removeSite || removeSite > removeDatabase || removeDatabase != deleteUser-1 {
+		t.Errorf("a deletion asked the root service for %q, want the FTP accounts removed, then the site, then the database, directly before the user", asked)
+	}
+	var databasesLeft int
+	if err := data.database.QueryRowContext(ctx, "SELECT COUNT(*) FROM databases").Scan(&databasesLeft); err != nil {
+		t.Fatal(err)
+	}
+	if databasesLeft != 0 {
+		t.Errorf("after the deletion %d database rows are left, want none", databasesLeft)
 	}
 	var status string
 	if err := data.database.QueryRowContext(ctx, "SELECT status FROM ips WHERE address = ?", address).Scan(&status); err != nil {
@@ -123,5 +136,81 @@ func TestServedPanelLetsTheServerFollowTheAccounts(t *testing.T) {
 	}
 	if status != "free" {
 		t.Errorf("after the deletion the address is %s, want free", status)
+	}
+}
+
+// Rule 12 of milestone 6: the panel that main starts asks the database server whether an account
+// can go before the first step of its delete.
+func TestServedPanelChecksTheDatabaseServerBeforeADelete(t *testing.T) {
+	ctx := context.Background()
+	data := openTestData(t, t.TempDir())
+	socketPath := filepath.Join(data.folder, "root.sock")
+	root := listenAsRoot(t, socketPath)
+	service := accounts.NewService(data.store, rootapi.Client{SocketPath: socketPath}, rootapi.ValidUsername, time.Now)
+	where := places{socketPath: socketPath, setupCodePath: filepath.Join(data.folder, "setup-code"), tlsFolder: filepath.Join(data.folder, "tls")}
+	if _, err := newServer(ctx, data.database, data.store, service, data.settings, where); err != nil {
+		t.Fatal(err)
+	}
+	boss, err := service.CreateFirstAdmin(ctx, accounts.NewAccount{Username: "boss", Email: "boss@example.com", Password: "the password of boss"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateAdmin(ctx, boss, accounts.NewAccount{Username: "webadm", Email: "webadm@example.com", Password: "the password of webadm"}); err != nil {
+		t.Fatal(err)
+	}
+	_, soFar := root.askedSince(0)
+
+	if err := service.Delete(ctx, boss, accounts.LevelAdmin, []string{"webadm"}); err != nil {
+		t.Fatal(err)
+	}
+
+	asked, _ := root.askedSince(soFar)
+	check, deleteUser := slices.Index(asked, rootapi.CheckDatabaseLeftovers), slices.Index(asked, rootapi.DeleteUser)
+	if check < 0 || check > deleteUser {
+		t.Errorf("a deletion asked the root service for %q, want the database server checked before the user is deleted", asked)
+	}
+}
+
+// The start of the served panel brings the database server in step: an account that is kept out
+// and has a database row gets its database users locked.
+func TestServedPanelBringsTheDatabaseServerInStepAtStart(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	t.Cleanup(stop)
+	data := openTestData(t, t.TempDir())
+	socketPath := filepath.Join(data.folder, "root.sock")
+	root := listenAsRoot(t, socketPath)
+	service := accounts.NewService(data.store, rootapi.Client{SocketPath: socketPath}, rootapi.ValidUsername, time.Now)
+	boss, err := service.CreateFirstAdmin(ctx, accounts.NewAccount{Username: "boss", Email: "boss@example.com", Password: "the password of boss"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateAdmin(ctx, boss, accounts.NewAccount{Username: "second", Email: "second@example.com", Password: "the password of second"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		"UPDATE accounts SET suspended = 1 WHERE username = 'second'",
+		"INSERT INTO databases (name, username, not_finished) VALUES ('second_shop', 'second', 0)",
+	} {
+		if _, err := data.database.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	where := places{listenAddress: "127.0.0.1:0", socketPath: socketPath, setupCodePath: filepath.Join(data.folder, "setup-code"), tlsFolder: filepath.Join(data.folder, "tls")}
+	served := make(chan error, 1)
+	// serve returns only when its listener fails, so the goroutine ends with the test binary.
+	go func() { served <- serve(ctx, data.database, data.store, service, data.settings, where) }()
+
+	deadline := time.After(10 * time.Second)
+	for {
+		if asked, _ := root.askedSince(0); slices.Contains(asked, rootapi.LockDatabaseUsers) {
+			return
+		}
+		select {
+		case err := <-served:
+			t.Fatalf("serve returned %v before it locked the database users", err)
+		case <-deadline:
+			t.Fatal("serve did not ask the root service to lock the database users of a kept-out account")
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 }

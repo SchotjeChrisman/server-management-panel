@@ -190,3 +190,41 @@ func TestFTPServerStartUpRunIsWrittenToActivity(t *testing.T) {
 		t.Errorf("the steps of the run are %+v, %v, want the lock of boss failed and the FTP server after it not done", steps, err)
 	}
 }
+
+// Rule: after the FTP server's, the start-up run of the database server is written to Activity
+// as "Bring the database server in step", started by the panel, with a lock step for each account
+// that is kept out and has a database row, and none for any other. One that fails is logged as
+// failed and the panel serves all the same: here no root service listens.
+func TestDatabaseServerStartUpRunIsWrittenToActivity(t *testing.T) {
+	ctx := context.Background()
+	data := openTestData(t, t.TempDir())
+	anyUsername := func(string) error { return nil }
+	service := accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now)
+	panel := startedPanel(t, data, service)
+	boss, err := service.CreateFirstAdmin(ctx, accounts.NewAccount{Username: "boss", Email: "boss@example.com", Password: "the password of boss"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.CreateAdmin(ctx, boss, accounts.NewAccount{Username: "second", Email: "second@example.com", Password: "the password of second"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		"UPDATE accounts SET suspended = 1 WHERE username = 'second'",
+		"INSERT INTO databases (name, username, not_finished) VALUES ('second_shop', 'second', 0), ('boss_tools', 'boss', 0)",
+	} {
+		if _, err := data.database.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	panel.bringInStep(ctx, whatBringsDatabaseServerInStep, panel.databases.BringInStep)
+
+	entry, found := entriesOf(t, panel.activity)[whatBringsDatabaseServerInStep]
+	if !found || entry.What != "Bring the database server in step" || entry.For != activity.ForServer || entry.StartedBy != activity.StartedByPanel || entry.Result != activity.Failed {
+		t.Fatalf("the entry of the database server's run is %+v, want it failed, for the server and started by the panel", entry)
+	}
+	steps, err := panel.activity.Steps(ctx, entry.Number)
+	if err != nil || len(steps) != 1 || steps[0].Phrase != "Lock database users of second" || steps[0].State != activity.StepFailed {
+		t.Errorf("the steps of the run are %+v, %v, want the lock of second alone, failed", steps, err)
+	}
+}
