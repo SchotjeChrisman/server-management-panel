@@ -64,7 +64,10 @@ func TestWriteMailServerWritesBothConfigurationsTestsThemAndReloads(t *testing.T
 	if file := readFile(t, job.path(mailHostnameFile)); file != mailHostname+"\n" {
 		t.Errorf("the hostname file holds %q", file)
 	}
-	wantModes := map[string]fs.FileMode{eximConfigurationFile: 0o644, dovecotConfigurationFile: 0o640, mailHostnameFile: 0o640}
+	if file := readFile(t, job.path(mailHeldFile)); file != "" {
+		t.Errorf("the held file holds %q, want nobody", file)
+	}
+	wantModes := map[string]fs.FileMode{eximConfigurationFile: 0o644, dovecotConfigurationFile: 0o640, mailHostnameFile: 0o640, mailHeldFile: 0o640}
 	for file, want := range wantModes {
 		if mode := modeOf(t, job.path(file)); mode != want {
 			t.Errorf("%s has mode %v, want %v", file, mode, want)
@@ -74,6 +77,7 @@ func TestWriteMailServerWritesBothConfigurationsTestsThemAndReloads(t *testing.T
 	wantGroups := []string{
 		job.path(eximConfigurationFile) + ".new root",
 		job.path(dovecotConfigurationFile) + ".new dovecot",
+		job.path(mailHeldFile) + ".new Debian-exim",
 		job.path(mailHostnameFile) + ".new Debian-exim",
 	}
 	if !slices.Equal(system.groupsSet, wantGroups) {

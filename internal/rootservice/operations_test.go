@@ -25,6 +25,7 @@ type fakeSystem struct {
 	peerUidErr error
 	groupsOf   map[string][]string // per user, the groups it is a member of
 	accounts   map[string]Account  // per user that is not as create_user makes one
+	namesOfUid map[uint32]string   // the users UserNameOf knows
 	groups     []string
 	paths      []string
 	lookupErr  error
@@ -91,6 +92,11 @@ func (system *fakeSystem) Account(name string) (Account, error) {
 		return account, system.lookupErr
 	}
 	return Account{Uid: uidOfFakeAccounts, Gid: uidOfFakeAccounts, Home: "/home/" + name}, system.lookupErr
+}
+
+func (system *fakeSystem) UserNameOf(uid uint32) (string, bool, error) {
+	name, isKnown := system.namesOfUid[uid]
+	return name, isKnown, system.lookupErr
 }
 
 func (system *fakeSystem) SetGroup(path, groupName string) error {

@@ -33,10 +33,12 @@ const (
 	versionCharacters   = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.+~:-"
 	// systemdMomentPrefix begins a moment of systemctl show --timestamp=unix.
 	systemdMomentPrefix = "@"
-	// Ubuntu runs ssh.service through ssh.socket: the service sits inactive until someone connects.
+	// Ubuntu runs ssh.service through ssh.socket: the service sits inactive until someone connects,
+	// and since 26.04 a new install enables the socket alone and leaves the service disabled.
 	sshUnit     = "ssh.service"
 	sshSocket   = "ssh.socket"
 	unitRunning = "running"
+	unitEnabled = "enabled"
 )
 
 var (
@@ -69,6 +71,9 @@ func (job *job) readServices(rootapi.NoFields) (jsontext.Value, error) {
 		state := unitStateOf(service, blocks[service.Unit], versions[service.Package])
 		if service.Unit == sshUnit && state.ActiveState != unitActive && blocks[sshSocket]["ActiveState"] == unitActive {
 			state.ActiveState, state.SubState = unitActive, unitRunning
+		}
+		if service.Unit == sshUnit && state.UnitFileState != unitEnabled && blocks[sshSocket]["UnitFileState"] == unitEnabled {
+			state.UnitFileState = unitEnabled
 		}
 		services.Units = append(services.Units, state)
 	}

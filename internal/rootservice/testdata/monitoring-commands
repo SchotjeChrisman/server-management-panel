@@ -1,0 +1,10 @@
+/usr/sbin/exim4	-bpc
+/usr/sbin/exim4	-bp
+/usr/sbin/exim4	-bp
+/usr/bin/systemctl	start	--no-block	server-panel-mail-send@1xbrX5-0000000014c-0ccc.service
+/usr/sbin/exim4	-bp
+/usr/sbin/exim4	-Mrm	1xbrX5-0000000014c-0ccc	1xbrX5-0000000011L-0lHE
+/usr/bin/journalctl	--unit=ssh.service	--since=@1796950800	--output=json	--output-fields=MESSAGE	--no-pager	--quiet	--grep=^(Failed password for |Connection closed by |Disconnected from )
+/usr/bin/journalctl	--unit=dovecot.service	--since=@1796950800	--output=json	--output-fields=MESSAGE	--no-pager	--quiet	--grep=(auth failed, |logged in: user=)
+/usr/bin/systemctl	start	server-panel-smart@nvme0n1.service
+/usr/bin/systemctl	start	server-panel-smart@sda.service

@@ -120,6 +120,12 @@ var operations = map[rootapi.Operation]operation{
 	rootapi.ReadRootVersion:       coded(reading((*job).readRootVersion)),
 	rootapi.ReadFileSystems:       coded(reading((*job).readFileSystems)),
 	rootapi.ReadPanelUpdate:       coded(reading((*job).readPanelUpdate)),
+
+	rootapi.StopProcess:       coded(changing((*job).stopProcess)),
+	rootapi.StopDatabaseQuery: coded(changing((*job).stopDatabaseQuery)),
+	rootapi.SendQueuedMail:    coded(changing((*job).sendQueuedMail)),
+	rootapi.RemoveQueuedMail:  coded(changing((*job).removeQueuedMail)),
+	rootapi.WriteMailHolds:    coded(changing((*job).writeMailHolds)),
 }
 
 // operate runs one request.

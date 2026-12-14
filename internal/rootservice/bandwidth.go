@@ -3,7 +3,6 @@ package rootservice
 import (
 	"cmp"
 	"compress/gzip"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -138,21 +137,7 @@ func checkBandwidthDay(day string, now time.Time) (time.Time, error) {
 
 // bandwidthLines cuts the entries into lines of at most 500 that each fit a line.
 func bandwidthLines(entries []rootapi.BandwidthEntry) [][]rootapi.BandwidthEntry {
-	var parts [][]rootapi.BandwidthEntry
-	start, room := 0, bandwidthLineRoom
-	for index, entry := range entries {
-		encoded, _ := json.Marshal(entry)
-		// One more byte for the comma between two entries.
-		if index > start && (index-start == rootapi.MaxBandwidthEntriesPerLine || len(encoded)+1 > room) {
-			parts = append(parts, entries[start:index])
-			start, room = index, bandwidthLineRoom
-		}
-		room -= len(encoded) + 1
-	}
-	if start < len(entries) {
-		parts = append(parts, entries[start:])
-	}
-	return parts
+	return linesOfEntries(entries, rootapi.MaxBandwidthEntriesPerLine, bandwidthLineRoom)
 }
 
 // countBandwidth reads the three logs for the day that starts at dayStart.

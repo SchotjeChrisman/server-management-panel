@@ -138,7 +138,7 @@ func isMailPath(path string) bool {
 // readFileSystems answers the file systems on a disk, and the root file system whatever it is on.
 func (job *job) readFileSystems(rootapi.NoFields) (jsontext.Value, error) {
 	output, err := job.system.Run(Command{Program: dfProgram, Arguments: []string{
-		"--local", "--block-size=1", "--output=source,fstype,size,used,avail,target",
+		"--local", "--block-size=1", "--output=source,fstype,size,used,avail,itotal,iused,target",
 	}, Timeout: dfLimit})
 	if err != nil {
 		job.sayOutputOf(output)
@@ -155,7 +155,7 @@ func (job *job) readFileSystems(rootapi.NoFields) (jsontext.Value, error) {
 		}
 		systems.Rows = append(systems.Rows, rootapi.FileSystem{
 			Source: strings.ToValidUTF8(row.Source, "?"), Type: strings.ToValidUTF8(row.Type, "?"),
-			SizeBytes: row.Size, UsedBytes: row.Used, AvailableBytes: row.Available,
+			SizeBytes: row.Size, UsedBytes: row.Used, AvailableBytes: row.Available, Inodes: row.Inodes, InodesUsed: row.InodesUsed,
 			MountPoint: strings.ToValidUTF8(row.MountPoint, "?"),
 		})
 	}

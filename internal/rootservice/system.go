@@ -27,6 +27,8 @@ type System interface {
 	PathExists(path string) (bool, error)
 	// Account returns the ids and the home folder of a system user that exists.
 	Account(name string) (Account, error)
+	// UserNameOf returns the name of the system user with the uid, and false when there is none.
+	UserNameOf(uid uint32) (name string, isKnown bool, err error)
 	// SetGroup gives a file or folder to a group; a link at the path is not followed.
 	SetGroup(path, groupName string) error
 	// SetOwner gives a file or folder to a system user and the user's own group; a link at the
@@ -167,6 +169,18 @@ func (Host) Account(name string) (Account, error) {
 		return Account{}, fmt.Errorf("the gid of %s is not a number: %w", name, err)
 	}
 	return Account{Uid: uint32(uid), Gid: uint32(gid), Home: found.HomeDir}, nil
+}
+
+func (Host) UserNameOf(uid uint32) (string, bool, error) {
+	found, err := user.LookupId(strconv.FormatUint(uint64(uid), 10))
+	var unknownUser user.UnknownUserIdError
+	if errors.As(err, &unknownUser) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return found.Username, true, nil
 }
 
 func (Host) SetGroup(path, groupName string) error {

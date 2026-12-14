@@ -42,6 +42,7 @@ const (
 	mailNamesFile            = mailFolder + "/names"
 	mailLocalFile            = mailFolder + "/local"
 	mailKeptOutFile          = mailFolder + "/kept_out"
+	mailHeldFile             = mailFolder + "/held"
 	mailDomainsFolder        = mailFolder + "/domains"
 	eximConfigurationFile    = "/etc/exim4/exim4.conf"
 	dovecotFolder            = "/etc/dovecot/server-panel"

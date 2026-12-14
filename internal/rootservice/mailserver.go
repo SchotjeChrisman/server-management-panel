@@ -70,6 +70,10 @@ func (job *job) writeMailServerFiles(hostname string) error {
 	if err := job.testMailConfigurations(configurations); err != nil {
 		return err
 	}
+	// Exim's configuration looks the held accounts up in it.
+	if err := job.makeHeldWhenMissing(); err != nil {
+		return err
+	}
 	for _, configuration := range configurations {
 		if err := job.renameNewGroupFile(configuration.file); err != nil {
 			return err

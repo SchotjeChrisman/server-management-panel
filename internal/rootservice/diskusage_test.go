@@ -169,11 +169,11 @@ func TestCountDiskUsageRefusesAHomeThatIsNotTheAccounts(t *testing.T) {
 }
 
 func TestReadFileSystemsAnswersTheDisksAndTheRoot(t *testing.T) {
-	system := &fakeSystem{commandOutput: "Filesystem     Type         1B-blocks        Used    Available Mounted on\n" +
-		"/dev/sda1      ext4      41000000000 12000000000  27000000000 /\n" +
-		"tmpfs          tmpfs       800000000     1000000    799000000 /run\n" +
-		"/dev/sdb1      xfs      100000000000  1000000000 99000000000 /srv/data\n" +
-		"overlay        overlay   41000000000 12000000000  27000000000 /\n"}
+	system := &fakeSystem{commandOutput: "Filesystem     Type         1B-blocks        Used    Available   Inodes   IUsed Mounted on\n" +
+		"/dev/sda1      ext4      41000000000 12000000000  27000000000  2621440  180000 /\n" +
+		"tmpfs          tmpfs       800000000     1000000    799000000   195312     900 /run\n" +
+		"/dev/sdb1      xfs      100000000000  1000000000 99000000000 48828096    1200 /srv/data\n" +
+		"overlay        overlay   41000000000 12000000000  27000000000  2621440  180000 /\n"}
 	job := newJob(t, system)
 
 	var systems rootapi.FileSystems
@@ -188,10 +188,11 @@ func TestReadFileSystemsAnswersTheDisksAndTheRoot(t *testing.T) {
 	if want := []string{"/dev/sda1 /", "/dev/sdb1 /srv/data", "overlay /"}; !slices.Equal(mountPoints, want) {
 		t.Errorf("answered %q, want %q", mountPoints, want)
 	}
-	if systems.Rows[0].SizeBytes != 41000000000 || systems.Rows[0].UsedBytes != 12000000000 || systems.Rows[0].AvailableBytes != 27000000000 {
+	if systems.Rows[0].SizeBytes != 41000000000 || systems.Rows[0].UsedBytes != 12000000000 || systems.Rows[0].AvailableBytes != 27000000000 ||
+		systems.Rows[0].Inodes != 2621440 || systems.Rows[0].InodesUsed != 180000 {
 		t.Errorf("read %+v", systems.Rows[0])
 	}
-	want := []string{"/usr/bin/df", "--local", "--block-size=1", "--output=source,fstype,size,used,avail,target"}
+	want := []string{"/usr/bin/df", "--local", "--block-size=1", "--output=source,fstype,size,used,avail,itotal,iused,target"}
 	if commands := system.commandsRun(); !slices.Equal(commands[0], want) {
 		t.Errorf("ran %q, want %q", commands, want)
 	}

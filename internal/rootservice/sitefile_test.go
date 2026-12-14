@@ -170,7 +170,7 @@ var siteFileLines = []*regexp.Regexp{
 	regexp.MustCompile(`^    ServerAlias [a-z0-9.-]+( [a-z0-9.-]+)*$`),
 	regexp.MustCompile(`^    DocumentRoot "/home/[a-z0-9]+/domains/[a-z0-9.-]+/public_html(/[a-z0-9-]+)?"$`),
 	regexp.MustCompile(`^    ErrorLog /var/log/server-panel/sites/[a-z0-9.-]+/([a-z0-9-]+\.)?error\.log$`),
-	regexp.MustCompile(`^    CustomLog /var/log/server-panel/sites/[a-z0-9.-]+/([a-z0-9-]+\.)?access\.log combined$`),
+	regexp.MustCompile(`^    CustomLog /var/log/server-panel/sites/[a-z0-9.-]+/([a-z0-9-]+\.)?access\.log panel$`),
 	regexp.MustCompile(`^    SuexecUserGroup [a-z0-9]+ [a-z0-9]+$`),
 	regexp.MustCompile(`^    ScriptAlias /cgi-bin/ "/home/[a-z0-9]+/domains/[a-z0-9.-]+/public_html/cgi-bin/"$`),
 	regexp.MustCompile(`^    SSLEngine on$`),

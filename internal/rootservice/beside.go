@@ -7,15 +7,21 @@ import (
 	"serverpanel/internal/rootapi"
 )
 
-// read_log, read_bandwidth and count_disk_usage read for long, so they hold the one-operation
-// lock only while their fields are checked and then read beside the other operations. Each kind
-// has a few places; a request that finds them taken is answered busy.
+// read_log, read_bandwidth, count_disk_usage and the six reads of monitoring read for long, so
+// they hold the one-operation lock only while their fields are checked and then read beside the
+// other operations. Each kind has a few places; a request that finds them taken is answered busy.
 
 // besidePlaces is how many of each kind read at one moment.
 var besidePlaces = map[rootapi.Operation]int{
-	rootapi.ReadLog:        2,
-	rootapi.ReadBandwidth:  1,
-	rootapi.CountDiskUsage: 1,
+	rootapi.ReadLog:            2,
+	rootapi.ReadBandwidth:      1,
+	rootapi.CountDiskUsage:     1,
+	rootapi.ReadProcesses:      1,
+	rootapi.ReadDatabaseStatus: 1,
+	rootapi.ReadMailQueue:      1,
+	rootapi.ReadMailLog:        1,
+	rootapi.ReadSignIns:        1,
+	rootapi.ReadDiskHealth:     1,
 }
 
 var errNoPlaceBeside = errors.New("as many reads of this kind run as may run at one moment")
@@ -24,10 +30,15 @@ var errNoPlaceBeside = errors.New("as many reads of this kind run as may run at 
 type readingOperation func(job *job, fields jsontext.Value) (reading func() (jsontext.Value, error), err error)
 
 // besideOperations are the operations that read beside the others with one answer.
-// read_bandwidth answers with several lines (bandwidth.go).
+// read_bandwidth, read_processes and read_mail_queue answer with several lines (bandwidth.go,
+// processes.go, mailqueue.go).
 var besideOperations = map[rootapi.Operation]readingOperation{
-	rootapi.ReadLog:        preparing((*job).prepareLogRead),
-	rootapi.CountDiskUsage: preparing((*job).prepareDiskCount),
+	rootapi.ReadLog:            preparing((*job).prepareLogRead),
+	rootapi.CountDiskUsage:     preparing((*job).prepareDiskCount),
+	rootapi.ReadDatabaseStatus: preparing((*job).prepareDatabaseStatus),
+	rootapi.ReadMailLog:        preparing((*job).prepareMailLogRead),
+	rootapi.ReadSignIns:        preparing((*job).prepareSignInsRead),
+	rootapi.ReadDiskHealth:     preparing((*job).prepareDiskHealth),
 }
 
 func preparing[Fields any](prepare func(*job, Fields) (func() (jsontext.Value, error), error)) readingOperation {

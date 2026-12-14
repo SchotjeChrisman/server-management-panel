@@ -41,12 +41,26 @@ func TestReadFTPSignInFailuresReadsBothLogsOldestFirst(t *testing.T) {
 	failures := readFTPFailures(t, job, ftpFailureMoment(1))
 
 	want := rootapi.FTPSignInFailures{Failures: []rootapi.FTPSignInFailure{
-		{MomentUnix: ftpFailureMoment(2), Address: "10.0.0.2"},
-		{MomentUnix: ftpFailureMoment(3), Address: "10.0.0.3"},
-		{MomentUnix: ftpFailureMoment(5), Address: "2001:db8::5"},
+		{MomentUnix: ftpFailureMoment(2), Address: "10.0.0.2", Name: "web@example.org"},
+		{MomentUnix: ftpFailureMoment(3), Address: "10.0.0.3", Name: "web@example.org"},
+		{MomentUnix: ftpFailureMoment(5), Address: "2001:db8::5", Name: "web@example.org"},
 	}}
 	if !reflect.DeepEqual(failures, want) {
 		t.Errorf("read %+v, want %+v", failures, want)
+	}
+}
+
+// Rule: a typed name that breaks the rule for a kept name comes back empty, so what a stranger
+// typed never leaves the root service.
+func TestReadFTPSignInFailuresAnswersNoNameThatBreaksTheRule(t *testing.T) {
+	job := newJob(t, &fakeSystem{})
+	writeFile(t, job.path(ftpServerLog), "2026-12-11 02:00:01,077 server proftpd[3286] 10.0.0.1 (10.0.0.1[10.0.0.1]): USER Evil Name\x1b[31m (Login failed): Incorrect password\n")
+
+	failures := readFTPFailures(t, job, 0)
+
+	want := []rootapi.FTPSignInFailure{{MomentUnix: ftpFailureMoment(1), Address: "10.0.0.1"}}
+	if !reflect.DeepEqual(failures.Failures, want) {
+		t.Errorf("read %+v, want %+v", failures.Failures, want)
 	}
 }
 

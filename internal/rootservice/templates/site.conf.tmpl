@@ -18,7 +18,7 @@ certificates' install step, so that Let's Encrypt reaches it under every name.
     DocumentRoot "{{$.PublicFolder}}{{with $host.Subdomain}}/{{.}}{{end}}"
 {{- end}}
     ErrorLog {{$.LogsFolder}}/{{with $host.Subdomain}}{{.}}.{{end}}error.log
-    CustomLog {{$.LogsFolder}}/{{with $host.Subdomain}}{{.}}.{{end}}access.log combined
+    CustomLog {{$.LogsFolder}}/{{with $host.Subdomain}}{{.}}.{{end}}access.log panel
 {{- if $.IsSuspended}}
     RedirectMatch 503 "^{{challengeLookAhead}}"
 {{- else if $host.HTTPSRedirectCode}}
@@ -48,7 +48,7 @@ certificates' install step, so that Let's Encrypt reaches it under every name.
     ServerAlias www.{{$pointer}}
 {{- template "tls" $port}}
     ErrorLog {{$.LogsFolder}}/error.log
-    CustomLog {{$.LogsFolder}}/access.log combined
+    CustomLog {{$.LogsFolder}}/access.log panel
 {{- if $.IsSuspended}}
     RedirectMatch 503 "^{{challengeLookAhead}}"
 {{- else}}

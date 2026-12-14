@@ -8,12 +8,13 @@ import (
 	"time"
 
 	"serverpanel/internal/logparse"
+	"serverpanel/internal/monitorrules"
 	"serverpanel/internal/rootapi"
 )
 
 // This file holds read_ftp_sign_in_failures: the failed sign-ins in ProFTPD's own log, which the
 // panel blocks an address after. The log is text from outside: the name a client typed stands in
-// it and is never read.
+// it and is passed on only when it passes monitorrules.IsKeptSignInName.
 
 const (
 	ftpServerLog = "/var/log/proftpd/proftpd.log"
@@ -57,7 +58,11 @@ func addFailuresAfter(failures *[]rootapi.FTPSignInFailure, text string, since i
 		if len(*failures) == rootapi.MaxFTPSignInFailures {
 			return true
 		}
-		*failures = append(*failures, rootapi.FTPSignInFailure{MomentUnix: failure.Moment.Unix(), Address: failure.Address.Unmap().String()})
+		entry := rootapi.FTPSignInFailure{MomentUnix: failure.Moment.Unix(), Address: failure.Address.Unmap().String()}
+		if monitorrules.IsKeptSignInName(failure.Name) {
+			entry.Name = failure.Name
+		}
+		*failures = append(*failures, entry)
 	}
 	return false
 }

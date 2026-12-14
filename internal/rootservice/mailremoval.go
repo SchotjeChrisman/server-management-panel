@@ -138,8 +138,8 @@ func (job *job) checkMailServerHasNoDomainOf(username string) error {
 }
 
 // removeMainMailboxOf takes the account's own mailbox out of Dovecot's files and the account out
-// of Exim's kept_out, and ends the mailbox's sessions, so its password does not open the mail of
-// a new account of the same username, nor its uid refuse a new account's mail.
+// of Exim's kept_out and held, and ends the mailbox's sessions, so its password does not open the
+// mail of a new account of the same username, nor its uid refuse a new account's mail.
 func (job *job) removeMainMailboxOf(username string) error {
 	isInstalled, err := job.isMailServerInstalled()
 	if err != nil || !isInstalled {
@@ -154,6 +154,9 @@ func (job *job) removeMainMailboxOf(username string) error {
 		return err
 	}
 	if err := job.writeKeptOut(withoutKeptOutLineOf(keptOut, username)); err != nil {
+		return err
+	}
+	if err := job.removeHoldOf(username); err != nil {
 		return err
 	}
 	passwd, _ := withoutPasswdLines(shared.passwd, func(line mailserver.PasswdLine) bool { return line.SignInName == username })

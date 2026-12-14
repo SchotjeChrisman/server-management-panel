@@ -166,3 +166,15 @@ func TestReadServicesShowsSSHRunningWhileItsSocketListens(t *testing.T) {
 		}
 	}
 }
+
+func TestReadServicesShowsSSHEnabledWhileItsSocketIs(t *testing.T) {
+	const sshBlock = "Id=ssh.service\nLoadState=loaded\nActiveState=active\nSubState=running\nUnitFileState=disabled\n\n"
+	for socketFileState, wantFileState := range map[string]string{"enabled": "enabled", "disabled": "disabled"} {
+		machine := newServiceMachine(t)
+		machine.shown = sshBlock + "Id=ssh.socket\nLoadState=loaded\nActiveState=active\nUnitFileState=" + socketFileState + "\n"
+
+		if got := machine.readServices(t)["ssh.service"].UnitFileState; got != wantFileState {
+			t.Errorf("with the socket %s, ssh reads %q, want %q", socketFileState, got, wantFileState)
+		}
+	}
+}

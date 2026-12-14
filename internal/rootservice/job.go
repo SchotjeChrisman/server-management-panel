@@ -36,6 +36,9 @@ type job struct {
 	// hostname; the server's too.
 	siteCertbotStarts     *startCount
 	hostnameCertbotStarts *startCount
+	// ownPid is the root service's own process: its children are its work for the accounts, which
+	// read_processes leaves out and stop_process refuses.
+	ownPid int64
 	// output goes into the answer: one line per thing done, and the last lines of a failed program.
 	output []string
 }

@@ -217,6 +217,12 @@ func (server *Server) serveOperation(conn *net.UnixConn, request rootapi.Request
 	if request.Operation == rootapi.ReadBandwidth {
 		return server.serveReadBandwidth(conn, request)
 	}
+	if request.Operation == rootapi.ReadProcesses {
+		return server.serveReadProcesses(conn, request)
+	}
+	if request.Operation == rootapi.ReadMailQueue {
+		return server.serveReadMailQueue(conn, request)
+	}
 	return server.operateOneAtATime(request)
 }
 
@@ -249,6 +255,7 @@ func (server *Server) newJob() *job {
 	return &job{
 		system: server.system, fileRoot: server.fileRoot, userdelPause: server.userdelPause, panelMail: server.panelMail,
 		siteCertbotStarts: server.siteCertbotStarts, hostnameCertbotStarts: server.hostnameCertbotStarts,
+		ownPid: int64(os.Getpid()),
 	}
 }
 

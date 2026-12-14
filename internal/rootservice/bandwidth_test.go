@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
-	"log"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -192,16 +191,7 @@ func TestBandwidthLinesHoldAtMost500EntriesThatFitALine(t *testing.T) {
 // bandwidthServer serves on a socket in front of a machine with the logs of today.
 func bandwidthServer(t *testing.T) (*Server, rootapi.Client) {
 	t.Helper()
-	socketPath := filepath.Join(t.TempDir(), "root.sock")
-	listener, err := Listen(socketPath, os.Getgid())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	server := NewServer(uint32(os.Getuid()), &fakeSystem{callerUid: uint32(os.Getuid())}, log.New(&bytes.Buffer{}, "", 0))
-	server.fileRoot = newFileRoot(t)
-	go server.Serve(listener)
-	return server, rootapi.Client{SocketPath: socketPath}
+	return socketServer(t, &fakeSystem{})
 }
 
 func TestReadBandwidthAnswersInLinesOfEntries(t *testing.T) {

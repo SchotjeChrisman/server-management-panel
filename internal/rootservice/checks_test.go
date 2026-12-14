@@ -106,7 +106,9 @@ func TestEveryOperationIsDoneWithItsAcceptedFields(t *testing.T) {
 // (servercertificate_test.go and sitecertificates_test.go), the cron operations
 // (crontab_test.go), the deploy operations (githosts_test.go and deploykey_test.go), the
 // storage keys (storagekey_test.go), and the operations of server care (ftpfailures_test.go,
-// osupdates_test.go, sshserver_test.go, sshkeys_test.go, services_test.go and diskusage_test.go), and read_panel_update (panelupdate_test.go).
+// osupdates_test.go, sshserver_test.go, sshkeys_test.go, services_test.go and diskusage_test.go), read_panel_update (panelupdate_test.go), and
+// the actions of monitoring (processes_test.go, databasestatus_test.go, mailqueue_test.go and
+// mailholds_test.go).
 func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 	switch operation {
 	case rootapi.CreateUser, rootapi.DeleteUser, rootapi.ReloadPHP, rootapi.ReloadWebServer, rootapi.ReloadNameServer,
@@ -121,7 +123,8 @@ func isOperationWithoutDomainFields(operation rootapi.Operation) bool {
 		rootapi.MakeStorageKey, rootapi.RemoveStorageKey, rootapi.RemoveRun, rootapi.ReadFTPSignInFailures, rootapi.ReadUpdates,
 		rootapi.WriteAutomaticUpdates, rootapi.RestartServer, rootapi.ReadSSH, rootapi.WriteSSHServer, rootapi.WriteRootKeys,
 		rootapi.WriteAccountSSH, rootapi.LockSystemUser, rootapi.ReadServices, rootapi.ControlService, rootapi.ReadRootVersion,
-		rootapi.ReadFileSystems, rootapi.ReadPanelUpdate:
+		rootapi.ReadFileSystems, rootapi.ReadPanelUpdate, rootapi.StopProcess, rootapi.StopDatabaseQuery,
+		rootapi.SendQueuedMail, rootapi.RemoveQueuedMail, rootapi.WriteMailHolds:
 		return true
 	}
 	return false

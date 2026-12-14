@@ -38,6 +38,9 @@ type AccountTask struct {
 	Paths []string `json:"paths,omitempty"`
 	// Replace has make_deploy_key make a new key in place of the one there is.
 	Replace bool `json:"replace,omitempty"`
+	// ProcessID and ProcessStart name the process stop_process stops.
+	ProcessID    int64 `json:"process_id,omitempty"`
+	ProcessStart int64 `json:"process_start,omitempty"`
 }
 
 // accountAnswer is the one line of JSON the copy answers with.
@@ -105,6 +108,9 @@ func checkCopyRunsAs(ownUid int, taskUid uint32) error {
 func doAccountTask(task AccountTask, endProcesses func() error) (result any, err error) {
 	if task.Operation == rootapi.DeleteUser || task.Operation == rootapi.EndAccountProcesses {
 		return nil, endProcesses()
+	}
+	if task.Operation == rootapi.StopProcess {
+		return stopOwnProcess(procFolder, task.ProcessID, task.ProcessStart, stopWait)
 	}
 	home, err := os.OpenRoot(task.Home)
 	if err != nil {
