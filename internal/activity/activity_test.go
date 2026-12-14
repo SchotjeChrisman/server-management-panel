@@ -14,13 +14,16 @@ var testNow = time.Date(2026, time.December, 10, 9, 0, 0, 0, time.UTC)
 
 func newTestLog(t *testing.T) *Log {
 	t.Helper()
-	database, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "panel.db"))
+	// Foreign keys are on, as the panel opens its database: the steps go with their entry.
+	database, err := sql.Open("sqlite", "file:"+filepath.Join(t.TempDir(), "panel.db")+"?_pragma=foreign_keys(1)")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	if _, err := database.Exec(Schema); err != nil {
-		t.Fatal(err)
+	for _, statements := range []string{Schema, StepsSchema} {
+		if _, err := database.Exec(statements); err != nil {
+			t.Fatal(err)
+		}
 	}
 	return New(database, func() time.Time { return testNow })
 }
@@ -68,7 +71,8 @@ func TestEntriesComeBackAsWrittenNewestFirst(t *testing.T) {
 		if !got.Started.Equal(want.Started) {
 			t.Errorf("entry %d started %v, want %v", position, got.Started, want.Started)
 		}
-		got.Started = want.Started
+		// The log numbers the entries in the order they were written.
+		got.Started, want.Number = want.Started, int64(3-position)
 		if got != want {
 			t.Errorf("entry %d is %+v, want %+v", position, got, want)
 		}
@@ -84,7 +88,7 @@ func TestStartedByPhrases(t *testing.T) {
 	}
 }
 
-func TestResultOutsideTheThreeIsRefused(t *testing.T) {
+func TestResultOutsideTheFourIsRefused(t *testing.T) {
 	log := newTestLog(t)
 	if err := log.Record(context.Background(), Entry{What: "Something", For: ForServer, StartedBy: StartedByPanel, Started: testNow, Result: "half"}); err == nil {
 		t.Error("an entry with the result \"half\" was written")
