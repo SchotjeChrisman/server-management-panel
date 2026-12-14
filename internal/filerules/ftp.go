@@ -25,7 +25,7 @@ var anonymousNames = []string{"anonymous", "ftp"}
 var (
 	errNoLocalPart        = fmt.Errorf("Give 1 to %d lower-case letters, digits, . _ and -, beginning with a letter or digit.", maxLocalPartBytes)
 	errAnonymousLocalPart = errors.New("anonymous and ftp are the names of anonymous FTP. Choose another.")
-	errPasswordLength     = fmt.Errorf("An FTP password has %d to %d characters.", minPasswordBytes, maxPasswordBytes)
+	errPasswordLength     = fmt.Errorf("A password has %d to %d characters.", minPasswordBytes, maxPasswordBytes)
 	errPasswordCharacters = errors.New("Use only letters, digits and signs of an English keyboard, without spaces.")
 	errNoAccess           = errors.New("Choose Domain, FTP or User.")
 )
