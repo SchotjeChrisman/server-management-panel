@@ -21,6 +21,7 @@
 //	tokens.go        API tokens
 //	public.go        first run and lost password
 //	accounts.go      the accounts of each role at each level, and their passwords
+//	packages.go      the caller's own packages
 //	limits.go        an account's limits and usage
 //	deployments.go   deployments
 package api
@@ -105,6 +106,7 @@ func NewHandler(parts Parts) http.Handler {
 	api.addTokenRoutes()
 	api.addPublicRoutes()
 	api.addAccountsRoutes()
+	api.addPackageRoutes()
 	api.addDeploymentRoutes()
 	api.addDescriptionRoute()
 	api.routes.HandleFunc(PathPrefix, api.answerNoRoute)

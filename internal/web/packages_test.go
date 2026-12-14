@@ -140,11 +140,12 @@ func TestDeletePackages(t *testing.T) {
 				wantStatus(t, visitor.post(deletePath, url.Values{"ticked": {pages.spare, name}}), http.StatusForbidden)
 				wantStatus(t, visitor.post(deletePath, url.Values{"ticked": {name, pages.spare}}), http.StatusForbidden)
 			}
-			// A package that an account still has cannot go, and the spare one stays with it.
-			inUse := visitor.post(deletePath, url.Values{"ticked": {pages.spare, pages.inUse}})
+			// A package that an account still has cannot go. Each row is its own request, by name:
+			// the refused row stops the rows after it, and the rows before it are deleted.
+			inUse := visitor.post(deletePath, url.Values{"ticked": {pages.inUse}})
 			wantStatus(t, inUse, statusRefusedForm)
 			wantAll(t, inUse.Body.String(), failureMessageMark, "Package "+pages.inUse+" cannot be deleted",
-				rowOf(pages.inUse)+` aria-label="Select `+pages.inUse+`" checked>`, rowOf(pages.spare)+` aria-label="Select `+pages.spare+`" checked>`)
+				rowOf(pages.inUse)+` aria-label="Select `+pages.inUse+`" checked>`)
 			if panel.state() != before {
 				t.Fatal("a refused delete changed what is stored")
 			}
@@ -158,6 +159,15 @@ func TestDeletePackages(t *testing.T) {
 				t.Errorf("after deleting %s the packages are %q, want only %s", pages.spare, names, pages.inUse)
 			}
 			wantNone(t, visitor.get(pages.path).Body.String(), rowOf(pages.spare))
+
+			// By name, A_first comes before the package in use and Z_last after it.
+			for _, name := range []string{"A_first", "Z_last"} {
+				wantRedirect(t, visitor.post(pages.path+"/add", packageFields(name)), pages.path+"?notice=package-added")
+			}
+			wantStatus(t, visitor.post(deletePath, url.Values{"ticked": {"Z_last", pages.inUse, "A_first"}}), statusRefusedForm)
+			if names, want := panel.packageNames(pages.session, pages.kind), pages.inUse+" Z_last"; names != want {
+				t.Errorf("after a refused row the packages are %q, want %q", names, want)
+			}
 		})
 	}
 }

@@ -294,6 +294,7 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		"POST /user/api-tokens/create", "POST /user/api-tokens/revoke",
 		"POST /reseller/users/suspend", "POST /reseller/users/delete", "POST /reseller/users/{username}/modify",
 		"POST /reseller/users/{username}/comments", "POST /reseller/passwords",
+		"POST /reseller/user-packages/add", "POST /reseller/user-packages/delete", "POST /reseller/user-packages/edit/{name}",
 	}
 	for pattern := range activityPhrases {
 		if !strings.HasPrefix(pattern, "POST /admin/") {

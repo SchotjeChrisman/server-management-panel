@@ -2,10 +2,13 @@ package web
 
 import (
 	"cmp"
+	"errors"
 	"net/http"
+	"net/url"
 	"slices"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 )
 
 // packagePages is the pages about the signed-in account's own packages of one kind: the list
@@ -28,8 +31,9 @@ type packagePages struct {
 //	GET  /admin/reseller-packages/edit/{name}   the form that edits one package
 //	POST /admin/reseller-packages/edit/{name}   save its limits
 func (pages packagePages) addRoutes(mux *http.ServeMux) {
+	// The pages call the API, which writes the Activity log.
 	at := func(handler levelHandler) http.Handler {
-		return pages.site.at(pages.level, handler)
+		return pages.site.through(pages.level, handler)
 	}
 	mux.Handle("GET "+pages.list.Path, at(pages.showList))
 	mux.Handle("GET "+pages.addPath(), at(pages.addForm))
@@ -47,6 +51,22 @@ func (pages packagePages) deletePath() string {
 	return pages.list.Path + "/delete"
 }
 
+// apiPath is where the API has these packages, or the one of this name.
+func (pages packagePages) apiPath(name ...string) string {
+	path := api.PackagesPath(pages.kind)
+	for _, part := range name {
+		path += "/" + url.PathEscape(part)
+	}
+	return path
+}
+
+// listed returns the actor's packages of these pages' kind, as the API lists them.
+func (pages packagePages) listed(r *http.Request) ([]api.Package, error) {
+	var list api.PackageList
+	err := pages.site.callAPI(r, http.MethodGet, pages.apiPath(), nil, &list)
+	return list.Packages, err
+}
+
 const addPackageTitle = "Add package"
 
 func (pages packagePages) showList(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
@@ -56,9 +76,9 @@ func (pages packagePages) showList(w http.ResponseWriter, r *http.Request, actor
 // showListWith shows the list. After a refused request, ticked holds the rows that were ticked
 // and message says why nothing was deleted.
 func (pages packagePages) showListWith(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, ticked []string, message Alert) {
-	packages, err := pages.site.accounts.Packages(r.Context(), actor, pages.kind)
+	packages, err := pages.listed(r)
 	if err != nil {
-		fail(w, err)
+		answerServiceError(w, err)
 		return
 	}
 	list := pages.listView()
@@ -90,13 +110,13 @@ func (pages packagePages) showListWith(w http.ResponseWriter, r *http.Request, a
 
 // listView describes the list to the list view. The name leads to the form that edits the
 // package, and the search looks at it.
-func (pages packagePages) listView() list[accounts.Package] {
-	name := func(pkg accounts.Package) Cell { return Cell{Text: pkg.Name, Path: pages.editPath(pkg.Name)} }
-	return list[accounts.Package]{
+func (pages packagePages) listView() list[api.Package] {
+	name := func(pkg api.Package) Cell { return Cell{Text: pkg.Name, Path: pages.editPath(pkg.Name)} }
+	return list[api.Package]{
 		Path:        pages.list.Path,
 		SearchLabel: "Find a package",
-		SearchIn:    func(pkg accounts.Package) string { return pkg.Name },
-		Columns: []listColumn[accounts.Package]{
+		SearchIn:    func(pkg api.Package) string { return pkg.Name },
+		Columns: []listColumn[api.Package]{
 			{Key: "name", Title: "Package", Cell: name},
 			megabytesColumn("bandwidth", "Bandwidth", func(limits accounts.Limits) accounts.Limit { return limits.BandwidthMB }),
 			megabytesColumn("disk_space", "Disk space", func(limits accounts.Limits) accounts.Limit { return limits.DiskSpaceMB }),
@@ -107,7 +127,7 @@ func (pages packagePages) listView() list[accounts.Package] {
 }
 
 // lastColumn is the one column that differs between the two kinds of package.
-func (pages packagePages) lastColumn() listColumn[accounts.Package] {
+func (pages packagePages) lastColumn() listColumn[api.Package] {
 	if pages.kind == accounts.KindReseller {
 		return limitColumn("ips", "IPs", func(limits accounts.Limits) accounts.Limit { return limits.IPs })
 	}
@@ -115,18 +135,19 @@ func (pages packagePages) lastColumn() listColumn[accounts.Package] {
 }
 
 // limitColumn is a column that shows one limit of a package and sorts by its number.
-func limitColumn(key, title string, limit func(accounts.Limits) accounts.Limit) listColumn[accounts.Package] {
-	return listColumn[accounts.Package]{
+func limitColumn(key, title string, limit func(accounts.Limits) accounts.Limit) listColumn[api.Package] {
+	of := func(pkg api.Package) accounts.Limit { return limit(pkg.Limits.AccountLimits()) }
+	return listColumn[api.Package]{
 		Key: key, Title: title,
-		Cell:    func(pkg accounts.Package) Cell { return Cell{Text: limitText(limit(pkg.Limits))} },
-		Compare: func(a, b accounts.Package) int { return compareLimits(limit(a.Limits), limit(b.Limits)) },
+		Cell:    func(pkg api.Package) Cell { return Cell{Text: limitText(of(pkg))} },
+		Compare: func(a, b api.Package) int { return compareLimits(of(a), of(b)) },
 	}
 }
 
 // megabytesColumn is limitColumn for the two limits counted in megabytes.
-func megabytesColumn(key, title string, limit func(accounts.Limits) accounts.Limit) listColumn[accounts.Package] {
+func megabytesColumn(key, title string, limit func(accounts.Limits) accounts.Limit) listColumn[api.Package] {
 	column := limitColumn(key, title, limit)
-	column.Cell = func(pkg accounts.Package) Cell { return Cell{Text: megabytesText(limit(pkg.Limits))} }
+	column.Cell = func(pkg api.Package) Cell { return Cell{Text: megabytesText(limit(pkg.Limits.AccountLimits()))} }
 	return column
 }
 
@@ -141,23 +162,34 @@ func compareLimits(a, b accounts.Limit) int {
 	return cmp.Compare(a.Value, b.Value)
 }
 
+// deletePackages deletes the ticked rows, one request each. A ticked name that is not on the list
+// refuses the whole request before anything is sent; past that a row the API refuses stops the rest.
 func (pages packagePages) deletePackages(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	ticked := r.PostForm[TickedField]
-	err := pages.site.accounts.DeletePackages(r.Context(), actor, pages.kind, ticked)
+	listed, err := pages.listed(r)
 	if err != nil {
-		if fieldError := errorForForm(w, err); fieldError != nil {
-			pages.showListWith(w, r, actor, statusRefusedForm, ticked, refusalMessage(fieldError))
-		}
+		answerServiceError(w, err)
 		return
 	}
-	if len(ticked) == 0 {
+	names := slices.Compact(slices.Sorted(slices.Values(ticked)))
+	for _, name := range names {
+		if !slices.ContainsFunc(listed, func(pkg api.Package) bool { return pkg.Name == name }) {
+			refuse(w)
+			return
+		}
+	}
+	for _, name := range names {
+		if err := pages.site.callAPI(r, http.MethodDelete, pages.apiPath(name), nil, nil); err != nil {
+			if fieldError := errorForForm(w, err); fieldError != nil {
+				pages.showListWith(w, r, actor, statusRefusedForm, ticked, refusalMessage(fieldError))
+			}
+			return
+		}
+	}
+	if len(names) == 0 {
 		// Nothing was ticked, so nothing happened that a notice could tell of.
 		http.Redirect(w, r, pages.list.Path, http.StatusSeeOther)
 		return
-	}
-	// The account service found every ticked name among the actor's packages.
-	for _, name := range slices.Compact(slices.Sorted(slices.Values(ticked))) {
-		noteActivity(r, "Delete "+string(pages.kind)+" package "+name, actor.Username)
 	}
 	sendOnWithNotice(w, r, pages.list.Path, noticePackagesDeleted)
 }
@@ -203,14 +235,32 @@ func (pages packagePages) showPackageForm(w http.ResponseWriter, r *http.Request
 
 func (pages packagePages) addPackage(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	typed := accounts.PackageForm{Name: r.PostFormValue(accounts.FieldPackageName), Limits: readLimits(r)}
-	// The kind is the one of these pages and the owner is the session's account.
-	added, err := pages.site.accounts.AddPackage(r.Context(), actor, pages.kind, typed)
+	err := pages.sendNewPackage(r, typed)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			pages.showAddForm(w, r, actor, statusRefusedForm, typed, fieldError)
 		}
 		return
 	}
-	noteActivity(r, "Add "+string(pages.kind)+" package "+added.Name, actor.Username)
 	sendOnWithNotice(w, r, pages.list.Path, noticePackageAdded)
+}
+
+// sendNewPackage sends the API the Add package form. The limits are read by the rule the API reads
+// them by, so a field that is no number is refused with the API's sentence before anything is sent.
+func (pages packagePages) sendNewPackage(r *http.Request, typed accounts.PackageForm) error {
+	limits, err := accounts.ParseLimits(typed.Limits, pages.kind)
+	if err != nil {
+		return err
+	}
+	body := api.NewPackage{Name: typed.Name, Limits: api.LimitsOf(limits)}
+	return onPackageNameField(pages.site.callAPI(r, http.MethodPost, pages.apiPath(), body, nil))
+}
+
+// onPackageNameField puts a refusal of the package's name under the form's field of the name.
+func onPackageNameField(err error) error {
+	var fieldError *accounts.FieldError
+	if errors.As(err, &fieldError) && fieldError.Field == api.FieldPackageName {
+		return &accounts.FieldError{Field: accounts.FieldPackageName, Message: fieldError.Message}
+	}
+	return err
 }

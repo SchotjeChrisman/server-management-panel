@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/api"
 )
 
 // fieldSendEmail is the tick "Send e-mail notification" of the create form.
@@ -32,7 +33,7 @@ func (pages accountPages) showCreateForm(w http.ResponseWriter, r *http.Request,
 	// An admin has no package and no domain of the form; a reseller or a user is given one of
 	// the creator's own packages, a first domain and an address.
 	if pages.hasFirstDomain() {
-		packages, err := pages.site.accounts.Packages(r.Context(), actor, accounts.PackageKindFor(pages.role))
+		packages, err := pages.packagesToGive(r)
 		if err != nil {
 			fail(w, err)
 			return
@@ -79,7 +80,7 @@ func (pages accountPages) aboveCreateForm() []Link {
 
 // packageField is the choice among the packages the signed-in account may give. chosen is the
 // package to show as chosen; the field starts on its first line when there is none of that name.
-func packageField(label, chosen string, packages []accounts.Package) Field {
+func packageField(label, chosen string, packages []api.Package) Field {
 	options := []Option{{Value: "", Label: "Choose a package"}}
 	for _, pkg := range packages {
 		options = append(options, Option{Value: pkg.Name, Label: pkg.Name})

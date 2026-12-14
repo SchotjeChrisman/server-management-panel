@@ -27,9 +27,9 @@ func (pages accountPages) modifyForm(w http.ResponseWriter, r *http.Request, act
 // refused request, fieldError says what was wrong.
 func (pages accountPages) showModify(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, account api.ManagedAccount, typed accounts.LimitsForm, fieldError *accounts.FieldError) {
 	kind := accounts.PackageKindFor(pages.role)
-	packages, err := pages.site.accounts.Packages(r.Context(), actor, kind)
+	packages, err := pages.packagesToGive(r)
 	if err != nil {
-		fail(w, err)
+		answerServiceError(w, err)
 		return
 	}
 	path := pages.modifyPath(account.Username)
@@ -50,6 +50,13 @@ func (pages accountPages) showModify(w http.ResponseWriter, r *http.Request, act
 		Breadcrumb:  []Link{pages.home(), pages.list, {Name: account.Username, Path: pages.accountPath(account.Username)}},
 		Content:     modify,
 	})
+}
+
+// packagesToGive returns the actor's own packages that accounts of these pages can be given.
+func (pages accountPages) packagesToGive(r *http.Request) ([]api.Package, error) {
+	var list api.PackageList
+	err := pages.site.callAPI(r, http.MethodGet, api.PackagesPath(accounts.PackageKindFor(pages.role)), nil, &list)
+	return list.Packages, err
 }
 
 // withError returns the page with the error in the form it belongs to.

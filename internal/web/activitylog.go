@@ -71,10 +71,6 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /admin/users/message":      {when: never},
 	"POST /admin/users/message/send": {what: "Send a message to users", when: fromActingSession},
 
-	"POST /admin/reseller-packages/add":         {what: "Add a reseller package", when: asNoted},
-	"POST /admin/reseller-packages/delete":      {what: "Delete reseller packages", when: asNoted},
-	"POST /admin/reseller-packages/edit/{name}": {what: "Edit reseller package", when: always},
-
 	"POST /admin/messages/delete":                {what: "Delete messages", when: fromActingSession},
 	"POST /admin/messages/copy-address":          {what: "Save the copy address", when: fromActingSession},
 	"POST /admin/support/{number}/reply":         {what: "Answer ticket", when: fromActingSession},
@@ -146,10 +142,6 @@ var activityPhrases = map[string]activityPhrase{
 	"POST /reseller/users/create":                {what: "Create a user", when: asNoted},
 	"POST /reseller/users/welcome-message":       {what: "Save the welcome message of users", when: fromActingSession},
 	"POST /reseller/users/welcome-message/reset": {what: "Reset the welcome message of users", when: fromActingSession},
-
-	"POST /reseller/user-packages/add":         {what: "Add a user package", when: asNoted},
-	"POST /reseller/user-packages/delete":      {what: "Delete user packages", when: asNoted},
-	"POST /reseller/user-packages/edit/{name}": {what: "Edit user package", when: always},
 
 	"POST /reseller/ips/share": {what: "Share IP addresses", when: asNoted},
 	"POST /reseller/ips/free":  {what: "Free IP addresses", when: asNoted},
