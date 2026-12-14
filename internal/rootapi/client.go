@@ -41,7 +41,9 @@ func (refused *RefusedError) RootServiceRefused() bool {
 
 // DatabaseServerMayHold says whether delete_user was refused by its look at the database server,
 // which still holds something under the username (CodeExists) or could not be asked whether it
-// does (CodeUnreachable). Packages that do not import this one look for this method too.
+// does (CodeUnreachable). The mail server still holding a domain of the username is CodeExists
+// too: either way the system user stays. Packages that do not import this one look for this
+// method too.
 func (refused *RefusedError) DatabaseServerMayHold() bool {
 	return refused.Reason == CodeExists || refused.Reason == CodeUnreachable
 }

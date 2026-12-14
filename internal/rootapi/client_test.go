@@ -241,6 +241,67 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 			}),
 			`{"username":"alice1","databases":["alice1_shop"],"users":["alice1_anna"]}`,
 		},
+		{
+			WriteMailServer,
+			changing(func(client Client) ([]string, error) {
+				return client.WriteMailServer(ctx, MailServerFields{Hostname: "server.example.net"})
+			}),
+			`{"hostname":"server.example.net"}`,
+		},
+		{
+			WriteMailDomain,
+			changing(func(client Client) ([]string, error) {
+				return client.WriteMailDomain(ctx, MailDomainFields{
+					Username: "alice1", Domain: "example.org", Address: "203.0.113.10", Pointers: []string{"example.net"}, Local: true,
+					Mailboxes: []Mailbox{{Name: "info", SizeMB: 100}}, Forwarders: []Forwarder{{Name: "team", Destination: ":blackhole:"}},
+					Autoresponders: []Autoresponder{{Name: "info", CC: ""}}, Vacations: []Vacation{{Name: "info", Start: 1765400000, End: 1766000000}},
+					CatchAll: ":blackhole:", BlockedAddresses: []string{"spam@spam.example"}, BlockedDomains: []string{"spam.example"},
+					BlockedWords: []string{"pills"}, MaxKB: 10240, Adult: true,
+				})
+			}),
+			`{"username":"alice1","domain":"example.org","address":"203.0.113.10","pointers":["example.net"],"suspended":false,"local":true,` +
+				`"mailboxes":[{"name":"info","size_mb":100}],"forwarders":[{"name":"team","destination":":blackhole:"}],` +
+				`"autoresponders":[{"name":"info","cc":""}],"vacations":[{"name":"info","start":1765400000,"end":1766000000}],` +
+				`"catch_all":":blackhole:","blocked_addresses":["spam@spam.example"],"blocked_domains":["spam.example"],` +
+				`"blocked_words":["pills"],"max_kb":10240,"adult":true}`,
+		},
+		{
+			SetMailText,
+			changing(func(client Client) ([]string, error) {
+				return client.SetMailText(ctx, MailTextFields{Username: "alice1", Domain: "example.org", Kind: MailTextVacation, Name: "info", Text: "Away."})
+			}),
+			`{"username":"alice1","domain":"example.org","kind":"vacation","name":"info","text":"Away."}`,
+		},
+		{
+			SetMailPassword,
+			changing(func(client Client) ([]string, error) {
+				return client.SetMailPassword(ctx, MailPasswordFields{Username: "alice1", Mailbox: "info@example.org", Password: "correct-horse-battery"})
+			}),
+			`{"username":"alice1","mailbox":"info@example.org","password":"correct-horse-battery"}`,
+		},
+		{
+			LockMainMailbox,
+			changing(func(client Client) ([]string, error) {
+				return client.LockMainMailbox(ctx, LockMainMailboxFields{Username: "alice1", Locked: true})
+			}),
+			`{"username":"alice1","locked":true}`,
+		},
+		{
+			RemoveMailFolders,
+			changing(func(client Client) ([]string, error) {
+				return client.RemoveMailFolders(ctx, MailFoldersFields{Username: "alice1", Domain: "example.org", Names: []string{"old"}})
+			}),
+			`{"username":"alice1","domain":"example.org","names":["old"]}`,
+		},
+		{RemoveMailDomain, changing(func(client Client) ([]string, error) { return client.RemoveMailDomain(ctx, inDomain) }), inDomainJSON},
+		{
+			SendMail,
+			changing(func(client Client) ([]string, error) {
+				return client.SendMail(ctx, MailMessageFields{To: "anna@example.net", Subject: "Hello", Text: "Some text."})
+			}),
+			`{"to":"anna@example.net","subject":"Hello","text":"Some text."}`,
+		},
+		{ReadMailUsage, func(client Client) error { _, err := client.ReadMailUsage(ctx, inDomain); return err }, inDomainJSON},
 		{ReadErrorPages, func(client Client) error { _, err := client.ReadErrorPages(ctx, inDomain); return err }, inDomainJSON},
 		{ReadErrorPage, func(client Client) error { _, err := client.ReadErrorPage(ctx, page); return err }, pageJSON},
 		{

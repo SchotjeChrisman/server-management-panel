@@ -9,7 +9,8 @@ type UserFields struct {
 }
 
 // DomainFields are the fields of make_site_folders, remove_site_folders, remove_site,
-// read_error_pages, remove_zones and remove_all_ftp: a domain and the account it belongs to.
+// read_error_pages, remove_zones, remove_all_ftp, remove_mail_domain and read_mail_usage: a domain
+// and the account it belongs to.
 // remove_all_ftp alone takes an empty domain, for every FTP account of the account.
 type DomainFields struct {
 	Username string `json:"username"`

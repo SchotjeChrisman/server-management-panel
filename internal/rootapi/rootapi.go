@@ -92,6 +92,18 @@ const (
 	ReadDatabases       Operation = "read_databases"
 	// CheckDatabaseLeftovers changes nothing: an account's delete asks it before its first step.
 	CheckDatabaseLeftovers Operation = "check_database_leftovers"
+
+	// The mail operations (mail.go): the files Exim and Dovecot read. Each of them that is not
+	// done answers with a code instead of a sentence, as the database operations do.
+	WriteMailServer   Operation = "write_mail_server"
+	WriteMailDomain   Operation = "write_mail_domain"
+	SetMailText       Operation = "set_mail_text"
+	SetMailPassword   Operation = "set_mail_password"
+	LockMainMailbox   Operation = "lock_main_mailbox"
+	RemoveMailFolders Operation = "remove_mail_folders"
+	RemoveMailDomain  Operation = "remove_mail_domain"
+	ReadMailUsage     Operation = "read_mail_usage"
+	SendMail          Operation = "send_mail"
 )
 
 // Request is one line of JSON from the web part. Fields holds the fields of that one operation
