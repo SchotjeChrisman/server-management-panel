@@ -46,6 +46,8 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 	const inDomainJSON = `{"username":"alice1","domain":"example.org"}`
 	const subdomainJSON = `{"username":"alice1","domain":"example.org","label":"blog"}`
 	const pageJSON = `{"username":"alice1","domain":"example.org","code":404}`
+	databaseUser := DatabaseUserFields{Username: "alice1", Database: "alice1_shop", User: "alice1_anna", Password: "correct-horse"}
+	const databaseUserJSON = `{"username":"alice1","database":"alice1_shop","user":"alice1_anna","password":"correct-horse"}`
 	changing := func(call func(Client) ([]string, error)) func(Client) error {
 		return func(client Client) error {
 			_, err := call(client)
@@ -186,6 +188,59 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 			`{"stall_seconds":600,"anonymous_upload_bytes":10485760,` +
 				`"anonymous":[{"username":"alice1","domain":"example.org","address":"203.0.113.10","upload":true}]}`,
 		},
+		{
+			CreateDatabase,
+			changing(func(client Client) ([]string, error) { return client.CreateDatabase(ctx, databaseUser) }),
+			databaseUserJSON,
+		},
+		{
+			CreateDatabaseUser,
+			changing(func(client Client) ([]string, error) { return client.CreateDatabaseUser(ctx, databaseUser) }),
+			databaseUserJSON,
+		},
+		{
+			SetDatabasePassword,
+			changing(func(client Client) ([]string, error) {
+				return client.SetDatabasePassword(ctx, DatabasePasswordFields{Username: "alice1", User: "alice1_anna", Password: "correct-horse"})
+			}),
+			`{"username":"alice1","user":"alice1_anna","password":"correct-horse"}`,
+		},
+		{
+			RemoveDatabaseUsers,
+			changing(func(client Client) ([]string, error) {
+				return client.RemoveDatabaseUsers(ctx, DatabaseUsersFields{Username: "alice1", Users: []string{"alice1_anna"}})
+			}),
+			`{"username":"alice1","users":["alice1_anna"]}`,
+		},
+		{
+			RemoveDatabase,
+			changing(func(client Client) ([]string, error) {
+				return client.RemoveDatabase(ctx, RemoveDatabaseFields{Username: "alice1", Database: "alice1_shop", Users: []string{"alice1_anna"}})
+			}),
+			`{"username":"alice1","database":"alice1_shop","users":["alice1_anna"]}`,
+		},
+		{
+			LockDatabaseUsers,
+			changing(func(client Client) ([]string, error) {
+				return client.LockDatabaseUsers(ctx, LockDatabaseUsersFields{Username: "alice1", Locked: true})
+			}),
+			`{"username":"alice1","locked":true}`,
+		},
+		{
+			ReadDatabases,
+			func(client Client) error {
+				_, err := client.ReadDatabases(ctx, DatabasesFields{Username: "alice1", Databases: []string{"alice1_shop"}})
+				return err
+			},
+			`{"username":"alice1","databases":["alice1_shop"]}`,
+		},
+		{
+			CheckDatabaseLeftovers,
+			changing(func(client Client) ([]string, error) {
+				return client.CheckDatabaseLeftovers(ctx, DatabaseLeftoversFields{Username: "alice1", Databases: []string{"alice1_shop"}, Users: []string{"alice1_anna"}})
+			}),
+			`{"username":"alice1","databases":["alice1_shop"],"users":["alice1_anna"]}`,
+		},
 		{ReadErrorPages, func(client Client) error { _, err := client.ReadErrorPages(ctx, inDomain); return err }, inDomainJSON},
 		{ReadErrorPage, func(client Client) error { _, err := client.ReadErrorPage(ctx, page); return err }, pageJSON},
 		{
@@ -284,6 +339,31 @@ func TestClientReturnsTheRootServicesErrorText(t *testing.T) {
 	}
 	if !isRefusal(err) {
 		t.Errorf("error %#v is not marked as a refusal by the root service", err)
+	}
+}
+
+// Rule: a refusal of delete_user names what still holds the username in its error, for the log,
+// and tells a package that does not import rootapi whether the database server may still hold
+// something under the name (exists, unreachable) or the refusal is another one.
+func TestClientDeleteUserRefusals(t *testing.T) {
+	for _, test := range []struct {
+		answer                 string
+		wantError              string
+		isHeldByDatabaseServer bool
+	}{
+		{`{"ok":false,"error":"exists","output":["the database server still holds the database \"alice1_x\""]}`, `exists: the database server still holds the database "alice1_x"`, true},
+		{`{"ok":false,"error":"unreachable","output":["ERROR 2002 (HY000): Can't connect"]}`, "unreachable: ERROR 2002 (HY000): Can't connect", true},
+		{`{"ok":false,"error":"that system user was not made by the panel"}`, "that system user was not made by the panel", false},
+	} {
+		socketPath, _ := startRootService(t, test.answer+"\n")
+		err := Client{SocketPath: socketPath}.DeleteUser(context.Background(), "alice1")
+		if !isRefusal(err) || err.Error() != test.wantError {
+			t.Errorf("DeleteUser answered %v, want the refusal %q", err, test.wantError)
+		}
+		var held interface{ DatabaseServerMayHold() bool }
+		if isHeld := errors.As(err, &held) && held.DatabaseServerMayHold(); isHeld != test.isHeldByDatabaseServer {
+			t.Errorf("DeleteUser answered %v, held by the database server %t, want %t", err, isHeld, test.isHeldByDatabaseServer)
+		}
 	}
 }
 

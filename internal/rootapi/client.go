@@ -39,6 +39,13 @@ func (refused *RefusedError) RootServiceRefused() bool {
 	return true
 }
 
+// DatabaseServerMayHold says whether delete_user was refused by its look at the database server,
+// which still holds something under the username (CodeExists) or could not be asked whether it
+// does (CodeUnreachable). Packages that do not import this one look for this method too.
+func (refused *RefusedError) DatabaseServerMayHold() bool {
+	return refused.Reason == CodeExists || refused.Reason == CodeUnreachable
+}
+
 // change asks for an operation that answers with nothing but what it did.
 func (client Client) change(ctx context.Context, operation Operation, fields any) (output []string, err error) {
 	answer, err := client.ask(ctx, operation, fields)

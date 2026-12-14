@@ -1,6 +1,10 @@
 package rootapi
 
-import "context"
+import (
+	"context"
+	"fmt"
+	"strings"
+)
 
 // One method per operation. A method that changes the system returns the root service's output,
 // also beside an error: what a failed operation did before it failed, and what its program said.
@@ -11,9 +15,19 @@ func (client Client) CreateUser(ctx context.Context, username string) error {
 }
 
 // DeleteUser ends the processes of the system user and removes it with its home folder; a user
-// that is already gone is no error. It is refused while the user still has a domain.
+// that is already gone is no error. It is refused while the user still has a domain, an FTP
+// account, or anything in the database server under its prefix.
 func (client Client) DeleteUser(ctx context.Context, username string) error {
-	return client.askAboutUser(ctx, DeleteUser, username)
+	if err := ValidUsername(username); err != nil {
+		return err
+	}
+	output, err := client.change(ctx, DeleteUser, UserFields{Username: username})
+	if err != nil && len(output) > 0 {
+		// A refusal names in its output what still holds the username, such as a database made
+		// by hand under its prefix; the server's log is where the owner of the server reads it.
+		return fmt.Errorf("%w: %s", err, strings.Join(output, "; "))
+	}
+	return err
 }
 
 // askAboutUser sends nothing for a name that is no username: such a request is the web part's own

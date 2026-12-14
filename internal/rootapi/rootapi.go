@@ -80,6 +80,18 @@ const (
 	SetPermission        Operation = "set_permission"
 	RemoveEmptyFolder    Operation = "remove_empty_folder"
 	MakeAnonymousFolders Operation = "make_anonymous_folders"
+
+	// The database operations (databases.go): databases and their users in MariaDB. Each of
+	// them that is not done answers with a code instead of a sentence.
+	CreateDatabase      Operation = "create_database"
+	CreateDatabaseUser  Operation = "create_database_user"
+	SetDatabasePassword Operation = "set_database_password"
+	RemoveDatabaseUsers Operation = "remove_database_users"
+	RemoveDatabase      Operation = "remove_database"
+	LockDatabaseUsers   Operation = "lock_database_users"
+	ReadDatabases       Operation = "read_databases"
+	// CheckDatabaseLeftovers changes nothing: an account's delete asks it before its first step.
+	CheckDatabaseLeftovers Operation = "check_database_leftovers"
 )
 
 // Request is one line of JSON from the web part. Fields holds the fields of that one operation
