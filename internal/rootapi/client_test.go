@@ -6,7 +6,10 @@ import (
 	"errors"
 	"net"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 )
 
 // startRootService listens on a socket in a temporary folder and gives every caller the same answer line.
@@ -36,27 +39,185 @@ func startRootService(t *testing.T, answerLine string) (socketPath string, recei
 }
 
 func TestClientSendsOneRequestLine(t *testing.T) {
+	ctx := context.Background()
+	inDomain := DomainFields{Username: "alice1", Domain: "example.org"}
+	subdomain := SubdomainFields{Username: "alice1", Domain: "example.org", Label: "blog"}
+	page := ErrorPageFields{Username: "alice1", Domain: "example.org", Code: 404}
+	const inDomainJSON = `{"username":"alice1","domain":"example.org"}`
+	const subdomainJSON = `{"username":"alice1","domain":"example.org","label":"blog"}`
+	const pageJSON = `{"username":"alice1","domain":"example.org","code":404}`
+	changing := func(call func(Client) ([]string, error)) func(Client) error {
+		return func(client Client) error {
+			_, err := call(client)
+			return err
+		}
+	}
 	tests := []struct {
-		call     func(Client) error
-		wantLine string
+		operation  Operation
+		call       func(Client) error
+		wantFields string
 	}{
+		{CreateUser, func(client Client) error { return client.CreateUser(ctx, "alice1") }, `{"username":"alice1"}`},
+		{DeleteUser, func(client Client) error { return client.DeleteUser(ctx, "alice1") }, `{"username":"alice1"}`},
+		{MakeSiteFolders, changing(func(client Client) ([]string, error) { return client.MakeSiteFolders(ctx, inDomain) }), inDomainJSON},
+		{RemoveSiteFolders, changing(func(client Client) ([]string, error) { return client.RemoveSiteFolders(ctx, inDomain) }), inDomainJSON},
+		{MakeSubdomainFolder, changing(func(client Client) ([]string, error) { return client.MakeSubdomainFolder(ctx, subdomain) }), subdomainJSON},
+		{RemoveSubdomainFolder, changing(func(client Client) ([]string, error) { return client.RemoveSubdomainFolder(ctx, subdomain) }), subdomainJSON},
 		{
-			func(client Client) error { return client.CreateUser(context.Background(), "alice1") },
-			`{"operation":"create_user","username":"alice1"}` + "\n",
+			WritePHPPool,
+			changing(func(client Client) ([]string, error) {
+				return client.WritePHPPool(ctx, PHPPoolFields{
+					Username: "alice1", Domain: "example.org", MemoryMB: 256, UploadMB: 64, RunSeconds: 60, OPcache: true,
+					Extra: []ExtraSetting{{Name: "max_input_vars", Value: "5000"}},
+				})
+			}),
+			`{"username":"alice1","domain":"example.org","memory_mb":256,"upload_mb":64,"run_seconds":60,"opcache":true,"show_errors":false,` +
+				`"extra":[{"name":"max_input_vars","value":"5000"}]}`,
+		},
+		{ReloadPHP, changing(func(client Client) ([]string, error) { return client.ReloadPHP(ctx) }), `{}`},
+		{
+			WriteSite,
+			changing(func(client Client) ([]string, error) {
+				return client.WriteSite(ctx, SiteFields{
+					Username: "alice1", Domain: "example.org", Address: "203.0.113.10", CGI: true,
+					Subdomains: []string{"blog"},
+					Pointers:   []Pointer{{Name: "example.net", Alias: true}},
+					Redirects:  []Redirect{{Path: "/old/*", Destination: "https://elsewhere.example/$1", Code: 301}},
+					MimeTypes:  []MimeType{{Type: "text/plain", Extensions: []string{"log"}}},
+					Handlers:   []Handler{{Handler: "cgi-script", Extensions: []string{"cgi", "pl"}}},
+					Protected:  []ProtectedFolder{{Number: 2, Path: "members", Prompt: "Members"}},
+				})
+			}),
+			`{"username":"alice1","domain":"example.org","address":"203.0.113.10","suspended":false,"cgi":true,"subdomains":["blog"],` +
+				`"pointers":[{"name":"example.net","alias":true}],` +
+				`"redirects":[{"path":"/old/*","destination":"https://elsewhere.example/$1","code":301}],` +
+				`"mime_types":[{"type":"text/plain","extensions":["log"]}],` +
+				`"handlers":[{"handler":"cgi-script","extensions":["cgi","pl"]}],` +
+				`"protected":[{"number":2,"path":"members","prompt":"Members"}]}`,
+		},
+		{RemoveSite, changing(func(client Client) ([]string, error) { return client.RemoveSite(ctx, inDomain) }), inDomainJSON},
+		{
+			WriteDefaultSites,
+			changing(func(client Client) ([]string, error) {
+				return client.WriteDefaultSites(ctx, DefaultSitesFields{Addresses: []string{"203.0.113.10"}})
+			}),
+			`{"addresses":["203.0.113.10"]}`,
+		},
+		{ReloadWebServer, changing(func(client Client) ([]string, error) { return client.ReloadWebServer(ctx) }), `{}`},
+		{
+			SetDirectoryUser,
+			changing(func(client Client) ([]string, error) {
+				return client.SetDirectoryUser(ctx, DirectoryUserFields{Username: "alice1", Domain: "example.org", Number: 2, Name: "anna", Password: "correct horse"})
+			}),
+			`{"username":"alice1","domain":"example.org","number":2,"name":"anna","password":"correct horse"}`,
 		},
 		{
-			func(client Client) error { return client.DeleteUser(context.Background(), "alice1") },
-			`{"operation":"delete_user","username":"alice1"}` + "\n",
+			RemoveDirectoryUsers,
+			changing(func(client Client) ([]string, error) {
+				return client.RemoveDirectoryUsers(ctx, DirectoryUsersFields{Username: "alice1", Domain: "example.org", Number: 2, Names: []string{"anna"}})
+			}),
+			`{"username":"alice1","domain":"example.org","number":2,"names":["anna"]}`,
+		},
+		{
+			WriteErrorPage,
+			changing(func(client Client) ([]string, error) {
+				return client.WriteErrorPage(ctx, ErrorPageTextFields{Username: "alice1", Domain: "example.org", Code: 404, Text: "Not here.\n"})
+			}),
+			`{"username":"alice1","domain":"example.org","code":404,"text":"Not here.\n"}`,
+		},
+		{RemoveErrorPage, changing(func(client Client) ([]string, error) { return client.RemoveErrorPage(ctx, page) }), pageJSON},
+		{
+			WriteLogRotation,
+			changing(func(client Client) ([]string, error) { return client.WriteLogRotation(ctx, LogRotationFields{Keep: 3}) }),
+			`{"keep":3}`,
+		},
+		{ReadErrorPages, func(client Client) error { _, err := client.ReadErrorPages(ctx, inDomain); return err }, inDomainJSON},
+		{ReadErrorPage, func(client Client) error { _, err := client.ReadErrorPage(ctx, page); return err }, pageJSON},
+		{
+			ListFolders,
+			func(client Client) error {
+				_, err := client.ListFolders(ctx, FolderFields{Username: "alice1", Domain: "example.org", Path: "members"})
+				return err
+			},
+			`{"username":"alice1","domain":"example.org","path":"members"}`,
 		},
 	}
 	for _, test := range tests {
-		socketPath, received := startRootService(t, `{"ok":true}`+"\n")
-		if err := test.call(Client{SocketPath: socketPath}); err != nil {
-			t.Errorf("got error %v, want none", err)
-		}
-		if line := <-received; line != test.wantLine {
-			t.Errorf("sent %q, want %q", line, test.wantLine)
-		}
+		t.Run(string(test.operation), func(t *testing.T) {
+			socketPath, received := startRootService(t, `{"ok":true,"result":{}}`+"\n")
+			if err := test.call(Client{SocketPath: socketPath}); err != nil {
+				t.Errorf("got error %v, want none", err)
+			}
+			wantLine := `{"operation":"` + string(test.operation) + `","fields":` + test.wantFields + "}\n"
+			if line := <-received; line != wantLine {
+				t.Errorf("sent %q, want %q", line, wantLine)
+			}
+		})
+	}
+}
+
+func TestClientReturnsTheOutputAlsoBesideARefusal(t *testing.T) {
+	done, _ := startRootService(t, `{"ok":true,"output":["wrote /etc/apache2/sites-available/panel-example.org.conf"]}`+"\n")
+	output, err := Client{SocketPath: done}.WriteSite(context.Background(), SiteFields{})
+	if err != nil || !slices.Equal(output, []string{"wrote /etc/apache2/sites-available/panel-example.org.conf"}) {
+		t.Errorf("a change that was done: output %q, %v", output, err)
+	}
+
+	failed, _ := startRootService(t, `{"ok":false,"error":"the web server did not accept its configuration","output":["Syntax error on line 3","exit status 1"]}`+"\n")
+	output, err = Client{SocketPath: failed}.ReloadWebServer(context.Background())
+	if !isRefusal(err) || err.Error() != "the web server did not accept its configuration" {
+		t.Errorf("a failed test: got error %v, want the refusal", err)
+	}
+	if !slices.Equal(output, []string{"Syntax error on line 3", "exit status 1"}) {
+		t.Errorf("a failed test: output %q, want the words of the test", output)
+	}
+}
+
+func TestClientReturnsTheResultOfAnOperationThatReads(t *testing.T) {
+	ctx := context.Background()
+	inDomain := DomainFields{Username: "alice1", Domain: "example.org"}
+
+	withPages, _ := startRootService(t, `{"ok":true,"result":{"codes":[401,404]}}`+"\n")
+	pages, err := Client{SocketPath: withPages}.ReadErrorPages(ctx, inDomain)
+	if err != nil || !slices.Equal(pages.Codes, []int{401, 404}) {
+		t.Errorf("ReadErrorPages = %+v, %v", pages, err)
+	}
+
+	withPage, _ := startRootService(t, `{"ok":true,"result":{"exists":true,"is_editable":true,"text":"<h1>Not here</h1>\n"}}`+"\n")
+	page, err := Client{SocketPath: withPage}.ReadErrorPage(ctx, ErrorPageFields{Username: "alice1", Domain: "example.org", Code: 404})
+	if want := (ErrorPage{Exists: true, IsEditable: true, Text: "<h1>Not here</h1>\n"}); err != nil || page != want {
+		t.Errorf("ReadErrorPage = %+v, %v; want %+v", page, err, want)
+	}
+
+	withFolders, _ := startRootService(t, `{"ok":true,"result":{"exists":true,"folders":[{"name":"beta","mode":493,"modified_unix":1796200000}],"unprotectable":2,"is_cut":true}}`+"\n")
+	list, err := Client{SocketPath: withFolders}.ListFolders(ctx, FolderFields{Username: "alice1", Domain: "example.org"})
+	wantFolder := Folder{Name: "beta", Mode: 0o755, ModifiedUnix: 1796200000}
+	if err != nil || !list.Exists || len(list.Folders) != 1 || list.Folders[0] != wantFolder || list.Unprotectable != 2 || !list.IsCut {
+		t.Errorf("ListFolders = %+v, %v", list, err)
+	}
+
+	refused, _ := startRootService(t, `{"ok":false,"error":"the system has no user of that name"}`+"\n")
+	if _, err := (Client{SocketPath: refused}).ReadErrorPages(ctx, inDomain); !isRefusal(err) {
+		t.Errorf("a refused read: got error %v, want the refusal", err)
+	}
+
+	withoutResult, _ := startRootService(t, `{"ok":true}`+"\n")
+	if _, err := (Client{SocketPath: withoutResult}).ReadErrorPages(ctx, inDomain); err == nil || isRefusal(err) {
+		t.Errorf("an answer without its result: got error %v, want one that is no refusal", err)
+	}
+}
+
+func TestClientReadsNoAnswerLongerThanTheLimit(t *testing.T) {
+	fits := `{"ok":true,"output":["` + strings.Repeat("x", MaxAnswerBytes-len(`{"ok":true,"output":[""]}`)-1) + `"]}` + "\n"
+	socketPath, _ := startRootService(t, fits)
+	if _, err := (Client{SocketPath: socketPath}).ReloadPHP(context.Background()); err != nil {
+		t.Errorf("an answer of exactly %d bytes: got error %v, want none", len(fits), err)
+	}
+
+	tooLong := `{"ok":true,"output":["` + strings.Repeat("x", MaxAnswerBytes) + `"]}` + "\n"
+	socketPath, _ = startRootService(t, tooLong)
+	if _, err := (Client{SocketPath: socketPath}).ReloadPHP(context.Background()); err == nil || isRefusal(err) {
+		t.Errorf("an answer of %d bytes: got error %v, want one that is no refusal", len(tooLong), err)
 	}
 }
 
@@ -175,5 +336,29 @@ func TestClientStopsWhenTheContextEnds(t *testing.T) {
 	cancel()
 	if err := <-failed; !errors.Is(err, context.Canceled) {
 		t.Errorf("got error %v, want %v", err, context.Canceled)
+	}
+}
+
+// The client gives up by itself: its caller's context may have no end of its own.
+func TestClientWaitsNoLongerThanTheAnswerWait(t *testing.T) {
+	// This root service accepts the connection and then never answers.
+	socketPath := filepath.Join(t.TempDir(), "root.sock")
+	listener, err := net.Listen("unix", socketPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+
+	client := Client{SocketPath: socketPath, answerWait: 50 * time.Millisecond}
+	started := time.Now()
+	_, err = client.ReloadWebServer(context.Background())
+	if !errors.Is(err, context.DeadlineExceeded) || isRefusal(err) {
+		t.Errorf("got error %v, want %v", err, context.DeadlineExceeded)
+	}
+	if waited := time.Since(started); waited > 10*time.Second {
+		t.Errorf("gave up after %s, want it soon after the wait", waited)
+	}
+	if (Client{}).wait() != 90*time.Second {
+		t.Errorf("a client waits %s for an answer, want 90 seconds", (Client{}).wait())
 	}
 }

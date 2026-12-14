@@ -1,7 +1,8 @@
 package rootservice
 
 import (
-	"bytes"
+	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,7 +11,10 @@ import (
 	"os/exec"
 	"os/user"
 	"slices"
+	"strconv"
+	"strings"
 	"syscall"
+	"time"
 )
 
 // System is everything the root service asks of the machine it runs on.
@@ -21,14 +25,55 @@ type System interface {
 	GroupExists(name string) (bool, error)
 	UserInGroup(username, groupName string) (bool, error)
 	PathExists(path string) (bool, error)
-	Run(program string, arguments ...string) error
+	// Account returns the ids and the home folder of a system user that exists.
+	Account(name string) (Account, error)
+	// SetGroup gives a file or folder to a group; a link at the path is not followed.
+	SetGroup(path, groupName string) error
+	// Run starts the program and waits for it. A program that could not be started, was stopped
+	// for taking too long or ended with another exit status than 0 is an error; the status is
+	// then read with exitStatus.
+	Run(command Command) (output []byte, err error)
+	// AccountWork has a second copy of this program do the task as the account and returns what
+	// the copy answered. Whatever the account itself could not do fails there.
+	AccountWork(account Account, task AccountTask) (result jsontext.Value, err error)
 }
+
+// Account is a system user as the system knows it.
+type Account struct {
+	Uid  uint32
+	Gid  uint32
+	Home string
+}
+
+// Command is one program to run with its argument list. Input is what it reads on standard input.
+type Command struct {
+	Program   string
+	Arguments []string
+	Input     string
+}
+
+// programTimeout is how long a program may run before it is killed.
+const programTimeout = 60 * time.Second
+
+// pipesWait is how long Run still waits for the output of a program that has ended or was killed,
+// in case something it started holds the pipe open.
+const pipesWait = time.Second
 
 // commandEnvironment is all a command gets to see; nothing of panel-root's own environment reaches it.
 var commandEnvironment = []string{"LANG=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"}
 
 // Host is the real machine.
-type Host struct{}
+type Host struct {
+	// ProgramTimeout replaces programTimeout when it is not zero.
+	ProgramTimeout time.Duration
+}
+
+func (host Host) programTimeout() time.Duration {
+	if host.ProgramTimeout != 0 {
+		return host.ProgramTimeout
+	}
+	return programTimeout
+}
 
 // PeerUid asks the kernel which user opened the other end of the connection.
 // The caller cannot forge this, unlike anything it sends.
@@ -85,8 +130,12 @@ func (Host) UserInGroup(username, groupName string) (bool, error) {
 	return slices.Contains(groupIds, group.Gid), nil
 }
 
-// PathExists does not follow a symbolic link: a link at the path is something that exists there.
 func (Host) PathExists(path string) (bool, error) {
+	return exists(path)
+}
+
+// exists does not follow a symbolic link: a link at the path is something that exists there.
+func exists(path string) (bool, error) {
 	_, err := os.Lstat(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return false, nil
@@ -94,13 +143,59 @@ func (Host) PathExists(path string) (bool, error) {
 	return err == nil, err
 }
 
-// Run starts the program directly, never through a shell, and waits for it.
-func (Host) Run(program string, arguments ...string) error {
-	command := exec.Command(program, arguments...)
-	command.Env = commandEnvironment
-	output, err := command.CombinedOutput()
+func (Host) Account(name string) (Account, error) {
+	found, err := user.Lookup(name)
 	if err != nil {
-		return fmt.Errorf("%s: %w: %s", program, err, bytes.TrimSpace(output))
+		return Account{}, err
 	}
-	return nil
+	uid, err := strconv.ParseUint(found.Uid, 10, 32)
+	if err != nil {
+		return Account{}, fmt.Errorf("the uid of %s is not a number: %w", name, err)
+	}
+	gid, err := strconv.ParseUint(found.Gid, 10, 32)
+	if err != nil {
+		return Account{}, fmt.Errorf("the gid of %s is not a number: %w", name, err)
+	}
+	return Account{Uid: uint32(uid), Gid: uint32(gid), Home: found.HomeDir}, nil
+}
+
+func (Host) SetGroup(path, groupName string) error {
+	group, err := user.LookupGroup(groupName)
+	if err != nil {
+		return err
+	}
+	groupId, err := strconv.Atoi(group.Gid)
+	if err != nil {
+		return fmt.Errorf("the gid of the group %s is not a number: %w", groupName, err)
+	}
+	const keepOwner = -1
+	return os.Lchown(path, keepOwner, groupId)
+}
+
+// Run starts the program directly, never through a shell, and waits for it.
+func (host Host) Run(command Command) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), host.programTimeout())
+	defer cancel()
+	process := exec.CommandContext(ctx, command.Program, command.Arguments...)
+	process.Env = commandEnvironment
+	process.Stdin = strings.NewReader(command.Input)
+	process.WaitDelay = pipesWait
+	output, err := process.CombinedOutput()
+	if ctx.Err() != nil {
+		return output, fmt.Errorf("%s: stopped, it ran longer than %s", command.Program, host.programTimeout())
+	}
+	if err != nil {
+		return output, fmt.Errorf("%s: %w", command.Program, err)
+	}
+	return output, nil
+}
+
+// exitStatus returns the exit status of a program that Run reported as failed, and false for a
+// program that never ran to its end.
+func exitStatus(runErr error) (status int, hasEnded bool) {
+	var ended interface{ ExitCode() int }
+	if !errors.As(runErr, &ended) || ended.ExitCode() < 0 {
+		return 0, false
+	}
+	return ended.ExitCode(), true
 }

@@ -2,11 +2,27 @@
 // Both programs import it, so the two sides cannot disagree about an operation or about what a username is.
 package rootapi
 
+import (
+	"encoding/json/jsontext"
+	"time"
+)
+
 // SocketPath is where panel-root listens and panel-web connects.
 const SocketPath = "/run/server-panel/root.sock"
 
+// SiteLogsFolder is where the web server writes the logs of the sites, in a folder per domain
+// that panel-root makes and panel-web reads.
+const SiteLogsFolder = "/var/log/server-panel/sites"
+
 // MaxRequestBytes bounds the one line of JSON a request is.
-const MaxRequestBytes = 4096
+const MaxRequestBytes = 131072
+
+// MaxAnswerBytes bounds the one line of JSON an answer is.
+const MaxAnswerBytes = 131072
+
+// AnswerWait is how long the web part waits for the answer to one request. Every program the root
+// service starts is killed after 60 seconds, so an answer that has not come by then never will.
+const AnswerWait = 90 * time.Second
 
 // AccountsGroup holds exactly the system users create_user made; delete_user touches no one else.
 const AccountsGroup = "panel-accounts"
@@ -17,14 +33,33 @@ const WebUser = "panel"
 type Operation string
 
 const (
-	CreateUser Operation = "create_user"
-	DeleteUser Operation = "delete_user"
+	CreateUser            Operation = "create_user"
+	DeleteUser            Operation = "delete_user"
+	MakeSiteFolders       Operation = "make_site_folders"
+	RemoveSiteFolders     Operation = "remove_site_folders"
+	MakeSubdomainFolder   Operation = "make_subdomain_folder"
+	RemoveSubdomainFolder Operation = "remove_subdomain_folder"
+	WritePHPPool          Operation = "write_php_pool"
+	ReloadPHP             Operation = "reload_php"
+	WriteSite             Operation = "write_site"
+	RemoveSite            Operation = "remove_site"
+	WriteDefaultSites     Operation = "write_default_sites"
+	ReloadWebServer       Operation = "reload_web_server"
+	SetDirectoryUser      Operation = "set_directory_user"
+	RemoveDirectoryUsers  Operation = "remove_directory_users"
+	ReadErrorPages        Operation = "read_error_pages"
+	ReadErrorPage         Operation = "read_error_page"
+	WriteErrorPage        Operation = "write_error_page"
+	RemoveErrorPage       Operation = "remove_error_page"
+	ListFolders           Operation = "list_folders"
+	WriteLogRotation      Operation = "write_log_rotation"
 )
 
-// Request is one line of JSON from the web part.
+// Request is one line of JSON from the web part. Fields holds the fields of that one operation
+// (fields.go) and is read only after the operation is known.
 type Request struct {
-	Operation Operation `json:"operation"`
-	Username  string    `json:"username"`
+	Operation Operation      `json:"operation"`
+	Fields    jsontext.Value `json:"fields"`
 }
 
 // Answer is the one line of JSON the root service sends back.
@@ -32,4 +67,9 @@ type Request struct {
 type Answer struct {
 	OK    bool   `json:"ok"`
 	Error string `json:"error,omitempty"`
+	// Output is what the root service did, step by step, and the last lines of a program that failed.
+	// It can name files of other accounts, so it is for the Activity entry and the server's log only.
+	Output []string `json:"output,omitempty"`
+	// Result is what an operation that reads found (results.go).
+	Result jsontext.Value `json:"result,omitempty"`
 }

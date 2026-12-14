@@ -1,0 +1,19 @@
+{{- /*
+How logrotate rotates the logs of all sites. logrotate runs daily, so maxsize rotates a log that
+grew past it at the next day's run instead of the week's end.
+*/ -}}
+# Written by the server panel. A change made by hand is overwritten.
+{{.LogsFolder}}/*/*.log {
+    weekly
+    maxsize 100M
+    rotate {{.Keep}}
+    compress
+    delaycompress
+    notifempty
+    missingok
+    create 0640 root {{.Group}}
+    sharedscripts
+    postrotate
+        /usr/bin/systemctl reload apache2.service
+    endscript
+}

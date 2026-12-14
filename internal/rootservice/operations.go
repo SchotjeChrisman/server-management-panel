@@ -1,7 +1,11 @@
 package rootservice
 
 import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
+	"fmt"
+	"time"
 
 	"serverpanel/internal/rootapi"
 )
@@ -11,33 +15,109 @@ const (
 	userdelProgram = "/usr/sbin/userdel"
 	noLoginShell   = "/usr/sbin/nologin"
 	homeFolders    = "/home/"
+
+	// userdelUserIsBusy is userdel's exit status for a user that still runs a process.
+	userdelUserIsBusy = 8
+	// maxUserdelRepeats is how often userdel is run again for such a user. A killed process is
+	// not gone the instant the signal is sent.
+	maxUserdelRepeats = 5
+	userdelPause      = time.Second
 )
 
-// operate runs one request. Every check is done here again, whatever the web part checked,
-// because the web part is the program an attacker reaches first.
-func operate(system System, request rootapi.Request) error {
-	switch request.Operation {
-	case rootapi.CreateUser:
-		return createUser(system, request.Username)
-	case rootapi.DeleteUser:
-		return deleteUser(system, request.Username)
-	}
-	return errors.New("unknown operation")
+var (
+	errNotMadeByPanel = errors.New("that system user was not made by the panel")
+	errUserHasDomains = errors.New("that system user still has a domain")
+)
+
+// operation runs one operation on the raw fields of a request and returns the result of one
+// that reads.
+type operation func(job *job, fields jsontext.Value) (result jsontext.Value, err error)
+
+// operations is every operation of the root service. Every check is done in them again, whatever
+// the web part checked, because the web part is the program an attacker reaches first.
+var operations = map[rootapi.Operation]operation{
+	rootapi.CreateUser:            changing((*job).createUser),
+	rootapi.DeleteUser:            changing((*job).deleteUser),
+	rootapi.MakeSiteFolders:       changing((*job).makeSiteFolders),
+	rootapi.RemoveSiteFolders:     changing((*job).removeSiteFolders),
+	rootapi.MakeSubdomainFolder:   changing((*job).makeSubdomainFolder),
+	rootapi.RemoveSubdomainFolder: changing((*job).removeSubdomainFolder),
+	rootapi.WritePHPPool:          changing((*job).writePHPPool),
+	rootapi.ReloadPHP:             changing((*job).reloadPHP),
+	rootapi.WriteSite:             changing((*job).writeSite),
+	rootapi.RemoveSite:            changing((*job).removeSite),
+	rootapi.WriteDefaultSites:     changing((*job).writeDefaultSites),
+	rootapi.ReloadWebServer:       changing((*job).reloadWebServer),
+	rootapi.SetDirectoryUser:      changing((*job).setDirectoryUser),
+	rootapi.RemoveDirectoryUsers:  changing((*job).removeDirectoryUsers),
+	rootapi.ReadErrorPages:        reading((*job).readErrorPages),
+	rootapi.ReadErrorPage:         reading((*job).readErrorPage),
+	rootapi.WriteErrorPage:        changing((*job).writeErrorPage),
+	rootapi.RemoveErrorPage:       changing((*job).removeErrorPage),
+	rootapi.ListFolders:           reading((*job).listFolders),
+	rootapi.WriteLogRotation:      changing((*job).writeLogRotation),
 }
 
-func createUser(system System, name string) error {
+// operate runs one request.
+func operate(job *job, request rootapi.Request) (result jsontext.Value, err error) {
+	run, isKnown := operations[request.Operation]
+	if !isKnown {
+		return nil, errors.New("unknown operation")
+	}
+	return run(job, request.Fields)
+}
+
+func changing[Fields any](run func(*job, Fields) error) operation {
+	return func(job *job, rawFields jsontext.Value) (jsontext.Value, error) {
+		fields, err := readFields[Fields](rawFields)
+		if err != nil {
+			return nil, err
+		}
+		return nil, run(job, fields)
+	}
+}
+
+func reading[Fields any](run func(*job, Fields) (jsontext.Value, error)) operation {
+	return func(job *job, rawFields jsontext.Value) (jsontext.Value, error) {
+		fields, err := readFields[Fields](rawFields)
+		if err != nil {
+			return nil, err
+		}
+		return run(job, fields)
+	}
+}
+
+// readFields reads the fields of a request into the struct of its one operation, so the fields
+// of any other operation are unknown members here.
+func readFields[Fields any](rawFields jsontext.Value) (Fields, error) {
+	var fields Fields
+	// A missing or null member would leave every field at its zero value, such as "rotate 0".
+	if rawFields.Kind() != '{' {
+		return fields, errors.New("request is not valid: its fields are not an object")
+	}
+	// json/v2 refuses what encoding/json lets through: a key given twice, a key in other
+	// capitals, anything after the object. RejectUnknownMembers adds unknown keys to that.
+	if err := json.Unmarshal(rawFields, &fields, json.RejectUnknownMembers(true)); err != nil {
+		return fields, fmt.Errorf("request is not valid: %w", err)
+	}
+	return fields, nil
+}
+
+func (job *job) createUser(fields rootapi.UserFields) error {
+	name := fields.Username
 	if err := rootapi.ValidUsername(name); err != nil {
 		return err
 	}
 	home := homeFolders + name
-	if err := checkNameIsFree(system, name, home); err != nil {
+	if err := checkNameIsFree(job.system, name, home); err != nil {
 		return err
 	}
-	return system.Run(useraddProgram,
+	return job.run(Command{Program: useraddProgram, Arguments: []string{
 		"--create-home", "--home-dir", home,
 		"--shell", noLoginShell,
 		"--user-group", "--groups", rootapi.AccountsGroup,
-		"--", name)
+		"--", name,
+	}})
 }
 
 func checkNameIsFree(system System, name, home string) error {
@@ -65,11 +145,20 @@ func checkNameIsFree(system System, name, home string) error {
 	return nil
 }
 
-func deleteUser(system System, name string) error {
+func (job *job) deleteUser(fields rootapi.UserFields) error {
+	name := fields.Username
 	if err := rootapi.ValidUsername(name); err != nil {
 		return err
 	}
-	userExists, err := system.UserExists(name)
+	// The sites of a user name its home folder and run as it; they are removed first.
+	hasDomains, err := job.hasRecords(name)
+	if err != nil {
+		return err
+	}
+	if hasDomains {
+		return errUserHasDomains
+	}
+	userExists, err := job.system.UserExists(name)
 	if err != nil {
 		return err
 	}
@@ -78,12 +167,48 @@ func deleteUser(system System, name string) error {
 		return nil
 	}
 	// Only create_user puts users into this group, so a user outside it was not made by the panel.
-	isPanelAccount, err := system.UserInGroup(name, rootapi.AccountsGroup)
+	isPanelAccount, err := job.system.UserInGroup(name, rootapi.AccountsGroup)
 	if err != nil {
 		return err
 	}
 	if !isPanelAccount {
-		return errors.New("that system user was not made by the panel")
+		return errNotMadeByPanel
 	}
-	return system.Run(userdelProgram, "--remove", "--", name)
+	if err := job.endProcessesOf(name); err != nil {
+		return err
+	}
+	return job.runUserdel(name)
+}
+
+// endProcessesOf ends what the account still runs: userdel refuses a user with a process, and a
+// program the account's PHP started does not end by itself when its site is gone. Only a full
+// account of the panel is handed to the account-work copy.
+func (job *job) endProcessesOf(name string) error {
+	account, err := job.panelAccount(name)
+	if errors.Is(err, errNotMadeByPanel) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := job.accountWork(account, AccountTask{Operation: rootapi.DeleteUser}); err != nil {
+		return fmt.Errorf("end the processes of the account: %w", err)
+	}
+	job.say("ended the processes of %s", name)
+	return nil
+}
+
+func (job *job) runUserdel(name string) error {
+	userdel := Command{Program: userdelProgram, Arguments: []string{"--remove", "--", name}}
+	err := job.run(userdel)
+	for repeat := 0; repeat < maxUserdelRepeats && isUserBusy(err); repeat++ {
+		time.Sleep(job.userdelPause)
+		err = job.run(userdel)
+	}
+	return err
+}
+
+func isUserBusy(userdelErr error) bool {
+	status, hasEnded := exitStatus(userdelErr)
+	return hasEnded && status == userdelUserIsBusy
 }

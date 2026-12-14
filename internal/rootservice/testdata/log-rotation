@@ -1,0 +1,15 @@
+# Written by the server panel. A change made by hand is overwritten.
+/var/log/server-panel/sites/*/*.log {
+    weekly
+    maxsize 100M
+    rotate 3
+    compress
+    delaycompress
+    notifempty
+    missingok
+    create 0640 root panel
+    sharedscripts
+    postrotate
+        /usr/bin/systemctl reload apache2.service
+    endscript
+}

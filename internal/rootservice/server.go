@@ -4,6 +4,7 @@ package rootservice
 
 import (
 	"bufio"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -28,6 +29,9 @@ type Server struct {
 	system         System
 	logger         *log.Logger
 	requestTimeout time.Duration
+	// fileRoot and userdelPause are a job's: see there. Only tests give them other values.
+	fileRoot     string
+	userdelPause time.Duration
 	// operationLock lets one operation run at a time, so two requests cannot both pass the checks
 	// for the same name before either has changed the system.
 	operationLock sync.Mutex
@@ -40,6 +44,7 @@ func NewServer(allowedUid uint32, system System, logger *log.Logger) *Server {
 		system:         system,
 		logger:         logger,
 		requestTimeout: requestTimeout,
+		userdelPause:   userdelPause,
 	}
 }
 
@@ -57,53 +62,83 @@ func (server *Server) Serve(listener *net.UnixListener) error {
 // handle takes the one request of a connection and answers it with one line.
 func (server *Server) handle(conn *net.UnixConn) {
 	defer conn.Close()
-	answer := rootapi.Answer{OK: true}
-	if err := server.serveRequest(conn); err != nil {
-		// An error text can quote bytes the caller sent, and JSON takes only valid UTF-8.
-		answer = rootapi.Answer{Error: strings.ToValidUTF8(err.Error(), "?")}
-	}
-	line, err := json.Marshal(answer)
+	line, err := lineOfAnswer(server.serveRequest(conn))
 	if err != nil {
 		server.logger.Printf("answer not sent: %v", err)
 		return
 	}
 	conn.SetWriteDeadline(time.Now().Add(server.requestTimeout))
-	if _, err := conn.Write(append(line, '\n')); err != nil {
+	if _, err := conn.Write(line); err != nil {
 		server.logger.Printf("answer not sent: %v", err)
 	}
 }
 
-func (server *Server) serveRequest(conn *net.UnixConn) error {
+// lineOfAnswer makes the one line of an answer. The parts of an answer are bounded each, so the
+// line fits; one that does not is replaced by an error that does.
+func lineOfAnswer(answer rootapi.Answer) ([]byte, error) {
+	line, err := json.Marshal(answer)
+	if err == nil && len(line) >= rootapi.MaxAnswerBytes {
+		line, err = json.Marshal(rootapi.Answer{Error: "the answer does not fit one line"})
+	}
+	return append(line, '\n'), err
+}
+
+func (server *Server) serveRequest(conn *net.UnixConn) rootapi.Answer {
 	callerUid, err := server.system.PeerUid(conn)
 	if err != nil {
 		server.logger.Printf("refused a caller whose uid could not be read: %v", err)
-		return errCallerNotAllowed
+		return refusal(errCallerNotAllowed)
 	}
 	if callerUid != server.allowedUid {
 		server.logger.Printf("refused a caller with uid %d", callerUid)
-		return errCallerNotAllowed
+		return refusal(errCallerNotAllowed)
 	}
 	conn.SetReadDeadline(time.Now().Add(server.requestTimeout))
 	request, err := readRequest(conn)
 	if err != nil {
 		// %q keeps what the caller sent from writing log lines of its own.
 		server.logger.Printf("refused a request: %q", err)
-		return err
+		return refusal(err)
 	}
 	return server.operateOneAtATime(request)
 }
 
-func (server *Server) operateOneAtATime(request rootapi.Request) error {
+// refusal is the answer to a request that was not done. An error text can quote bytes the caller
+// sent, and JSON takes only valid UTF-8.
+func refusal(err error) rootapi.Answer {
+	return rootapi.Answer{Error: cutAfter(strings.ToValidUTF8(err.Error(), "?"), maxErrorBytes)}
+}
+
+func (server *Server) operateOneAtATime(request rootapi.Request) rootapi.Answer {
 	server.operationLock.Lock()
 	defer server.operationLock.Unlock()
-	err := operate(server.system, request)
-	// %q keeps what the caller sent, and a command's output of several lines, on one log line.
+	job := &job{system: server.system, fileRoot: server.fileRoot, userdelPause: server.userdelPause}
+	result, err := operate(job, request)
+	// The log line names the operation, the account and the domain, and nothing else of the
+	// fields: a password and an error page's text are among them. %q keeps what the caller
+	// sent, and a command's output of several lines, on one log line.
+	username, domain := namesIn(request.Fields)
 	if err != nil {
-		server.logger.Printf("%q %q: failed: %q", request.Operation, request.Username, err)
-		return err
+		server.logger.Printf("%q %q %q: failed: %q", request.Operation, username, domain, err)
+		answer := refusal(err)
+		answer.Output = job.output
+		return answer
 	}
-	server.logger.Printf("%q %q: ok", request.Operation, request.Username)
-	return nil
+	server.logger.Printf("%q %q %q: ok", request.Operation, username, domain)
+	return rootapi.Answer{OK: true, Output: job.output, Result: result}
+}
+
+// namesIn reads the account and the domain out of the fields of any operation, for the log
+// line. Fields that cannot be read name nobody.
+func namesIn(fields jsontext.Value) (username, domain string) {
+	var named struct {
+		Username string `json:"username"`
+		Domain   string `json:"domain"`
+	}
+	if len(fields) == 0 || json.Unmarshal(fields, &named) != nil {
+		return "", ""
+	}
+	return named.Username, named.Domain
 }
 
 func readRequest(conn io.Reader) (rootapi.Request, error) {
@@ -112,8 +147,8 @@ func readRequest(conn io.Reader) (rootapi.Request, error) {
 	if err != nil {
 		return request, err
 	}
-	// json/v2 refuses what encoding/json lets through: a key given twice, a key in other
-	// capitals, anything after the object. RejectUnknownMembers adds unknown keys to that.
+	// The line is read into the operation's name and its raw fields; readFields reads those
+	// into the struct of that operation, as strictly as here.
 	if err := json.Unmarshal(line, &request, json.RejectUnknownMembers(true)); err != nil {
 		return request, fmt.Errorf("request is not valid: %w", err)
 	}

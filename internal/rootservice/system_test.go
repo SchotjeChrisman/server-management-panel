@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -106,35 +107,93 @@ func TestHostPathExists(t *testing.T) {
 }
 
 func TestHostRunSucceeds(t *testing.T) {
-	if err := (Host{}).Run("/usr/bin/env"); err != nil {
+	if _, err := (Host{}).Run(Command{Program: "/usr/bin/env"}); err != nil {
 		t.Errorf("got error %v, want none", err)
 	}
 }
 
 func TestHostRunFailsForAMissingProgram(t *testing.T) {
-	if err := (Host{}).Run(filepath.Join(t.TempDir(), "missing")); err == nil {
+	if _, err := (Host{}).Run(Command{Program: filepath.Join(t.TempDir(), "missing")}); err == nil {
 		t.Error("got no error, want one")
 	}
 }
 
-// The failing command prints its environment, which Run puts into its error.
+// The failing command prints its environment, which Run returns as its output.
 func TestHostRunGivesACommandOnlyTheFixedEnvironment(t *testing.T) {
 	t.Setenv("PANEL_SECRET", "must-not-leak")
 
-	err := Host{}.Run("/bin/sh", "-c", "/usr/bin/env; exit 3")
-	if err == nil {
-		t.Fatal("got no error, want the exit status")
+	output, err := Host{}.Run(Command{Program: "/bin/sh", Arguments: []string{"-c", "/usr/bin/env; exit 3"}})
+	if status, hasEnded := exitStatus(err); !hasEnded || status != 3 {
+		t.Fatalf("got error %v, want the exit status 3", err)
 	}
-	text := err.Error()
-	for _, want := range []string{"exit status 3", "LANG=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"} {
+	text := string(output)
+	for _, want := range []string{"LANG=C", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"} {
 		if !strings.Contains(text, want) {
-			t.Errorf("error %q does not have %q", text, want)
+			t.Errorf("output %q does not have %q", text, want)
 		}
 	}
 	for _, unwanted := range []string{"PANEL_SECRET", "HOME="} {
 		if strings.Contains(text, unwanted) {
-			t.Errorf("error %q has %q", text, unwanted)
+			t.Errorf("output %q has %q", text, unwanted)
 		}
+	}
+}
+
+func TestHostRunHandsTheInputToTheProgram(t *testing.T) {
+	output, err := Host{}.Run(Command{Program: "/usr/bin/cat", Input: "a password\n"})
+	if err != nil || string(output) != "a password\n" {
+		t.Errorf("Run = %q, %v; want the input back", output, err)
+	}
+}
+
+// The program starts another that keeps the output open, as a daemon gone wrong would.
+func TestHostRunKillsAProgramThatHangs(t *testing.T) {
+	host := Host{ProgramTimeout: 200 * time.Millisecond}
+	started := time.Now()
+
+	_, err := host.Run(Command{Program: "/bin/sh", Arguments: []string{"-c", "sleep 60 & sleep 60"}})
+	if err == nil || !strings.Contains(err.Error(), "stopped") {
+		t.Errorf("got error %v, want one that says the program was stopped", err)
+	}
+	if _, hasEnded := exitStatus(err); hasEnded {
+		t.Errorf("error %v has an exit status, want none for a killed program", err)
+	}
+	if waited := time.Since(started); waited > 10*time.Second {
+		t.Errorf("Run returned after %s, want it soon after the timeout", waited)
+	}
+}
+
+func TestHostAccount(t *testing.T) {
+	username, _ := currentUserAndGroup(t)
+
+	account, err := Host{}.Account(username)
+	home, _ := os.UserHomeDir()
+	want := Account{Uid: uint32(os.Getuid()), Gid: uint32(os.Getgid()), Home: home}
+	if err != nil || account != want {
+		t.Errorf("Account(%q) = %+v, %v; want %+v", username, account, err, want)
+	}
+	if _, err := (Host{}).Account(missingName); err == nil {
+		t.Error("Account of a missing user: got no error, want one")
+	}
+}
+
+func TestHostSetGroup(t *testing.T) {
+	_, groupName := currentUserAndGroup(t)
+	folder := t.TempDir()
+	link := filepath.Join(folder, "link")
+	if err := os.Symlink(filepath.Join(folder, "missing"), link); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := (Host{}).SetGroup(folder, groupName); err != nil {
+		t.Errorf("SetGroup of a folder: got error %v, want none", err)
+	}
+	// A link that leads nowhere can only be given to a group when it is not followed.
+	if err := (Host{}).SetGroup(link, groupName); err != nil {
+		t.Errorf("SetGroup of a link: got error %v, want none", err)
+	}
+	if err := (Host{}).SetGroup(folder, missingGroup); err == nil {
+		t.Error("SetGroup with a missing group: got no error, want one")
 	}
 }
 
@@ -142,7 +201,8 @@ func TestHostRunGivesACommandOnlyTheFixedEnvironment(t *testing.T) {
 func TestHostRunDoesNotUseAShell(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "made-by-a-shell")
 
-	if err := (Host{}).Run("/usr/bin/env", "--", "/usr/bin/true", "; touch "+marker, "$(touch "+marker+")"); err != nil {
+	command := Command{Program: "/usr/bin/env", Arguments: []string{"--", "/usr/bin/true", "; touch " + marker, "$(touch " + marker + ")"}}
+	if _, err := (Host{}).Run(command); err != nil {
 		t.Fatalf("got error %v, want none", err)
 	}
 	if _, err := os.Lstat(marker); err == nil {

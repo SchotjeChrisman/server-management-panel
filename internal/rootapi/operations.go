@@ -1,0 +1,118 @@
+package rootapi
+
+import "context"
+
+// One method per operation. A method that changes the system returns the root service's output,
+// also beside an error: what a failed operation did before it failed, and what its program said.
+
+// CreateUser makes the system user with its home folder.
+func (client Client) CreateUser(ctx context.Context, username string) error {
+	return client.askAboutUser(ctx, CreateUser, username)
+}
+
+// DeleteUser ends the processes of the system user and removes it with its home folder; a user
+// that is already gone is no error. It is refused while the user still has a domain.
+func (client Client) DeleteUser(ctx context.Context, username string) error {
+	return client.askAboutUser(ctx, DeleteUser, username)
+}
+
+// askAboutUser sends nothing for a name that is no username: such a request is the web part's own
+// mistake, and its error is no refusal by the root service.
+func (client Client) askAboutUser(ctx context.Context, operation Operation, username string) error {
+	if err := ValidUsername(username); err != nil {
+		return err
+	}
+	_, err := client.change(ctx, operation, UserFields{Username: username})
+	return err
+}
+
+// MakeSiteFolders opens the home folder for the web server and makes the folders of a domain in it.
+func (client Client) MakeSiteFolders(ctx context.Context, fields DomainFields) ([]string, error) {
+	return client.change(ctx, MakeSiteFolders, fields)
+}
+
+// RemoveSiteFolders removes the folders of a domain with everything in them.
+func (client Client) RemoveSiteFolders(ctx context.Context, fields DomainFields) ([]string, error) {
+	return client.change(ctx, RemoveSiteFolders, fields)
+}
+
+// MakeSubdomainFolder makes the folder of a subdomain's site; one that is there already is used.
+func (client Client) MakeSubdomainFolder(ctx context.Context, fields SubdomainFields) ([]string, error) {
+	return client.change(ctx, MakeSubdomainFolder, fields)
+}
+
+// RemoveSubdomainFolder removes the folder of a subdomain's site with everything in it.
+func (client Client) RemoveSubdomainFolder(ctx context.Context, fields SubdomainFields) ([]string, error) {
+	return client.change(ctx, RemoveSubdomainFolder, fields)
+}
+
+// WritePHPPool writes the PHP configuration of a domain. It takes effect with ReloadPHP.
+func (client Client) WritePHPPool(ctx context.Context, fields PHPPoolFields) ([]string, error) {
+	return client.change(ctx, WritePHPPool, fields)
+}
+
+// ReloadPHP tests the PHP configuration and loads it. When the test fails every file written since
+// the last reload is put back and the error is a refusal.
+func (client Client) ReloadPHP(ctx context.Context) ([]string, error) {
+	return client.change(ctx, ReloadPHP, NoFields{})
+}
+
+// WriteSite writes the web server configuration of a domain. It takes effect with ReloadWebServer.
+func (client Client) WriteSite(ctx context.Context, fields SiteFields) ([]string, error) {
+	return client.change(ctx, WriteSite, fields)
+}
+
+// RemoveSite removes the web server and PHP configuration of a domain, its password files, its
+// logs and the root service's record of it. It takes effect with the two reloads.
+func (client Client) RemoveSite(ctx context.Context, fields DomainFields) ([]string, error) {
+	return client.change(ctx, RemoveSite, fields)
+}
+
+// WriteDefaultSites writes the sites that answer 404 for a name no domain has.
+func (client Client) WriteDefaultSites(ctx context.Context, fields DefaultSitesFields) ([]string, error) {
+	return client.change(ctx, WriteDefaultSites, fields)
+}
+
+// ReloadWebServer tests the web server configuration and loads it. When the test fails every file
+// written since the last reload is put back and the error is a refusal.
+func (client Client) ReloadWebServer(ctx context.Context) ([]string, error) {
+	return client.change(ctx, ReloadWebServer, NoFields{})
+}
+
+// SetDirectoryUser adds a user to a protected folder or gives it a new password.
+func (client Client) SetDirectoryUser(ctx context.Context, fields DirectoryUserFields) ([]string, error) {
+	return client.change(ctx, SetDirectoryUser, fields)
+}
+
+// RemoveDirectoryUsers removes users of a protected folder; one that is not there is no error.
+func (client Client) RemoveDirectoryUsers(ctx context.Context, fields DirectoryUsersFields) ([]string, error) {
+	return client.change(ctx, RemoveDirectoryUsers, fields)
+}
+
+// ReadErrorPages says which error pages of a domain are the account's own.
+func (client Client) ReadErrorPages(ctx context.Context, fields DomainFields) (ErrorPages, error) {
+	return read[ErrorPages](ctx, client, ReadErrorPages, fields)
+}
+
+func (client Client) ReadErrorPage(ctx context.Context, fields ErrorPageFields) (ErrorPage, error) {
+	return read[ErrorPage](ctx, client, ReadErrorPage, fields)
+}
+
+func (client Client) WriteErrorPage(ctx context.Context, fields ErrorPageTextFields) ([]string, error) {
+	return client.change(ctx, WriteErrorPage, fields)
+}
+
+// RemoveErrorPage removes the account's own page, so the site shows the server's again.
+func (client Client) RemoveErrorPage(ctx context.Context, fields ErrorPageFields) ([]string, error) {
+	return client.change(ctx, RemoveErrorPage, fields)
+}
+
+// ListFolders lists the folders in one folder of a domain's site.
+func (client Client) ListFolders(ctx context.Context, fields FolderFields) (FolderList, error) {
+	return read[FolderList](ctx, client, ListFolders, fields)
+}
+
+// WriteLogRotation writes how the logs of all sites are rotated.
+func (client Client) WriteLogRotation(ctx context.Context, fields LogRotationFields) ([]string, error) {
+	return client.change(ctx, WriteLogRotation, fields)
+}

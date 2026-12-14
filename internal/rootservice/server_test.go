@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"log"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -21,7 +23,7 @@ import (
 
 const (
 	webUid         = 999
-	createAlice    = `{"operation":"create_user","username":"alice1"}`
+	createAlice    = `{"operation":"create_user","fields":{"username":"alice1"}}`
 	shortTimeout   = 50 * time.Millisecond
 	answerOK       = `{"ok":true}` + "\n"
 	notAllowedLine = `{"ok":false,"error":"caller not allowed"}` + "\n"
@@ -52,7 +54,8 @@ func connect(t *testing.T) (client, serverSide *net.UnixConn) {
 func answerLine(t *testing.T, server *Server, send func(client *net.UnixConn)) string {
 	t.Helper()
 	client, serverSide := connect(t)
-	send(client)
+	// A request can be larger than what the socket holds while nobody reads.
+	go send(client)
 	server.handle(serverSide)
 	line, _ := bufio.NewReader(client).ReadString('\n')
 	return line
@@ -62,16 +65,18 @@ func write(payload string) func(*net.UnixConn) {
 	return func(client *net.UnixConn) { client.Write([]byte(payload)) }
 }
 
-func newTestServer(system System) (*Server, *bytes.Buffer) {
+func newTestServer(t *testing.T, system System) (*Server, *bytes.Buffer) {
+	t.Helper()
 	logged := &bytes.Buffer{}
 	server := NewServer(webUid, system, log.New(logged, "", 0))
 	server.requestTimeout = shortTimeout
+	server.fileRoot = newFileRoot(t)
 	return server, logged
 }
 
 func TestServerRunsARequestAndLogsIt(t *testing.T) {
 	system := &fakeSystem{callerUid: webUid}
-	server, logged := newTestServer(system)
+	server, logged := newTestServer(t, system)
 
 	if line := answerLine(t, server, write(createAlice+"\n")); line != answerOK {
 		t.Errorf("answered %q, want %q", line, answerOK)
@@ -79,27 +84,27 @@ func TestServerRunsARequestAndLogsIt(t *testing.T) {
 	if commands := system.commandsRun(); len(commands) != 1 {
 		t.Errorf("ran %q, want one command", commands)
 	}
-	if want := `"create_user" "alice1": ok` + "\n"; logged.String() != want {
+	if want := `"create_user" "alice1" "": ok` + "\n"; logged.String() != want {
 		t.Errorf("logged %q, want %q", logged.String(), want)
 	}
 }
 
 func TestServerAnswersAndLogsAFailedOperation(t *testing.T) {
 	system := &fakeSystem{callerUid: webUid, commandErr: errors.New("useradd: exit status 1: first line\nsecond line")}
-	server, logged := newTestServer(system)
+	server, logged := newTestServer(t, system)
 
 	want := `{"ok":false,"error":"useradd: exit status 1: first line\nsecond line"}` + "\n"
 	if line := answerLine(t, server, write(createAlice+"\n")); line != want {
 		t.Errorf("answered %q, want %q", line, want)
 	}
-	if want := `"create_user" "alice1": failed: "useradd: exit status 1: first line\nsecond line"` + "\n"; logged.String() != want {
+	if want := `"create_user" "alice1" "": failed: "useradd: exit status 1: first line\nsecond line"` + "\n"; logged.String() != want {
 		t.Errorf("logged %q, want %q", logged.String(), want)
 	}
 }
 
 func TestServerTakesALineOfExactlyTheLimit(t *testing.T) {
 	system := &fakeSystem{callerUid: webUid}
-	server, _ := newTestServer(system)
+	server, _ := newTestServer(t, system)
 
 	padding := strings.Repeat(" ", rootapi.MaxRequestBytes-len(createAlice)-1)
 	if line := answerLine(t, server, write(createAlice+padding+"\n")); line != answerOK {
@@ -121,20 +126,30 @@ func TestServerRefusesHostileRequests(t *testing.T) {
 	}{
 		{"two lines in one write", write(createAlice + "\n" + createAlice + "\n"), "more than one line"},
 		{"a line and a half in one write", write(createAlice + "\n{"), "more than one line"},
-		{"a line one byte over the limit", write(createAlice + strings.Repeat(" ", rootapi.MaxRequestBytes-len(createAlice)) + "\n"), "longer than 4096 bytes"},
-		{"far more than the limit without a newline", write(strings.Repeat("a", 3*rootapi.MaxRequestBytes)), "longer than 4096 bytes"},
-		{"a valid line hidden behind the limit", write(strings.Repeat(" ", rootapi.MaxRequestBytes+1) + createAlice + "\n"), "longer than 4096 bytes"},
-		{"an unknown field", write(`{"operation":"create_user","username":"alice1","shell":"/bin/bash"}` + "\n"), "unknown"},
-		{"a key given twice", write(`{"operation":"create_user","username":"root","username":"alice1"}` + "\n"), "duplicate"},
-		{"the operation given twice", write(`{"operation":"delete_user","operation":"create_user","username":"alice1"}` + "\n"), "duplicate"},
-		{"a key in other capitals", write(`{"operation":"create_user","Username":"alice1"}` + "\n"), "unknown"},
-		{"the username as a number", write(`{"operation":"create_user","username":1234}` + "\n"), "not valid"},
-		{"the username as a list", write(`{"operation":"create_user","username":["alice1"]}` + "\n"), "not valid"},
-		{"the username as null", write(`{"operation":"create_user","username":null}` + "\n"), "a username has"},
-		{"no username", write(`{"operation":"create_user"}` + "\n"), "a username has"},
-		{"a username with an escaped newline", write(`{"operation":"create_user","username":"alice\n"}` + "\n"), "a username has"},
-		{"an unknown operation", write(`{"operation":"lock_user","username":"alice1"}` + "\n"), "unknown operation"},
-		{"no operation", write(`{"username":"alice1"}` + "\n"), "unknown operation"},
+		{"a line one byte over the limit", write(createAlice + strings.Repeat(" ", rootapi.MaxRequestBytes-len(createAlice)) + "\n"), "longer than 131072 bytes"},
+		{"far more than the limit without a newline", write(strings.Repeat("a", 3*rootapi.MaxRequestBytes)), "longer than 131072 bytes"},
+		{"a valid line hidden behind the limit", write(strings.Repeat(" ", rootapi.MaxRequestBytes+1) + createAlice + "\n"), "longer than 131072 bytes"},
+		{"an unknown field", write(`{"operation":"create_user","fields":{"username":"alice1","shell":"/bin/bash"}}` + "\n"), "unknown"},
+		{"a field of another operation", write(`{"operation":"create_user","fields":{"username":"alice1","domain":"example.org"}}` + "\n"), "unknown"},
+		{"the fields of another operation", write(`{"operation":"reload_php","fields":{"username":"alice1"}}` + "\n"), "unknown"},
+		{"the field beside the fields, as before milestone 3", write(`{"operation":"create_user","username":"alice1"}` + "\n"), "unknown"},
+		{"a key given twice", write(`{"operation":"create_user","fields":{"username":"root","username":"alice1"}}` + "\n"), "duplicate"},
+		{"the operation given twice", write(`{"operation":"delete_user","operation":"create_user","fields":{"username":"alice1"}}` + "\n"), "duplicate"},
+		{"the fields given twice", write(`{"operation":"create_user","fields":{"username":"root"},"fields":{"username":"alice1"}}` + "\n"), "duplicate"},
+		{"a key in other capitals", write(`{"operation":"create_user","fields":{"Username":"alice1"}}` + "\n"), "unknown"},
+		{"the fields in other capitals", write(`{"operation":"create_user","Fields":{"username":"alice1"}}` + "\n"), "unknown"},
+		{"the username as a number", write(`{"operation":"create_user","fields":{"username":1234}}` + "\n"), "not valid"},
+		{"the username as a list", write(`{"operation":"create_user","fields":{"username":["alice1"]}}` + "\n"), "not valid"},
+		{"the fields as a list", write(`{"operation":"create_user","fields":["alice1"]}` + "\n"), "not valid"},
+		{"the fields as text", write(`{"operation":"create_user","fields":"alice1"}` + "\n"), "not valid"},
+		{"the username as null", write(`{"operation":"create_user","fields":{"username":null}}` + "\n"), "a username has"},
+		{"no username", write(`{"operation":"create_user","fields":{}}` + "\n"), "a username has"},
+		{"no fields", write(`{"operation":"create_user"}` + "\n"), "not valid"},
+		{"the fields as null", write(`{"operation":"write_log_rotation","fields":null}` + "\n"), "not valid"},
+		{"no fields where none are needed", write(`{"operation":"reload_php"}` + "\n"), "not valid"},
+		{"a username with an escaped newline", write(`{"operation":"create_user","fields":{"username":"alice\n"}}` + "\n"), "a username has"},
+		{"an unknown operation", write(`{"operation":"lock_user","fields":{"username":"alice1"}}` + "\n"), "unknown operation"},
+		{"no operation", write(`{"fields":{"username":"alice1"}}` + "\n"), "unknown operation"},
 		{"something after the object", write(createAlice + ` {"operation":"delete_user"}` + "\n"), "not valid"},
 		{"a list instead of an object", write(`["create_user","alice1"]` + "\n"), "not valid"},
 		{"not JSON", write("create_user alice1\n"), "not valid"},
@@ -149,7 +164,7 @@ func TestServerRefusesHostileRequests(t *testing.T) {
 	for _, test := range tests {
 		t.Run(test.about, func(t *testing.T) {
 			system := &fakeSystem{callerUid: webUid}
-			server, logged := newTestServer(system)
+			server, logged := newTestServer(t, system)
 
 			line := answerLine(t, server, test.send)
 			if !strings.HasPrefix(line, `{"ok":false,"error":"`) || !strings.HasSuffix(line, "\"}\n") {
@@ -169,9 +184,9 @@ func TestServerRefusesHostileRequests(t *testing.T) {
 }
 
 func TestServerKeepsHostileTextOnOneLogLine(t *testing.T) {
-	server, logged := newTestServer(&fakeSystem{callerUid: webUid})
+	server, logged := newTestServer(t, &fakeSystem{callerUid: webUid})
 
-	answerLine(t, server, write(`{"operation":"x\n\"create_user\" \"alice1\": ok","username":"a\nb"}`+"\n"))
+	answerLine(t, server, write(`{"operation":"x\n\"create_user\" \"alice1\": ok","fields":{"username":"a\nb","domain":"c\nd"}}`+"\n"))
 	if strings.Count(logged.String(), "\n") != 1 {
 		t.Errorf("logged %q, want exactly one line", logged.String())
 	}
@@ -188,7 +203,7 @@ func TestServerRefusesEveryCallerButTheWebUser(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.about, func(t *testing.T) {
-			server, logged := newTestServer(test.system)
+			server, logged := newTestServer(t, test.system)
 
 			if line := answerLine(t, server, write(createAlice+"\n")); line != notAllowedLine {
 				t.Errorf("answered %q, want %q", line, notAllowedLine)
@@ -205,7 +220,7 @@ func TestServerRefusesEveryCallerButTheWebUser(t *testing.T) {
 
 // A refused caller is answered at once: the server does not wait for a request it will not read.
 func TestServerDoesNotReadFromARefusedCaller(t *testing.T) {
-	server, _ := newTestServer(&fakeSystem{callerUid: 0})
+	server, _ := newTestServer(t, &fakeSystem{callerUid: 0})
 	server.requestTimeout = time.Hour
 
 	if line := answerLine(t, server, write("")); line != notAllowedLine {
@@ -232,6 +247,7 @@ func serve(t *testing.T, allowedUid uint32, system System) rootapi.Client {
 	}
 	t.Cleanup(func() { listener.Close() })
 	server := NewServer(allowedUid, system, log.New(&bytes.Buffer{}, "", 0))
+	server.fileRoot = newFileRoot(t)
 	go server.Serve(listener)
 	return rootapi.Client{SocketPath: socketPath}
 }
@@ -253,6 +269,30 @@ func TestClientAndServerTogether(t *testing.T) {
 	}
 	if commands := system.commandsRun(); len(commands) != 1 {
 		t.Errorf("ran %q, want only the one useradd", commands)
+	}
+}
+
+func TestClientAndServerTogetherOnAResultAndOutput(t *testing.T) {
+	system := twoAccounts()
+	system.workResult = jsontext.Value(`{"codes":[404]}`)
+	client := serve(t, uint32(os.Getuid()), realPeerSystem{system})
+
+	pages, err := client.ReadErrorPages(context.Background(), rootapi.DomainFields{Username: alice, Domain: aliceDomain})
+	if err != nil || !slices.Equal(pages.Codes, []int{404}) {
+		t.Errorf("ReadErrorPages = %v, %v; want the code 404", pages, err)
+	}
+	output, err := client.WriteLogRotation(context.Background(), rootapi.LogRotationFields{Keep: 3})
+	if err != nil || !slices.Equal(output, []string{"wrote /etc/logrotate.d/server-panel-sites"}) {
+		t.Errorf("WriteLogRotation = %q, %v; want the one line of output", output, err)
+	}
+	system.commandErr = exitedWith(1)
+	system.commandOutput = "AH00526: Syntax error on line 3 of /etc/apache2/sites-enabled/panel-bob.example.conf\n"
+	output, err = client.ReloadWebServer(context.Background())
+	if err == nil || strings.Contains(err.Error(), "bob.example") {
+		t.Errorf("ReloadWebServer: got error %v, want one that names no file", err)
+	}
+	if !slices.ContainsFunc(output, func(line string) bool { return strings.Contains(line, "panel-bob.example.conf") }) {
+		t.Errorf("ReloadWebServer: output %q, want the words of the test", output)
 	}
 }
 
@@ -295,5 +335,103 @@ func TestServerRunsOneOperationAtATime(t *testing.T) {
 	}
 	if mostAtOnce.Load() != 1 {
 		t.Errorf("%d commands ran at the same time, want 1", mostAtOnce.Load())
+	}
+}
+
+// The log line of an operation names the operation, the account, the domain and the outcome,
+// and never a password or the text of an error page.
+func TestServerLogsNoPasswordAndNoText(t *testing.T) {
+	const secret = "s3cret-marker"
+	tests := []struct {
+		about      string
+		request    string
+		wantLogged string
+	}{
+		{
+			"a password that is set",
+			`{"operation":"set_directory_user","fields":{"username":"alice1","domain":"example.org","number":1,"name":"anna","password":"` + secret + `"}}`,
+			`"set_directory_user" "alice1" "example.org": ok` + "\n",
+		},
+		{
+			"a password that breaks its rule",
+			`{"operation":"set_directory_user","fields":{"username":"alice1","domain":"example.org","number":1,"name":"anna","password":"` + secret + `\t"}}`,
+			`"set_directory_user" "alice1" "example.org": failed: "A password is text on one line, without tabs or other control characters."` + "\n",
+		},
+		{
+			"a password beside a name that breaks its rule",
+			`{"operation":"set_directory_user","fields":{"username":"alice1","domain":"example.org","number":1,"name":"-D","password":"` + secret + `"}}`,
+			`"set_directory_user" "alice1" "example.org": failed:`,
+		},
+		{
+			"a password beside a member that is not the operation's",
+			`{"operation":"set_directory_user","fields":{"username":"alice1","domain":"example.org","number":1,"name":"anna","password":"` + secret + `","text":"` + secret + `"}}`,
+			`"set_directory_user" "alice1" "example.org": failed:`,
+		},
+		{
+			"a password of the wrong kind",
+			`{"operation":"set_directory_user","fields":{"username":"alice1","domain":"example.org","number":1,"name":"anna","password":["` + secret + `"]}}`,
+			`"set_directory_user" "alice1" "example.org": failed: "request is not valid: `,
+		},
+		{
+			"a text that is written",
+			`{"operation":"write_error_page","fields":{"username":"alice1","domain":"example.org","code":404,"text":"` + secret + `"}}`,
+			`"write_error_page" "alice1" "example.org": ok` + "\n",
+		},
+		{
+			"a text that breaks its rule",
+			`{"operation":"write_error_page","fields":{"username":"alice1","domain":"example.org","code":404,"text":"` + secret + `\r"}}`,
+			`"write_error_page" "alice1" "example.org": failed:`,
+		},
+		{
+			"a text for an account the system does not have",
+			`{"operation":"write_error_page","fields":{"username":"carol1","domain":"example.org","code":404,"text":"` + secret + `"}}`,
+			`"write_error_page" "carol1" "example.org": failed: "the system has no user of that name"` + "\n",
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.about, func(t *testing.T) {
+			server, logged := newTestServer(t, &fakeSystem{callerUid: webUid, groupsOf: twoAccounts().groupsOf})
+			writeFile(t, server.fileRoot+passwordFile(aliceDomain, 1), "")
+
+			line := answerLine(t, server, write(test.request+"\n"))
+
+			if !strings.HasPrefix(logged.String(), test.wantLogged) || strings.Count(logged.String(), "\n") != 1 {
+				t.Errorf("logged %q, want one line that begins %q", logged.String(), test.wantLogged)
+			}
+			if strings.Contains(logged.String(), secret) {
+				t.Errorf("the log has the password or the text: %q", logged.String())
+			}
+			if strings.Contains(line, secret) {
+				t.Errorf("the answer has the password or the text: %q", line)
+			}
+		})
+	}
+}
+
+func TestServerAnswersWithTheOutputOfAFailedOperationToo(t *testing.T) {
+	system := &fakeSystem{callerUid: webUid, commandErr: exitedWith(1), commandOutput: "Syntax error on line 3\n"}
+	server, _ := newTestServer(t, system)
+
+	want := `{"ok":false,"error":"the web server did not accept its configuration; every file was put back","output":["Syntax error on line 3","exit status 1"]}` + "\n"
+	if line := answerLine(t, server, write(`{"operation":"reload_web_server","fields":{}}`+"\n")); line != want {
+		t.Errorf("answered %q, want %q", line, want)
+	}
+}
+
+func TestAnAnswerAlwaysFitsItsOneLine(t *testing.T) {
+	hostile := strings.Repeat("\"\\", maxOutputLineBytes/2)
+	output := make([]string, maxOutputLines)
+	for index := range output {
+		output[index] = hostile
+	}
+	fits, err := lineOfAnswer(rootapi.Answer{Error: strings.Repeat("\"", maxErrorBytes), Output: output})
+	if err != nil || len(fits) > rootapi.MaxAnswerBytes || !strings.Contains(string(fits), `"output":`) {
+		t.Errorf("an answer with the longest error and output is %d bytes, %v; want it sent as it is", len(fits), err)
+	}
+
+	tooLong := rootapi.Answer{OK: true, Result: jsontext.Value(`"` + strings.Repeat("x", rootapi.MaxAnswerBytes) + `"`)}
+	line, err := lineOfAnswer(tooLong)
+	if want := `{"ok":false,"error":"the answer does not fit one line"}` + "\n"; err != nil || string(line) != want {
+		t.Errorf("an answer that is too long is sent as %q, %v; want %q", cutAfter(string(line), 100), err, want)
 	}
 }

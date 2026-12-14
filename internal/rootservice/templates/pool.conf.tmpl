@@ -1,0 +1,29 @@
+{{- /*
+The PHP-FPM pool of one domain: PHP runs as the account, with the domain's settings as admin
+values, which no script can change.
+*/ -}}
+; Written by the server panel for account {{.Username}}.
+[panel-{{.Domain}}]
+user = {{.Username}}
+group = {{.Username}}
+listen = {{.Socket}}
+listen.owner = www-data
+listen.group = www-data
+listen.mode = 0660
+pm = ondemand
+pm.max_children = 5
+pm.process_idle_timeout = 10s
+php_admin_value[memory_limit] = {{.MemoryMB}}M
+php_admin_value[upload_max_filesize] = {{.UploadMB}}M
+php_admin_value[post_max_size] = {{.UploadMB}}M
+php_admin_value[max_execution_time] = {{.RunSeconds}}
+php_admin_flag[opcache.enable] = {{if .OPcache}}on{{else}}off{{end}}
+php_admin_flag[display_errors] = {{if .ShowErrors}}on{{else}}off{{end}}
+php_admin_value[session.save_path] = {{.Home}}/{{.SessionsFolder}}
+php_admin_value[upload_tmp_dir] = {{.Home}}/{{.TmpFolder}}
+php_admin_value[sys_temp_dir] = {{.Home}}/{{.TmpFolder}}
+php_admin_value[session.gc_probability] = 1
+php_admin_value[session.gc_divisor] = 100
+{{- range .Extra}}
+{{if .IsSwitch}}php_admin_flag{{else}}php_admin_value{{end}}[{{.Name}}] = {{.Value}}
+{{- end}}

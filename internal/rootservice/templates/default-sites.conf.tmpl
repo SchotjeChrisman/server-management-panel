@@ -1,0 +1,15 @@
+{{- /*
+The sites that answer for a name no domain has: one for all addresses and one per address.
+They come first in Apache's order, so such a name never shows some account's site.
+*/ -}}
+# Written by the server panel. A change made by hand is overwritten.
+<VirtualHost *:80>
+    ServerName default.invalid
+    Redirect 404 /
+</VirtualHost>
+{{- range .}}
+<VirtualHost {{.Address}}:80>
+    ServerName {{.Label}}.default.invalid
+    Redirect 404 /
+</VirtualHost>
+{{- end}}

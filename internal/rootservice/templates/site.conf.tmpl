@@ -1,0 +1,96 @@
+{{- /*
+The site file of one domain: the domain's own site, one site per subdomain and one per pointer
+that is no alias. Every value comes from a request that passed the rules of package siterules,
+which let in no quote, backslash, line break or "${".
+*/ -}}
+# Written by the server panel for account {{.Username}}. A change made by hand is overwritten.
+<VirtualHost {{.Address}}:80>
+    ServerName {{.Domain}}
+    ServerAlias www.{{.Domain}}{{range .AliasPointers}} {{.}} www.{{.}}{{end}}
+{{- if not .IsSuspended}}
+    DocumentRoot "{{.PublicFolder}}"
+{{- end}}
+    ErrorLog {{.LogsFolder}}/error.log
+    CustomLog {{.LogsFolder}}/access.log combined
+{{- if .IsSuspended}}
+    Redirect 503 /
+{{- else}}
+{{- if .HasCGI}}
+    SuexecUserGroup {{.Username}} {{.Username}}
+    ScriptAlias /cgi-bin/ "{{.PublicFolder}}/cgi-bin/"
+{{- end}}
+{{- range .Redirects}}
+    RedirectMatch {{.Code}} "{{.Pattern}}" "{{.Destination}}"
+{{- end}}
+{{- template "folders" .}}
+{{- end}}
+</VirtualHost>
+{{- range .Subdomains}}
+<VirtualHost {{$.Address}}:80>
+    ServerName {{.}}.{{$.Domain}}
+{{- if not $.IsSuspended}}
+    DocumentRoot "{{$.PublicFolder}}/{{.}}"
+{{- end}}
+    ErrorLog {{$.LogsFolder}}/{{.}}.error.log
+    CustomLog {{$.LogsFolder}}/{{.}}.access.log combined
+{{- if $.IsSuspended}}
+    Redirect 503 /
+{{- else}}
+{{- if $.HasCGI}}
+    SuexecUserGroup {{$.Username}} {{$.Username}}
+{{- end}}
+{{- template "folders" $}}
+{{- end}}
+</VirtualHost>
+{{- end}}
+{{- range .RedirectingPointers}}
+<VirtualHost {{$.Address}}:80>
+    ServerName {{.}}
+    ServerAlias www.{{.}}
+    ErrorLog {{$.LogsFolder}}/error.log
+    CustomLog {{$.LogsFolder}}/access.log combined
+{{- if $.IsSuspended}}
+    Redirect 503 /
+{{- else}}
+    Redirect 301 / http://{{$.Domain}}/
+{{- end}}
+</VirtualHost>
+{{- end}}
+{{/*
+The <Directory> blocks of the domain. Every site of the file gets them word for word: a block
+inside one site does not count for another.
+*/ -}}
+{{define "folders"}}
+    <Directory "{{.PublicFolder}}">
+        Options IncludesNOEXEC{{if .RunsCGIByExtension}} ExecCGI{{end}}
+        AllowOverride None
+        Require all granted
+        DirectoryIndex index.html index.shtml index.php
+        <FilesMatch "\.php$">
+            <If "-f %{REQUEST_FILENAME}">
+                SetHandler "proxy:unix:{{.PHPSocket}}|fcgi://localhost"
+            </If>
+        </FilesMatch>
+{{- range .Handlers}}
+        <FilesMatch "\.({{.Extensions}})$">
+            SetHandler {{.Handler}}
+        </FilesMatch>
+{{- end}}
+{{- range .MimeTypes}}
+        AddType {{.Type}} {{.Extensions}}
+{{- end}}
+{{- range .ErrorPageCodes}}
+        <If "-f '%{DOCUMENT_ROOT}/{{.}}.shtml'">
+            ErrorDocument {{.}} /{{.}}.shtml
+        </If>
+{{- end}}
+    </Directory>
+{{- range .ProtectedFolders}}
+    <Directory "{{.Folder}}">
+        AuthType Basic
+        AuthName "{{.Prompt}}"
+        AuthUserFile "{{.PasswordFile}}"
+        Require valid-user
+    </Directory>
+{{- end}}
+{{- end -}}
