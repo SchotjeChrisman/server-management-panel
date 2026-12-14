@@ -82,6 +82,21 @@ type Service struct {
 	sites       *sites.Service
 	rootService RootService
 	now         func() time.Time
+	// followRecords is what CallToFollowRecords was given; nil: nothing.
+	followRecords FollowRecords
+}
+
+// FollowRecords returns the steps that follow a change of a domain's records once the name server
+// has loaded them, in the same job; none when nothing is to follow. It is called once the rows
+// are written as changed. mailServersBefore are the targets of the domain's MX records before the
+// change, each a full name without its period.
+type FollowRecords func(ctx context.Context, domain sites.Domain, mailServersBefore []string) ([]sites.ZoneStep, error)
+
+// CallToFollowRecords has the service ask a function at every change of a domain's records. The
+// program hands it what has the mail follow the MX records; that package reads the zones, so the
+// zones cannot call it by name. It is set once, before the service is used.
+func (service *Service) CallToFollowRecords(follow FollowRecords) {
+	service.followRecords = follow
 }
 
 // New works on a database that holds the tables of Schema beside those of sites and ips. now is

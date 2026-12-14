@@ -13,6 +13,7 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/dnsrules"
 	"serverpanel/internal/sites"
+	"serverpanel/internal/steps"
 )
 
 // numberOf returns the number of the record of a zone that a delete request names it by.
@@ -397,5 +398,51 @@ func TestSummaries(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the summaries are\n%q, want\n%q", got, want)
+	}
+}
+
+// Rule: what CallToFollowRecords was given is asked with the domain and the targets of its MX
+// records before the change, and its steps come once the name server has loaded the zones, in the
+// same job. When one of them fails the records stay changed and the page says so; when the name
+// server does not take the zones, they do not run.
+func TestRecordChangeIsFollowedInTheSameJob(t *testing.T) {
+	fixture := newFixture(t)
+	alice := fixture.addDomain("alice", "alice.example.org")
+	var told []string
+	fixture.service.CallToFollowRecords(func(ctx context.Context, domain sites.Domain, mailServersBefore []string) ([]sites.ZoneStep, error) {
+		told = append(told, domain.Name+" before "+strings.Join(mailServersBefore, "+"))
+		return []sites.ZoneStep{{
+			Step:         steps.Step{Phrase: "Follow", Run: func(ctx context.Context) ([]string, error) { return fixture.rootService.answer("follow") }},
+			RefusalMeans: "The follower did not take it.",
+		}}, nil
+	})
+	fixture.forgetAsked()
+
+	if err := fixture.service.AddMXRecord(ctx, alice, "b.example.com.", "20", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(told, ", "); got != "alice.example.org before mail.alice.example.org" {
+		t.Errorf("what follows the records was told %q", got)
+	}
+	fixture.wantAsked("write alice.example.org of alice pointers= records=11", "reload", "follow")
+
+	fixture.rootService.failures["follow"] = refusal
+	records := fixture.records("alice.example.org")
+	err := fixture.service.AddMXRecord(ctx, alice, "c.example.com.", "30", nil)
+	var failed *sites.FailedError
+	if !errors.As(err, &failed) || failed.Reason != "The follower did not take it. The records are changed all the same." {
+		t.Errorf("a change whose follower failed answered %v", err)
+	}
+	if fixture.records("alice.example.org") == records {
+		t.Error("a change whose follower failed was put back")
+	}
+
+	fixture.forgetAsked()
+	fixture.rootService.failures = map[string]error{reloadNameServer: refusal}
+	if err := fixture.service.AddMXRecord(ctx, alice, "d.example.com.", "40", nil); err == nil {
+		t.Error("a change the name server did not take answered no error")
+	}
+	if asked := strings.Join(fixture.rootService.asked, ", "); strings.Contains(asked, "follow") {
+		t.Errorf("a change the name server did not take asked %q, want nothing followed", asked)
 	}
 }

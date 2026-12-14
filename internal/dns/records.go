@@ -179,6 +179,8 @@ func (service *Service) deleteRecords(ctx context.Context, domain sites.Domain, 
 // domain and its pointers as they would be then are checked as a whole, and a zone that breaks
 // a rule is refused at field. Then the rows are written with the next serial and the zones are
 // sent and loaded; when the name server does not take them, the rows and the serial go back.
+// Once it has taken them, the steps of what CallToFollowRecords was given follow them in the same
+// job; when one of those fails the records stay changed.
 func (service *Service) changeRecords(ctx context.Context, domain sites.Domain, field string, watcher steps.Watcher, change func(records []storedRecord) ([]storedRecord, error)) error {
 	return service.sites.RunAlone(ctx, func(ctx context.Context) error {
 		if err := service.checkStillFinished(ctx, domain); err != nil {
@@ -204,8 +206,26 @@ func (service *Service) changeRecords(ctx context.Context, domain sites.Domain, 
 		if err != nil {
 			return err
 		}
+		if service.followRecords != nil {
+			zoneChange.After, err = service.followRecords(ctx, domain, mailServersOf(before.records))
+			if err != nil {
+				return errors.Join(err, zoneChange.PutBack(ctx))
+			}
+			zoneChange.AfterFailed = " The records are changed all the same."
+		}
 		return sites.FollowZones(ctx, watcher, domain, zoneChange)
 	})
+}
+
+// mailServersOf returns the targets of the MX records at the domain itself among these records.
+func mailServersOf(records []storedRecord) []string {
+	var mailServers []string
+	for _, record := range records {
+		if isMXAtDomain(record.Record) {
+			mailServers = append(mailServers, record.Value)
+		}
+	}
+	return mailServers
 }
 
 // checkStillFinished checks, once the job holds the server, that the domain a page checked is
