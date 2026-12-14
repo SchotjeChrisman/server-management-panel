@@ -183,5 +183,5 @@ func TestDeletingADomainNamesItsNameServers(t *testing.T) {
 	alice := panel.aliceWithDomains("alice.example.org")
 	wantRedirect(t, panel.visitorAs("hostco").post(createNameServersPath, nameServerFields("alice.example.org", thirdIP, fourthIP)), nameServersPath+"?notice=name-servers-created")
 	question := alice.post(deleteDomainsPath, ticked("alice.example.org")).Body.String()
-	wantAll(t, question, "Deletes the domain with its site and every file in its folder, and its name servers ns1.alice.example.org and ns2.alice.example.org. This cannot be undone.")
+	wantAll(t, question, "Deletes the domain with its site, its mail and every file in its folder, and its name servers ns1.alice.example.org and ns2.alice.example.org. This cannot be undone.")
 }

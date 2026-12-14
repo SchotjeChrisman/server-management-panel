@@ -142,7 +142,8 @@ func TestCreateAccount(t *testing.T) {
 			}
 			wantAsked := "create newacc"
 			if form.role != accounts.RoleAdmin {
-				wantAsked += ", folders of newacc.example.org for newacc, pool of newacc.example.org, reload PHP, site of newacc.example.org on " + serverIP + ", reload the web server"
+				wantAsked += ", folders of newacc.example.org for newacc, pool of newacc.example.org, reload PHP, site of newacc.example.org on " + serverIP + ", reload the web server, " +
+					"write mail of newacc.example.org []"
 			}
 			if asked := panel.rootService.requests(); asked != wantAsked {
 				t.Errorf("the root service was asked %q, want one system user made, and for all but an admin its first domain", asked)

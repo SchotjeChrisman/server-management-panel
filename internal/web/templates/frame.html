@@ -168,6 +168,7 @@
       </section>
       <section class="pf-v6-c-page__main-section">
         <div class="pf-v6-c-page__main-body">
+          {{range .Notes}}<div class="panel-note">{{template "alert" .}}</div>{{end}}
           {{template "content" .}}
         </div>
       </section>

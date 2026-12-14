@@ -31,6 +31,7 @@ func (site *site) addPublicRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /sign-out", site.at(accounts.LevelUser, site.signOut))
 	mux.Handle("POST "+appearancePath, site.at(accounts.LevelUser, site.turnAppearance))
 	mux.HandleFunc("GET /signed-out", site.signedOut)
+	site.addLostPasswordRoutes(mux)
 }
 
 func (site *site) sendToHighestLevel(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
@@ -115,7 +116,7 @@ func (page FirstRun) withError(fieldError *accounts.FieldError) FirstRun {
 }
 
 func (site *site) signInForm(w http.ResponseWriter, r *http.Request) {
-	showPage(w, http.StatusOK, "sign-in", SignIn{})
+	showPage(w, http.StatusOK, "sign-in", SignIn{CanRecoverPassword: site.lostPassword.IsOn(), Notice: noticeOf(r)})
 }
 
 // What the sign-in pages say when a brake holds.
@@ -125,7 +126,10 @@ const (
 )
 
 func (site *site) signIn(w http.ResponseWriter, r *http.Request) {
-	page := SignIn{Username: r.PostFormValue(accounts.FieldUsername), KeepSignedIn: r.PostForm.Has(fieldKeepSignedIn)}
+	page := SignIn{
+		Username: r.PostFormValue(accounts.FieldUsername), KeepSignedIn: r.PostForm.Has(fieldKeepSignedIn),
+		CanRecoverPassword: site.lostPassword.IsOn(),
+	}
 	signedIn, pendingToken, err := site.sessions.SignIn(r.Context(), page.Username, r.PostFormValue(accounts.FieldPassword), page.KeepSignedIn, browserOf(r))
 	switch {
 	case errors.Is(err, signin.ErrWrongNameOrPassword):

@@ -51,6 +51,9 @@ type Page struct {
 	// for good, such as Stop on a job that runs; no Path: none.
 	DangerPost Link
 	Message    Alert // outcome of the last action, shown in the corner; no Title: none
+	// Notes are said above the content and hold for the whole page, such as why it can change
+	// nothing now; empty: none.
+	Notes []Alert
 
 	Content any // what the page's own "content" template reads
 }
@@ -69,6 +72,10 @@ type SignIn struct {
 	Username     string // as typed, shown again after a failed attempt
 	KeepSignedIn bool   // as ticked
 	Error        string // why signing in failed; empty on the first visit
+	// CanRecoverPassword says whether "Forgot your password?" is there.
+	CanRecoverPassword bool
+	// Notice is what the address asks the page to say, such as that a new password was saved.
+	Notice Alert
 }
 
 // The tick boxes of the sign-in pages.

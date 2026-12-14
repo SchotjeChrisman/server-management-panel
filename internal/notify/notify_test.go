@@ -170,6 +170,35 @@ func (fixture *fixture) run() {
 	})
 }
 
+// testMailbox stands in for the mail server: it notes every message as "to: subject: text".
+type testMailbox struct {
+	mutex sync.Mutex
+	got   []string
+	// refusal is what the mail server answers; nil: taken.
+	refusal error
+}
+
+// mailTo gives the service the stand-in mail server.
+func (fixture *fixture) mailTo() *testMailbox {
+	mailbox := &testMailbox{}
+	fixture.service.CallToMail(func(ctx context.Context, to, subject, text string) error {
+		mailbox.mutex.Lock()
+		defer mailbox.mutex.Unlock()
+		if mailbox.refusal != nil {
+			return mailbox.refusal
+		}
+		mailbox.got = append(mailbox.got, to+": "+subject+": "+text)
+		return nil
+	})
+	return mailbox
+}
+
+func (mailbox *testMailbox) received() []string {
+	mailbox.mutex.Lock()
+	defer mailbox.mutex.Unlock()
+	return append([]string(nil), mailbox.got...)
+}
+
 func webhookTo(address string) Settings {
 	return Settings{WebhookOn: true, WebhookAddress: address, NewDeviceSignIns: true}
 }
@@ -271,9 +300,9 @@ func TestSendTestGoesToTheSavedWebhook(t *testing.T) {
 	}
 
 	fixture.save("boss", Settings{WebhookOn: true, WebhookAddress: "https://hooks.example.net/server-panel"})
-	status, err := fixture.service.SendTest(ctx, boss)
-	if err != nil || status != http.StatusOK {
-		t.Fatalf("the test: status %d, %v", status, err)
+	outcome, err := fixture.service.SendTest(ctx, boss)
+	if err != nil || !outcome.WentToWebhook || outcome.WebhookErr != nil || outcome.Status != http.StatusOK || outcome.WentByMail {
+		t.Fatalf("the test: %+v, %v", outcome, err)
 	}
 	got := receiver.received()
 	if len(got) != 1 || got[0].path != "/server-panel" || got[0].title != "Test from the panel" || !strings.Contains(got[0].line, "boss") {
@@ -283,8 +312,8 @@ func TestSendTestGoesToTheSavedWebhook(t *testing.T) {
 	receiver.mutex.Lock()
 	receiver.status = http.StatusForbidden
 	receiver.mutex.Unlock()
-	if status, err := fixture.service.SendTest(ctx, boss); err != nil || status != http.StatusForbidden {
-		t.Errorf("a receiver that refuses: status %d, %v, want 403 and no error", status, err)
+	if outcome, err := fixture.service.SendTest(ctx, boss); err != nil || outcome.Status != http.StatusForbidden {
+		t.Errorf("a receiver that refuses: %+v, %v, want 403 and no error", outcome, err)
 	}
 }
 
@@ -292,8 +321,58 @@ func TestSendTestToAReceiverThatIsNotReached(t *testing.T) {
 	fixture := newFixture(t, PublicTransport())
 	// The name is one the reserved top-level domain "invalid" never resolves.
 	fixture.save("boss", Settings{WebhookOn: true, WebhookAddress: "https://hooks.invalid/server-panel"})
-	if _, err := fixture.service.SendTest(context.Background(), fixture.account("boss")); !errors.Is(err, ErrNotReached) {
-		t.Errorf("a receiver that cannot be reached: %v, want ErrNotReached", err)
+	outcome, err := fixture.service.SendTest(context.Background(), fixture.account("boss"))
+	if err != nil || !errors.Is(outcome.WebhookErr, ErrNotReached) {
+		t.Errorf("a receiver that cannot be reached: %+v, %v, want ErrNotReached", outcome, err)
+	}
+}
+
+func TestSendTestGoesByMailToTheAdminsOwnAddress(t *testing.T) {
+	receiver := newTestReceiver(t)
+	fixture := newFixture(t, receiver.transport())
+	mailbox := fixture.mailTo()
+	fixture.save("boss", Settings{EmailOn: true, WebhookOn: true, WebhookAddress: "https://hooks.example.net/server-panel"})
+
+	outcome, err := fixture.service.SendTest(context.Background(), fixture.account("boss"))
+
+	if err != nil || !outcome.WentByMail || outcome.MailErr != nil || !outcome.WentToWebhook {
+		t.Fatalf("the test: %+v, %v, want it mailed and sent to the webhook", outcome, err)
+	}
+	if got := mailbox.received(); len(got) != 1 || got[0] != "boss@example.com: Test from the panel: This is a test of the notifications of boss.\n" {
+		t.Errorf("mailed %q", got)
+	}
+}
+
+func TestSendTestByMailAloneAndAMailServerThatDoesNotTakeIt(t *testing.T) {
+	fixture := newFixture(t, PublicTransport())
+	mailbox := fixture.mailTo()
+	mailbox.refusal = errors.New("the mail server is not installed")
+
+	outcome, err := fixture.service.SendTest(context.Background(), fixture.account("boss"))
+
+	if err != nil || outcome.WentToWebhook || !outcome.WentByMail || outcome.MailErr == nil {
+		t.Errorf("the test: %+v, %v, want only a mail, not taken", outcome, err)
+	}
+}
+
+func TestSignInFromANewDeviceIsMailedToEveryAdminThatAskedForIt(t *testing.T) {
+	fixture := newFixture(t, PublicTransport())
+	mailbox := fixture.mailTo()
+	fixture.save("second", Settings{EmailOn: true})
+	fixture.save("third", Settings{NewDeviceSignIns: true})
+	fixture.addAccount("fourth", accounts.RoleAdmin)
+	if _, err := fixture.database.Exec("UPDATE accounts SET suspended = 1 WHERE username = 'fourth'"); err != nil {
+		t.Fatal(err)
+	}
+
+	fixture.service.SignedInFromNewDevice("second", "203.0.113.9:51234")
+	fixture.service.tellAdminsOfSignIn(context.Background(), <-fixture.service.queue)
+
+	// boss never saved the page and has the drawn ticks; second turned the tick off, third the
+	// e-mail; fourth is suspended; hostco is no admin.
+	got := mailbox.received()
+	if len(got) != 1 || !strings.HasPrefix(got[0], "boss@example.com: Sign-in from a new device: The admin second signed in") {
+		t.Errorf("mailed %q, want boss alone", got)
 	}
 }
 

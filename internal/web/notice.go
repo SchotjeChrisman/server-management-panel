@@ -29,6 +29,7 @@ const (
 	noticeTwoStepOff        = "two-step-off"
 
 	noticeAccountCreatedUnwelcomed = "account-created-without-welcome"
+	noticeAccountCreatedUnmailed   = "account-created-without-mail"
 	noticeWelcomeSaved             = "welcome-message-saved"
 	noticeWelcomeReset             = "welcome-message-reset"
 	noticeMessageSent              = "message-sent"
@@ -39,10 +40,11 @@ const (
 	noticeTicketStatusSaved        = "ticket-status-saved"
 	noticeTicketOptionsSaved       = "ticket-options-saved"
 
-	noticeSettingsSaved       = "settings-saved"
-	noticeSettingsSavedFTPNot = "settings-saved-ftp-not"
-	noticeTokenRevoked        = "token-revoked"
-	noticeNotificationsSaved  = "notifications-saved"
+	noticeSettingsSaved        = "settings-saved"
+	noticeSettingsSavedFTPNot  = "settings-saved-ftp-not"
+	noticeSettingsSavedMailNot = "settings-saved-mail-not"
+	noticeTokenRevoked         = "token-revoked"
+	noticeNotificationsSaved   = "notifications-saved"
 
 	noticeIPAdded       = "ip-added"
 	noticeIPsAssigned   = "ips-assigned"
@@ -105,6 +107,21 @@ const (
 	noticeDatabaseUserCreated     = "database-user-created"
 	noticeDatabasePasswordChanged = "database-password-changed"
 	noticeDatabaseUsersDeleted    = "database-users-deleted"
+
+	noticeMailboxSaved          = "mailbox-saved"
+	noticeMailboxesDeleted      = "mailboxes-deleted"
+	noticeCatchAllSaved         = "catch-all-saved"
+	noticeForwarderSaved        = "forwarder-saved"
+	noticeForwardersDeleted     = "forwarders-deleted"
+	noticeAutoresponderSaved    = "autoresponder-saved"
+	noticeAutorespondersDeleted = "autoresponders-deleted"
+	noticeVacationSaved         = "vacation-saved"
+	noticeVacationsDeleted      = "vacations-deleted"
+	noticeBlockAdded            = "block-added"
+	noticeBlocksDeleted         = "blocks-deleted"
+	noticeAdultFilterSaved      = "adult-filter-saved"
+
+	noticePasswordReset = "password-reset"
 )
 
 var notices = map[string]Alert{
@@ -122,6 +139,7 @@ var notices = map[string]Alert{
 	noticeTwoStepOff:        {Kind: Success, Title: "Two-step sign-in is off"},
 
 	noticeAccountCreatedUnwelcomed: {Kind: Warning, Title: "Account created", Text: welcomeNotStored},
+	noticeAccountCreatedUnmailed:   {Kind: Warning, Title: "Account created", Text: "The welcome message was not sent by e-mail. The log on the server says why."},
 	noticeWelcomeSaved:             {Kind: Success, Title: "Message saved", Text: "New accounts get this text from now on."},
 	noticeWelcomeReset:             {Kind: Success, Title: "Message reset", Text: "New accounts get the default text again."},
 	noticeMessageSent:              {Kind: Success, Title: "Message sent"},
@@ -132,10 +150,11 @@ var notices = map[string]Alert{
 	noticeTicketStatusSaved:        {Kind: Success, Title: "Status saved"},
 	noticeTicketOptionsSaved:       {Kind: Success, Title: "Ticket options saved"},
 
-	noticeSettingsSaved:       {Kind: Success, Title: "Settings saved"},
-	noticeSettingsSavedFTPNot: {Kind: Warning, Title: "Saved. The FTP server did not take the change; see Activity."},
-	noticeTokenRevoked:        {Kind: Success, Title: "Token revoked", Text: "A script that still sends it is refused from now on."},
-	noticeNotificationsSaved:  {Kind: Success, Title: "Notification settings saved"},
+	noticeSettingsSaved:        {Kind: Success, Title: "Settings saved"},
+	noticeSettingsSavedFTPNot:  {Kind: Warning, Title: "Saved. The FTP server did not take the change; see Activity."},
+	noticeSettingsSavedMailNot: {Kind: Warning, Title: "Saved. The mail server did not take the new hostname; see Activity."},
+	noticeTokenRevoked:         {Kind: Success, Title: "Token revoked", Text: "A script that still sends it is refused from now on."},
+	noticeNotificationsSaved:   {Kind: Success, Title: "Notification settings saved"},
 
 	noticeIPAdded:       {Kind: Success, Title: "Address added"},
 	noticeIPsAssigned:   {Kind: Success, Title: "Addresses assigned", Text: "The reseller can share them among its users or give one to a user."},
@@ -198,6 +217,21 @@ var notices = map[string]Alert{
 	noticeDatabaseUserCreated:     {Kind: Success, Title: "Database user created", Text: "It has every right on this database and signs in from this server."},
 	noticeDatabasePasswordChanged: {Kind: Success, Title: "Password changed", Text: "Programs that were signed in with the old one were disconnected."},
 	noticeDatabaseUsersDeleted:    {Kind: Success, Title: "Database users deleted", Text: "Programs that signed in with them stop working."},
+
+	noticeMailboxSaved:          {Kind: Success, Title: "Mail account saved"},
+	noticeMailboxesDeleted:      {Kind: Success, Title: "Mail accounts deleted", Text: "Their mail is gone with them."},
+	noticeCatchAllSaved:         {Kind: Success, Title: "Catch-all saved"},
+	noticeForwarderSaved:        {Kind: Success, Title: "Forwarder saved"},
+	noticeForwardersDeleted:     {Kind: Success, Title: "Forwarders deleted"},
+	noticeAutoresponderSaved:    {Kind: Success, Title: "Autoresponder saved"},
+	noticeAutorespondersDeleted: {Kind: Success, Title: "Autoresponders deleted"},
+	noticeVacationSaved:         {Kind: Success, Title: "Vacation message saved"},
+	noticeVacationsDeleted:      {Kind: Success, Title: "Vacation messages deleted"},
+	noticeBlockAdded:            {Kind: Success, Title: "Block added"},
+	noticeBlocksDeleted:         {Kind: Success, Title: "Blocks deleted"},
+	noticeAdultFilterSaved:      {Kind: Success, Title: "Adult filter saved"},
+
+	noticePasswordReset: {Kind: Success, Title: "Password saved", Text: "Sign in with the new password."},
 }
 
 // sendOnWithNotice answers a POST that worked: the browser goes on to the page at path, which

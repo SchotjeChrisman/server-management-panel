@@ -27,6 +27,8 @@ import (
 	"serverpanel/internal/files"
 	"serverpanel/internal/ftp"
 	"serverpanel/internal/ips"
+	"serverpanel/internal/lostpassword"
+	"serverpanel/internal/mail"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
 	"serverpanel/internal/perlmodules"
@@ -97,6 +99,28 @@ type fakeRootService struct {
 	// pools are the PHP pools as they were last written, by domain: "256/64/60 opcache=true
 	// errors=false", and behind it " extra=name:value+name:value" for a pool with extra lines.
 	pools map[string]string
+	// failWriteMail is what write_mail_domain answers, failMailPassword what set_mail_password
+	// does, failMailFolders what remove_mail_folders does and failMailUsage what read_mail_usage
+	// does; nil: done.
+	failWriteMail    error
+	failMailPassword error
+	failMailFolders  error
+	failMailUsage    error
+	// failMailText is what set_mail_text answers, failMailServer what write_mail_server does;
+	// nil: done.
+	failMailText   error
+	failMailServer error
+	// mailUsage is what read_mail_usage answers, by mailbox name. That operation changes nothing
+	// and is not written down.
+	mailUsage map[string]int64
+	// lastMail is the description write_mail_domain was last sent.
+	lastMail rootapi.MailDomainFields
+	// failSendMail is what send_mail answers, and whileMailIsSent runs while it is answered;
+	// nil: taken at once. sentMail holds what it took, as "to|subject|text". It is not written
+	// down with the other requests: what the panel mails comes beside them, some of it later.
+	failSendMail    error
+	whileMailIsSent func()
+	sentMail        []string
 
 	lock  sync.Mutex
 	asked []string // "create alice", "delete alice", in the order they came
@@ -436,6 +460,85 @@ func (fake *fakeRootService) ReadDatabases(ctx context.Context, fields rootapi.D
 	return answer, nil
 }
 
+// WriteMailDomain writes down the domain with its mailboxes as "name:size".
+func (fake *fakeRootService) WriteMailDomain(ctx context.Context, fields rootapi.MailDomainFields) ([]string, error) {
+	var mailboxes []string
+	for _, mailbox := range fields.Mailboxes {
+		mailboxes = append(mailboxes, fmt.Sprintf("%s:%d", mailbox.Name, mailbox.SizeMB))
+	}
+	fake.noteDown("write mail of " + fields.Domain + " [" + strings.Join(mailboxes, " ") + "]")
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	fake.lastMail = fields
+	return nil, fake.failWriteMail
+}
+
+func (fake *fakeRootService) WriteMailServer(ctx context.Context, fields rootapi.MailServerFields) ([]string, error) {
+	fake.noteDown("mail server " + fields.Hostname)
+	return nil, fake.failMailServer
+}
+
+func (fake *fakeRootService) RemoveMailDomain(ctx context.Context, fields rootapi.DomainFields) ([]string, error) {
+	fake.noteDown("remove mail of " + fields.Domain + " of " + fields.Username)
+	return nil, nil
+}
+
+func (fake *fakeRootService) LockMainMailbox(ctx context.Context, fields rootapi.LockMainMailboxFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("lock mailbox of %s locked=%t", fields.Username, fields.Locked))
+	return nil, nil
+}
+
+func (fake *fakeRootService) SetMailText(ctx context.Context, fields rootapi.MailTextFields) ([]string, error) {
+	fake.noteDown("write the " + fields.Kind + " text of " + fields.Name + " of " + fields.Domain)
+	return nil, fake.failMailText
+}
+
+func (fake *fakeRootService) SendMail(ctx context.Context, fields rootapi.MailMessageFields) ([]string, error) {
+	fake.lock.Lock()
+	whileSent, refusal := fake.whileMailIsSent, fake.failSendMail
+	fake.lock.Unlock()
+	if whileSent != nil {
+		whileSent()
+	}
+	if refusal != nil {
+		return nil, refusal
+	}
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	fake.sentMail = append(fake.sentMail, fields.To+"|"+fields.Subject+"|"+fields.Text)
+	return nil, nil
+}
+
+// mailSent returns what send_mail took so far.
+func (fake *fakeRootService) mailSent() []string {
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	return append([]string(nil), fake.sentMail...)
+}
+
+// lastMailWritten is the description write_mail_domain was last sent.
+func (fake *fakeRootService) lastMailWritten() rootapi.MailDomainFields {
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	return fake.lastMail
+}
+
+func (fake *fakeRootService) SetMailPassword(ctx context.Context, fields rootapi.MailPasswordFields) ([]string, error) {
+	fake.noteDown("set the mail password of " + fields.Mailbox + " of " + fields.Username)
+	return nil, fake.failMailPassword
+}
+
+func (fake *fakeRootService) RemoveMailFolders(ctx context.Context, fields rootapi.MailFoldersFields) ([]string, error) {
+	fake.noteDown("remove mail folders " + strings.Join(fields.Names, "+") + " of " + fields.Domain)
+	return nil, fake.failMailFolders
+}
+
+func (fake *fakeRootService) ReadMailUsage(ctx context.Context, fields rootapi.DomainFields) (rootapi.MailUsage, error) {
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	return rootapi.MailUsage{Bytes: fake.mailUsage}, fake.failMailUsage
+}
+
 // ftpRootService is the root service as the FTP accounts reach it: milestone 3's operations of
 // the stand-in, and the home folders for the welcome message.
 type ftpRootService struct {
@@ -547,7 +650,7 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema, mail.Schema, lostpassword.Schema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -564,6 +667,9 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 	ftpAccounts := ftp.New(database, store, domains, addresses, settingsStore, ftpRootService{rootService, home})
 	domains.UseFTP(ftpAccounts)
 	databaseService := databases.New(database, store, domains, rootService, now)
+	mailService := mail.New(database, store, domains, addresses, zones, settingsStore, rootService, now)
+	domains.UseMail(mailService)
+	zones.CallToFollowRecords(mailService.RecordsChanged)
 	service.CallToCheckDelete(databaseService.CheckRemovable)
 	service.CallBeforeDelete(func(ctx context.Context, username string) error {
 		if err := ftpAccounts.RemoveAllOf(ctx, username); err != nil {
@@ -578,7 +684,10 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		return databaseService.RemoveAllOf(ctx, username)
 	})
 	service.CallAfterChange(func(ctx context.Context, username string) error {
-		return errors.Join(domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username), databaseService.FollowAccount(ctx, username))
+		return errors.Join(
+			domains.WriteSitesOf(ctx, username), ftpAccounts.FollowAccount(ctx, username), databaseService.FollowAccount(ctx, username),
+			mailService.FollowAccount(ctx, username), ftpAccounts.EndProcessesOf(ctx, username),
+		)
 	})
 	if hostname != "" {
 		if err := settingsStore.SetHostname(ctx, hostname); err != nil {
@@ -592,11 +701,18 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		t.Fatal(err)
 	}
 	messageSystem := messages.New(database, store, now)
+	messageSystem.CallToMailCopies(mailService.Send, func() (string, string) {
+		hostname := settingsStore.Current().Text(settings.Hostname)
+		return hostname, "https://" + hostname + ":2222"
+	})
 	activityLog := activity.New(database, now)
 	tokens := apitokens.New(database, store, now)
 	webhooks := &testWebhooks{}
 	notifications := notify.New(database, settingsStore, notify.NewSender(webhooks))
-	sendUntilTheTestEnds(t, notifications)
+	notifications.CallToMail(mailService.Send)
+	runUntilTheTestEnds(t, notifications)
+	lostPasswords := lostpassword.New(database, store, settingsStore, service.ResetPassword, mailService.Send, now)
+	runUntilTheTestEnds(t, lostPasswords)
 	certificates := &fakeCertificates{}
 	siteLogs := sitelogs.Folder{Path: filepath.Join(folder, "site-logs"), Zone: serverZone}
 	perlFolder := filepath.Join(folder, "perl5")
@@ -616,6 +732,8 @@ func startTestPanel(t *testing.T, folder, hostname string, now func() time.Time)
 		Files:           files.New(home),
 		FTP:             ftpAccounts,
 		Databases:       databaseService,
+		Mail:            mailService,
+		LostPassword:    lostPasswords,
 		SiteLogs:        siteLogs,
 		PerlModules:     perlmodules.New([]string{perlFolder}, now),
 		API:             api.NewHandler(service, tokens, sessions, activityLog, now),
@@ -743,14 +861,14 @@ func (webhooks *testWebhooks) goTo(transport http.RoundTripper) {
 	webhooks.transport = transport
 }
 
-// sendUntilTheTestEnds runs the goroutine that sends the notifications of sign-ins, as
-// panel-web does, and ends it with the test.
-func sendUntilTheTestEnds(t *testing.T, notifications *notify.Service) {
+// runUntilTheTestEnds runs the goroutine of a part that sends later, the notifications of
+// sign-ins or the links of lost passwords, as panel-web does, and ends it with the test.
+func runUntilTheTestEnds(t *testing.T, runner interface{ Run(ctx context.Context) }) {
 	ctx, stop := context.WithCancel(context.Background())
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		notifications.Run(ctx)
+		runner.Run(ctx)
 	}()
 	t.Cleanup(func() {
 		stop()
@@ -1353,7 +1471,7 @@ func TestHomePages(t *testing.T) {
 	wantRedirect(t, asAlice.get("/"), "/user")
 	userHome := asAlice.get("/user").Body.String()
 	wantAll(t, userHome, userLink, "Signed in as alice · package "+userPackage, `href="/user/password"`,
-		"5000 MB", `<div class="pf-v6-c-description-list__text">25</div>`, "Unlimited")
+		"5000 MB", `<div class="pf-v6-c-description-list__text">0 of 25</div>`, "Unlimited")
 	wantNone(t, userHome, adminLink, resellerLink)
 }
 

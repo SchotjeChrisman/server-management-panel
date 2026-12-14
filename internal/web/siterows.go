@@ -33,7 +33,10 @@ type SiteRows struct {
 	// HasLabels says the boxes of the form have their labels above them. Without it the labels
 	// are for screen readers and the boxes say themselves what they take.
 	HasLabels bool
-	Table     Table
+	// Setting is a form of its own between the one that adds and the rows, such as the switch of
+	// the adult filter on Spam filters; no Action: none.
+	Setting Form
+	Table   Table
 	// Below is a sentence under the table; empty: none.
 	Below string
 	// DeletePath is where "Delete selected" posts the ticked rows.

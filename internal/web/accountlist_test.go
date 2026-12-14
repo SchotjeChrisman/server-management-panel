@@ -145,14 +145,18 @@ func TestSuspendTurnsTheMarkAround(t *testing.T) {
 	if panel.state() != before {
 		t.Error("a request without ticked rows changed what is stored")
 	}
-	// Accounts without domains have no sites to write, but every account has FTP: each one kept
-	// out has its FTP accounts locked and then its processes ended, the users of a suspended
-	// reseller with it, and each that is let in again has them unlocked. alice stays locked.
-	want := "lock ftp of alice locked=true, end processes of alice, " +
-		"lock ftp of hostco locked=true, lock ftp of alice locked=true, end processes of hostco, end processes of alice, " +
-		"lock ftp of webhaus locked=true, lock ftp of bobby locked=true, end processes of webhaus, end processes of bobby, " +
-		"lock ftp of hostco locked=false, lock ftp of alice locked=true, end processes of alice, " +
-		"lock ftp of carol locked=true, end processes of carol"
+	// Accounts without domains have no sites to write, but every account has FTP and its own
+	// mailbox: each one kept out has its FTP accounts and its mailbox locked and then its processes
+	// ended, the users of a suspended reseller with it, and each that is let in again has them
+	// unlocked. alice stays locked.
+	want := "lock ftp of alice locked=true, lock mailbox of alice locked=true, end processes of alice, " +
+		"lock ftp of hostco locked=true, lock ftp of alice locked=true, lock mailbox of hostco locked=true, lock mailbox of alice locked=true, " +
+		"end processes of hostco, end processes of alice, " +
+		"lock ftp of webhaus locked=true, lock ftp of bobby locked=true, lock mailbox of webhaus locked=true, lock mailbox of bobby locked=true, " +
+		"end processes of webhaus, end processes of bobby, " +
+		"lock ftp of hostco locked=false, lock ftp of alice locked=true, lock mailbox of hostco locked=false, lock mailbox of alice locked=true, " +
+		"end processes of alice, " +
+		"lock ftp of carol locked=true, lock mailbox of carol locked=true, end processes of carol"
 	if asked := panel.rootService.requests(); asked != want {
 		t.Errorf("suspending asked the root service\n%s, want\n%s", asked, want)
 	}

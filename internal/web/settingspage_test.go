@@ -164,6 +164,31 @@ func TestSavingTimeoutOrUploadSizeWritesTheFTPServer(t *testing.T) {
 	wantAll(t, boss.get("/admin/settings?notice=settings-saved-ftp-not").Body.String(), "Saved. The FTP server did not take the change; see Activity.")
 }
 
+// Rule: saving the server card with another hostname sends the mail servers write_mail_server
+// with it, as the save's one Activity entry with its step; a save that keeps the hostname does
+// not. When the mail server does not take it the hostname stays saved and the page says so.
+func TestSavingAnotherHostnameWritesTheMailServer(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	boss := panel.visitorAs("boss")
+
+	wantRedirect(t, boss.post("/admin/settings/server", serverCardFields(panelHostname)), "/admin/settings?notice=settings-saved")
+	wantRedirect(t, boss.post("/admin/settings/server", serverCardFields("panel.example.net")), "/admin/settings?notice=settings-saved")
+	if asked, want := panel.rootService.requests(), "log rotation keeping 3, log rotation keeping 3, mail server panel.example.net"; asked != want {
+		t.Errorf("the root service was asked\n%s, want\n%s", asked, want)
+	}
+	if entries := panel.logged(); entries[len(entries)-1] != did("Save Server settings", activity.ForServer, "boss") {
+		t.Errorf("the save is in Activity as %+v", entries[len(entries)-1])
+	}
+
+	panel.rootService.failMailServer = &rootapi.RefusedError{Reason: rootapi.CodeFailed}
+	wantRedirect(t, boss.post("/admin/settings/server", serverCardFields("mail.example.net")), "/admin/settings?notice=settings-saved-mail-not")
+	if got := settingsOf(panel, settings.Hostname); got != "mail.example.net" {
+		t.Errorf("after the mail server did not take it the hostname is %q, want it saved", got)
+	}
+	wantAll(t, boss.get("/admin/settings?notice=settings-saved-mail-not").Body.String(), "Saved. The mail server did not take the new hostname; see Activity.")
+}
+
 // Rule: a card with one field outside its rule is shown again with the reason under that field,
 // and none of its fields is stored.
 func TestRefusedSettingsCardStoresNothing(t *testing.T) {

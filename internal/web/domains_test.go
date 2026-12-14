@@ -102,14 +102,16 @@ func TestAddDomainPage(t *testing.T) {
 	}
 }
 
-// Rule: "Create" makes the domain a site on the account's address and leads back to the list.
+// Rule: "Create" makes the domain a site on the account's address, with its mail, and leads back
+// to the list.
 func TestAddDomain(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
 	alice := panel.aliceWithDomains()
 
 	wantRedirect(t, alice.post("/user/domains/add", domainFields("alice.example.org")), "/user/domains?notice=domain-added")
-	wantAsked := "folders of alice.example.org for alice, pool of alice.example.org, reload PHP, site of alice.example.org on " + fourthIP + ", reload the web server"
+	wantAsked := "folders of alice.example.org for alice, pool of alice.example.org, reload PHP, site of alice.example.org on " + fourthIP + ", reload the web server, " +
+		"write mail of alice.example.org []"
 	if asked := panel.rootService.requests(); asked != wantAsked {
 		t.Errorf("the root service was asked %q, want %q", asked, wantAsked)
 	}
@@ -217,15 +219,16 @@ func TestSuspendDomains(t *testing.T) {
 
 	wantRedirect(t, alice.post("/user/domains/suspend", nil), "/user/domains")
 	wantRedirect(t, alice.post("/user/domains/suspend", ticked("shop.example.org")), "/user/domains?notice=domains-suspended")
-	if since := panel.askedSince(asked); since != "site of shop.example.org on "+fourthIP+" suspended, reload the web server" {
-		t.Errorf("the root service was asked %q, want the suspended site written and loaded", since)
+	if since := panel.askedSince(asked); since != "site of shop.example.org on "+fourthIP+" suspended, reload the web server, write mail of shop.example.org []" {
+		t.Errorf("the root service was asked %q, want the suspended site written and loaded, and then its mail", since)
 	}
 	page := alice.get("/user/domains?notice=domains-suspended").Body.String()
 	wantAll(t, page, "Suspension changed", statusLabel("pf-m-green", "Active"), statusLabel("pf-m-yellow", "Suspended"))
 
 	asked = panel.rootService.requests()
 	wantRedirect(t, alice.post("/user/domains/suspend", ticked("alice.example.org", "shop.example.org")), "/user/domains?notice=domains-suspended")
-	want := "site of alice.example.org on " + fourthIP + " suspended, reload the web server, site of shop.example.org on " + fourthIP + ", reload the web server"
+	want := "site of alice.example.org on " + fourthIP + " suspended, reload the web server, write mail of alice.example.org [], " +
+		"site of shop.example.org on " + fourthIP + ", reload the web server, write mail of shop.example.org []"
 	if since := panel.askedSince(asked); since != want {
 		t.Errorf("the root service was asked %q, want %q", since, want)
 	}
@@ -297,7 +300,7 @@ func TestDeleteDomainsAsksForTheWord(t *testing.T) {
 		"Delete domain alice.example.org?",
 		`<form class="pf-v6-c-form" id="confirm-typed-form" method="post" action="/user/domains/delete">`,
 		`<input type="hidden" name="ticked" value="alice.example.org">`,
-		"Deletes the domain with its site and every file in its folder. This cannot be undone.",
+		"Deletes the domain with its site, its mail and every file in its folder. This cannot be undone.",
 		"Type alice.example.org to confirm",
 		`<input type="text" id="field-confirmation" name="confirmation" value="" autocomplete="off" required autofocus>`,
 		`<button class="pf-v6-c-button pf-m-danger" type="submit" form="confirm-typed-form">`, "Delete domain",
@@ -314,7 +317,7 @@ func TestDeleteDomainsAsksForTheWord(t *testing.T) {
 	wantStatus(t, several, http.StatusOK)
 	wantInOrder(t, several.Body.String(), typedConfirmDialog, "Delete 2 domains?",
 		`<input type="hidden" name="ticked" value="alice.example.org"><input type="hidden" name="ticked" value="shop.example.org">`,
-		"Deletes the 2 domains with their sites and every file in their folders. This cannot be undone.",
+		"Deletes the 2 domains with their sites, their mail and every file in their folders. This cannot be undone.",
 		"Type delete to confirm", "Delete domains")
 	nameOfOne := alice.post("/user/domains/delete", url.Values{"ticked": {"shop.example.org", "alice.example.org"}, "confirmation": {"alice.example.org"}})
 	wantStatus(t, nameOfOne, statusRefusedForm)
@@ -325,7 +328,8 @@ func TestDeleteDomainsAsksForTheWord(t *testing.T) {
 	}
 
 	wantRedirect(t, alice.post("/user/domains/delete", confirmedDelete("blog.example.org")), "/user/domains?notice=domains-deleted")
-	want := "remove all ftp of alice blog.example.org, remove the site of blog.example.org for alice, reload PHP, reload the web server, remove the folders of blog.example.org for alice"
+	want := "remove all ftp of alice blog.example.org, remove mail of blog.example.org of alice, remove the site of blog.example.org for alice, " +
+		"reload PHP, reload the web server, remove the folders of blog.example.org for alice"
 	if since := panel.askedSince(asked); since != want {
 		t.Errorf("the root service was asked %q, want %q", since, want)
 	}
@@ -350,12 +354,12 @@ func TestDeleteAccountsAsksForTheWord(t *testing.T) {
 		word   string
 		button string
 	}{
-		{"/admin/resellers", []string{"hostco"}, "Delete reseller hostco?", "Deletes the reseller, its 1 user and all their sites and databases. This cannot be undone.", "hostco", "Delete reseller"},
-		{"/admin/resellers", []string{"webhaus", "hostco"}, "Delete 2 resellers?", "Deletes the 2 resellers, their 2 users and all their sites and databases. This cannot be undone.", "delete", "Delete resellers"},
-		{"/admin/users", []string{"alice"}, "Delete user alice?", "Deletes the user and all its sites and databases. This cannot be undone.", "alice", "Delete user"},
-		{"/admin/users", []string{"alice", "bobby", "carol"}, "Delete 3 users?", "Deletes the 3 users and all their sites and databases. This cannot be undone.", "delete", "Delete users"},
-		{"/admin/admins", []string{"second"}, "Delete admin second?", "Deletes the admin and all its sites and databases. This cannot be undone.", "second", "Delete admin"},
-		{"/reseller/users", []string{"carol"}, "Delete user carol?", "Deletes the user and all its sites and databases. This cannot be undone.", "carol", "Delete user"},
+		{"/admin/resellers", []string{"hostco"}, "Delete reseller hostco?", "Deletes the reseller, its 1 user and all their sites, mail and databases. This cannot be undone.", "hostco", "Delete reseller"},
+		{"/admin/resellers", []string{"webhaus", "hostco"}, "Delete 2 resellers?", "Deletes the 2 resellers, their 2 users and all their sites, mail and databases. This cannot be undone.", "delete", "Delete resellers"},
+		{"/admin/users", []string{"alice"}, "Delete user alice?", "Deletes the user and all its sites, mail and databases. This cannot be undone.", "alice", "Delete user"},
+		{"/admin/users", []string{"alice", "bobby", "carol"}, "Delete 3 users?", "Deletes the 3 users and all their sites, mail and databases. This cannot be undone.", "delete", "Delete users"},
+		{"/admin/admins", []string{"second"}, "Delete admin second?", "Deletes the admin and all its sites, mail and databases. This cannot be undone.", "second", "Delete admin"},
+		{"/reseller/users", []string{"carol"}, "Delete user carol?", "Deletes the user and all its sites, mail and databases. This cannot be undone.", "carol", "Delete user"},
 	}
 	for _, test := range tests {
 		question := boss.post(test.path+"/delete", ticked(test.ticked...))
@@ -606,8 +610,9 @@ func TestHostnameOfASiteIsRefused(t *testing.T) {
 }
 
 // Rule: the server follows the account: a suspended account's sites answer as suspended, those
-// of a suspended reseller's users with it, then their FTP accounts are locked and their
-// processes ended; a deleted account's FTP accounts and sites go before the account.
+// of a suspended reseller's users with it, then their FTP accounts are locked, their own mailboxes
+// locked and their domains' mail written as suspended, and their processes ended; a deleted
+// account's FTP accounts, mail and sites go before the account.
 // The server's address stays in the IP manager while a domain exists.
 func TestAccountChangesReachTheSites(t *testing.T) {
 	t.Parallel()
@@ -618,13 +623,16 @@ func TestAccountChangesReachTheSites(t *testing.T) {
 	asked := panel.rootService.requests()
 	wantRedirect(t, boss.post("/admin/resellers/suspend", ticked("hostco")), "/admin/resellers?notice=accounts-suspended")
 	if since, want := panel.askedSince(asked), "site of alice.example.org on "+fourthIP+" suspended, reload the web server, "+
-		"lock ftp of hostco locked=true, lock ftp of alice locked=true, end processes of hostco, end processes of alice"; since != want {
+		"lock ftp of hostco locked=true, lock ftp of alice locked=true, "+
+		"lock mailbox of hostco locked=true, lock mailbox of alice locked=true, write mail of alice.example.org [], "+
+		"end processes of hostco, end processes of alice"; since != want {
 		t.Errorf("after the reseller was suspended the root service was asked %q, want the site of its user written as suspended", since)
 	}
 	asked = panel.rootService.requests()
 	wantRedirect(t, boss.post("/admin/resellers/suspend", ticked("hostco")), "/admin/resellers?notice=accounts-suspended")
 	if since, want := panel.askedSince(asked), "site of alice.example.org on "+fourthIP+", reload the web server, "+
-		"lock ftp of hostco locked=false, lock ftp of alice locked=false"; since != want {
+		"lock ftp of hostco locked=false, lock ftp of alice locked=false, "+
+		"lock mailbox of hostco locked=false, lock mailbox of alice locked=false, write mail of alice.example.org []"; since != want {
 		t.Errorf("after the reseller was unsuspended the root service was asked %q, want the site written as active", since)
 	}
 
@@ -635,8 +643,8 @@ func TestAccountChangesReachTheSites(t *testing.T) {
 
 	asked = panel.rootService.requests()
 	wantRedirect(t, boss.post("/admin/users/delete", confirmedDelete("alice")), "/admin/users?notice=accounts-deleted")
-	if since := panel.askedSince(asked); !strings.HasPrefix(since, "remove all ftp of alice, remove the site of alice.example.org for alice, reload PHP, reload the web server, ") || !strings.HasSuffix(since, "delete alice") {
-		t.Errorf("deleting the account asked the root service %q, want its FTP accounts and sites removed before its system user", since)
+	if since := panel.askedSince(asked); !strings.HasPrefix(since, "remove all ftp of alice, remove mail of alice.example.org of alice, remove the site of alice.example.org for alice, reload PHP, reload the web server, ") || !strings.HasSuffix(since, "delete alice") {
+		t.Errorf("deleting the account asked the root service %q, want its FTP accounts, mail and sites removed before its system user", since)
 	}
 	if rows := panel.rowsOf("domains"); rows != "" {
 		t.Errorf("the domains of the deleted account are still stored: %s", rows)

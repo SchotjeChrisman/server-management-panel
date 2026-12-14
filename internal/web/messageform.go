@@ -67,12 +67,12 @@ func refusedDraft(w http.ResponseWriter, err error) (fieldError *accounts.FieldE
 // Ticket options card.
 const fieldCopyEnabled = "copy_enabled"
 
-func copyAddressFields(copyTo messages.CopyAddress) []Field {
+func copyAddressFields(copyTo messages.CopyAddress, canSendMail bool) []Field {
 	return []Field{
 		{Kind: Checkbox, Name: fieldCopyEnabled, Label: "E-mail a copy of all messages to", Checked: copyTo.IsOn},
 		{
 			Kind: Text, Name: messages.FieldCopyAddress, Label: "E-mail address", Value: copyTo.Address, Autocomplete: "off",
-			Help: "Kept for later: the server cannot send e-mail yet.",
+			Help: mailHelp(copyTo.Address, canSendMail, "Kept for later: the server cannot send e-mail yet."),
 		},
 	}
 }

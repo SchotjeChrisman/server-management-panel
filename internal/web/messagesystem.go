@@ -203,7 +203,7 @@ func (pages messagePages) delete(w http.ResponseWriter, r *http.Request, actor a
 }
 
 func (pages messagePages) copyAddressForm(copyTo messages.CopyAddress) Form {
-	return Form{Action: pages.copyAddressPath(), Submit: "Save", Fields: copyAddressFields(copyTo)}
+	return Form{Action: pages.copyAddressPath(), Submit: "Save", Fields: copyAddressFields(copyTo, pages.site.mail.HasHostname())}
 }
 
 func (pages messagePages) saveCopyAddress(w http.ResponseWriter, r *http.Request, actor accounts.Account) {

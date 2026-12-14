@@ -17,7 +17,10 @@ type rowsPageTest struct {
 	row        url.Values // a form that adds a row
 	key        string     // the name a delete request calls that row
 	// site is what the stand-in root service notes behind the site once the row is there.
-	site         string
+	site string
+	// afterReload is what the stand-in notes once the web server has loaded the site: the mail
+	// of the domain, which a pointer shares.
+	afterReload  string
 	noticeAdded  string
 	noticeDelete string
 	whatAdds     string // the Activity entries for alice.example.org
@@ -38,24 +41,25 @@ func (test rowsPageTest) deletePath(domain string) string {
 
 var rowsPageTests = []rowsPageTest{
 	{
-		"subdomains", "create", url.Values{"subdomain": {"blog"}}, "blog", " with subdomains blog",
+		"subdomains", "create", url.Values{"subdomain": {"blog"}}, "blog", " with subdomains blog", "",
 		"subdomain-created", "subdomains-deleted", "Create subdomain blog.alice.example.org", "Delete subdomains of alice.example.org",
 	},
 	{
 		"pointers", "add", url.Values{"pointer": {"here.example.net"}, "alias": {"on"}}, "here.example.net", " with pointers here.example.net (alias)",
+		", write mail of alice.example.org []",
 		"pointer-added", "pointers-deleted", "Add pointer here.example.net to alice.example.org", "Delete pointers of alice.example.org",
 	},
 	{
 		"redirects", "add", url.Values{"path": {"/old-shop"}, "destination": {"https://www.example.net/"}, "code": {"302"}}, "/old-shop",
-		" with redirects /old-shop to https://www.example.net/ (302)",
+		" with redirects /old-shop to https://www.example.net/ (302)", "",
 		"redirect-added", "redirects-deleted", "Add redirect /old-shop to alice.example.org", "Delete redirects of alice.example.org",
 	},
 	{
-		"mime-types", "add", url.Values{"mime_type": {"text/x-example"}, "extensions": {"abc xyz"}}, "text/x-example", " with mime types text/x-example for abc xyz",
+		"mime-types", "add", url.Values{"mime_type": {"text/x-example"}, "extensions": {"abc xyz"}}, "text/x-example", " with mime types text/x-example for abc xyz", "",
 		"mime-type-added", "mime-types-deleted", "Add mime type text/x-example to alice.example.org", "Delete mime types of alice.example.org",
 	},
 	{
-		"handlers", "add", url.Values{"handler": {"server-parsed"}, "extensions": {"shtml"}}, "server-parsed", " with handlers server-parsed for shtml",
+		"handlers", "add", url.Values{"handler": {"server-parsed"}, "extensions": {"shtml"}}, "server-parsed", " with handlers server-parsed for shtml", "",
 		"handler-added", "handlers-deleted", "Add handler server-parsed to alice.example.org", "Delete handlers of alice.example.org",
 	},
 }
@@ -77,7 +81,7 @@ func TestRowsAreAddedAndDeleted(t *testing.T) {
 			page := test.path("alice.example.org")
 
 			wantRedirect(t, alice.post(test.addPath("alice.example.org"), test.row), page+"?notice="+test.noticeAdded)
-			if since := panel.askedSince(asked); !strings.HasSuffix(since, siteOfAlice+test.site+", reload the web server") {
+			if since := panel.askedSince(asked); !strings.HasSuffix(since, siteOfAlice+test.site+", reload the web server"+test.afterReload) {
 				t.Errorf("the root service was asked %q, want the site with the row written and loaded", since)
 			}
 			wantAll(t, alice.get(page).Body.String(), rowOf(test.key))
@@ -87,7 +91,7 @@ func TestRowsAreAddedAndDeleted(t *testing.T) {
 			asked = panel.rootService.requests()
 			wantRedirect(t, alice.post(test.deletePath("alice.example.org"), nil), page)
 			wantRedirect(t, alice.post(test.deletePath("alice.example.org"), ticked(test.key)), page+"?notice="+test.noticeDelete)
-			if since := panel.askedSince(asked); since != siteOfAlice+", reload the web server" {
+			if since := panel.askedSince(asked); since != siteOfAlice+", reload the web server"+test.afterReload {
 				t.Errorf("the root service was asked %q, want the site without the row written and loaded", since)
 			}
 			if panel.stateBesideActivity() != empty {

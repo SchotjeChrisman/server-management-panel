@@ -1,6 +1,6 @@
 // Package notify holds the notifications of admins: what each admin wants to be told and where,
-// and the webhook that tells it. Only the webhook sends yet, and only two things: a test, and a
-// sign-in to an admin account from a new device.
+// and the webhook and the e-mail that tell it. Only two things are sent yet: a test, and a sign-in
+// to an admin account from a new device.
 //
 // Where what is:
 //
@@ -42,8 +42,8 @@ CREATE TABLE notification_settings (
 // carries it.
 const FieldWebhookAddress = "webhook_address"
 
-// Settings is what one admin wants to be told, and where. All of it is stored; the e-mail switch
-// and the ticks about alerts and updates do nothing yet.
+// Settings is what one admin wants to be told, and where. All of it is stored; the ticks about
+// alerts and updates do nothing yet.
 type Settings struct {
 	EmailOn        bool
 	WebhookOn      bool
@@ -74,11 +74,16 @@ type notification struct {
 	line  string
 }
 
+// SendMail hands one message of the panel to the mail server.
+type SendMail func(ctx context.Context, to, subject, text string) error
+
 // Service keeps the settings and sends the notifications.
 type Service struct {
 	database *sql.DB
 	settings *settings.Store
 	sender   *Sender
+	// sendMail sends what goes by e-mail; nil until CallToMail, and then nothing goes by e-mail.
+	sendMail SendMail
 	// queue holds the notifications of sign-ins until Run sends them, so that no sign-in waits
 	// for a webhook.
 	queue chan notification
@@ -88,6 +93,11 @@ type Service struct {
 // are the panel's own, and sender does the sending.
 func New(database *sql.DB, settingsStore *settings.Store, sender *Sender) *Service {
 	return &Service{database: database, settings: settingsStore, sender: sender, queue: make(chan notification, queueLength)}
+}
+
+// CallToMail gives the service the way the panel's own mail leaves.
+func (service *Service) CallToMail(sendMail SendMail) {
+	service.sendMail = sendMail
 }
 
 const settingsColumns = `email_on, webhook_on, webhook_address, critical_alerts, warning_alerts, alert_over,
@@ -138,20 +148,47 @@ func (service *Service) Save(ctx context.Context, admin accounts.Account, typed 
 	return nil
 }
 
-// SendTest sends a test to the webhook an admin has saved and returns the status the receiver
-// answered with. It waits for that answer, inside the request that asked for the test. Without
-// a saved webhook that is on it answers with a *accounts.FieldError; a receiver that gives no
-// answer is ErrNotReached.
-func (service *Service) SendTest(ctx context.Context, admin accounts.Account) (status int, err error) {
+// TestOutcome is how a test went on each way it was sent.
+type TestOutcome struct {
+	// WentToWebhook says whether the webhook was on. Status is what its receiver answered, and
+	// WebhookErr is ErrNotReached when it gave no answer.
+	WentToWebhook bool
+	Status        int
+	WebhookErr    error
+	// WentByMail says whether the e-mail was on. MailErr says why the mail server did not take
+	// the message; nil: it did.
+	WentByMail bool
+	MailErr    error
+}
+
+// SendTest sends a test the ways an admin has saved: to its webhook and to its own address. It
+// waits for the answers, inside the request that asked for the test. With neither of them on it
+// answers with a *accounts.FieldError.
+func (service *Service) SendTest(ctx context.Context, admin accounts.Account) (TestOutcome, error) {
 	saved, err := service.Settings(ctx, admin)
 	if err != nil {
-		return 0, err
+		return TestOutcome{}, err
 	}
-	if !saved.WebhookOn {
-		return 0, &accounts.FieldError{Message: "Turn the webhook on and save its address first: a test goes to the saved settings."}
+	isByMail := saved.EmailOn && service.sendMail != nil
+	if !saved.WebhookOn && !isByMail {
+		return TestOutcome{}, &accounts.FieldError{Message: "Turn the e-mail or the webhook on and save first: a test goes to the saved settings."}
 	}
 	test := notification{title: "Test from the panel", line: "This is a test of the notifications of " + admin.Username + "."}
-	return service.sender.send(ctx, saved.WebhookAddress, test)
+	var outcome TestOutcome
+	if saved.WebhookOn {
+		outcome.WentToWebhook = true
+		outcome.Status, outcome.WebhookErr = service.sender.send(ctx, saved.WebhookAddress, test)
+	}
+	if isByMail {
+		outcome.WentByMail = true
+		outcome.MailErr = service.mail(ctx, admin.Email, test)
+	}
+	return outcome, nil
+}
+
+// mail sends a notification by e-mail, its title as the subject and its line as the text.
+func (service *Service) mail(ctx context.Context, to string, waiting notification) error {
+	return service.sendMail(ctx, to, waiting.title, waiting.line+"\n")
 }
 
 // SignedInFromNewDevice is told that an admin signed in from a browser that never signed in to
@@ -191,10 +228,12 @@ func (service *Service) Run(ctx context.Context) {
 	}
 }
 
-// tellAdminsOfSignIn sends one notification to every admin with that tick and the webhook on.
-// What is not delivered is written to the log, with the admin's name and not the address: the
-// address of a topic can be all that guards it.
+// tellAdminsOfSignIn sends one notification to every admin with that tick and the webhook on,
+// and mails it to every admin with that tick and the e-mail on. What is not delivered is written
+// to the log, with the admin's name and not the address: the address of a topic can be all that
+// guards it.
 func (service *Service) tellAdminsOfSignIn(ctx context.Context, waiting notification) {
+	service.mailAdminsOfSignIn(ctx, waiting)
 	receivers, err := service.signInReceivers(ctx)
 	if err != nil {
 		log.Printf("a notification was not sent: %v", err)
@@ -211,7 +250,37 @@ func (service *Service) tellAdminsOfSignIn(ctx context.Context, waiting notifica
 	}
 }
 
-// receiver is an admin's webhook.
+// mailAdminsOfSignIn mails one notification to every admin that wants it by e-mail.
+func (service *Service) mailAdminsOfSignIn(ctx context.Context, waiting notification) {
+	if service.sendMail == nil {
+		return
+	}
+	receivers, err := service.signInMailReceivers(ctx)
+	if err != nil {
+		log.Printf("a notification was not mailed: %v", err)
+		return
+	}
+	for _, receiver := range receivers {
+		if err := service.mail(ctx, receiver.address, waiting); err != nil {
+			log.Printf("the notification %q was not mailed to %s: %v", waiting.title, receiver.username, err)
+		}
+	}
+}
+
+// signInMailReceivers lists the addresses of the admins who want to be told of sign-ins from new
+// devices by e-mail: an admin who never saved the page has the settings it would see there.
+// An admin that cannot sign in is told nothing.
+func (service *Service) signInMailReceivers(ctx context.Context) ([]receiver, error) {
+	const query = `SELECT accounts.username, accounts.email FROM accounts
+		LEFT JOIN notification_settings ON notification_settings.username = accounts.username
+		WHERE accounts.role = 'admin' AND accounts.suspended = 0 AND accounts.not_finished = 0
+			AND COALESCE(notification_settings.email_on, ?) = 1
+			AND COALESCE(notification_settings.new_device_sign_ins, ?) = 1
+		ORDER BY accounts.username`
+	return service.receivers(ctx, query, settingsBeforeSaving.EmailOn, settingsBeforeSaving.NewDeviceSignIns)
+}
+
+// receiver is an admin's webhook or e-mail address.
 type receiver struct {
 	username string
 	address  string
@@ -220,7 +289,12 @@ type receiver struct {
 // signInReceivers lists the webhooks of the admins who want to be told of sign-ins from new devices.
 func (service *Service) signInReceivers(ctx context.Context) ([]receiver, error) {
 	const query = "SELECT username, webhook_address FROM notification_settings WHERE webhook_on = 1 AND new_device_sign_ins = 1 ORDER BY username"
-	rows, err := service.database.QueryContext(ctx, query)
+	return service.receivers(ctx, query)
+}
+
+// receivers lists the receivers a query of an admin's name and an address picks.
+func (service *Service) receivers(ctx context.Context, query string, values ...any) ([]receiver, error) {
+	rows, err := service.database.QueryContext(ctx, query, values...)
 	if err != nil {
 		return nil, fmt.Errorf("read who is told of sign-ins: %w", err)
 	}

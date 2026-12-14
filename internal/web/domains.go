@@ -247,7 +247,7 @@ func deleteDomainsQuestion(domains []sites.Domain, paired []string) TypedConfirm
 	}
 	question := TypedConfirm{
 		Title:    "Delete domain " + names[0] + "?",
-		Text:     "Deletes the domain with its site and every file in its folder" + pairsText(paired, true) + ". This cannot be undone.",
+		Text:     "Deletes the domain with its site, its mail and every file in its folder" + pairsText(paired, true) + ". This cannot be undone.",
 		Word:     accounts.ConfirmationWord(names),
 		Confirm:  "Delete domain",
 		PostsTo:  deleteDomainsPath,
@@ -256,7 +256,7 @@ func deleteDomainsQuestion(domains []sites.Domain, paired []string) TypedConfirm
 	}
 	if len(names) > 1 {
 		question.Title = "Delete " + counted(len(names), "domain") + "?"
-		question.Text = "Deletes the " + counted(len(names), "domain") + " with their sites and every file in their folders" + pairsText(paired, false) + ". This cannot be undone."
+		question.Text = "Deletes the " + counted(len(names), "domain") + " with their sites, their mail and every file in their folders" + pairsText(paired, false) + ". This cannot be undone."
 		question.Confirm += "s"
 	}
 	return question

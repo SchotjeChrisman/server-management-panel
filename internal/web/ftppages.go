@@ -60,21 +60,21 @@ func mainFTPAccountPathFrom(domain string) string {
 //	GET POST  /user/ftp/main                               the password of the one named after the user
 func (site *site) addFTPRoutes(mux *http.ServeMux) {
 	pages := domainPagesPath + ftpAccountsPage.segment
-	mux.Handle("GET "+pages, site.atFTPDomain(site.showFTPAccounts))
-	mux.Handle("GET "+pages+"/create", site.atFTPDomain(site.createFTPAccountForm))
-	mux.Handle("POST "+pages+"/create", site.atFTPDomain(site.createFTPAccount))
-	mux.Handle("GET "+pages+"/accounts/{local}", site.atFTPDomain(site.modifyFTPAccountForm))
-	mux.Handle("POST "+pages+"/accounts/{local}", site.atFTPDomain(site.modifyFTPAccount))
-	mux.Handle("POST "+pages+"/delete", site.atFTPDomain(site.deleteFTPAccounts))
-	mux.Handle("GET "+pages+"/anonymous", site.atFTPDomain(site.anonymousFTPForm))
-	mux.Handle("POST "+pages+"/anonymous", site.atFTPDomain(site.saveAnonymousFTP))
+	mux.Handle("GET "+pages, site.atFinishedDomain(site.showFTPAccounts))
+	mux.Handle("GET "+pages+"/create", site.atFinishedDomain(site.createFTPAccountForm))
+	mux.Handle("POST "+pages+"/create", site.atFinishedDomain(site.createFTPAccount))
+	mux.Handle("GET "+pages+"/accounts/{local}", site.atFinishedDomain(site.modifyFTPAccountForm))
+	mux.Handle("POST "+pages+"/accounts/{local}", site.atFinishedDomain(site.modifyFTPAccount))
+	mux.Handle("POST "+pages+"/delete", site.atFinishedDomain(site.deleteFTPAccounts))
+	mux.Handle("GET "+pages+"/anonymous", site.atFinishedDomain(site.anonymousFTPForm))
+	mux.Handle("POST "+pages+"/anonymous", site.atFinishedDomain(site.saveAnonymousFTP))
 	mux.Handle("GET "+mainFTPAccountPath, site.at(accounts.LevelUser, site.mainFTPAccountForm))
 	mux.Handle("POST "+mainFTPAccountPath, site.at(accounts.LevelUser, site.setMainFTPPassword))
 }
 
-// atFTPDomain guards a route of FTP accounts as atDomain does, and refuses a domain that is not
-// finished.
-func (site *site) atFTPDomain(handler domainHandler) http.Handler {
+// atFinishedDomain guards a route of FTP accounts or of the mail as atDomain does, and refuses a
+// domain that is not finished.
+func (site *site) atFinishedDomain(handler domainHandler) http.Handler {
 	return site.atDomain(func(w http.ResponseWriter, r *http.Request, actor accounts.Account, domain sites.Domain) {
 		if domain.NotFinished {
 			refuse(w)

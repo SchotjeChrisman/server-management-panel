@@ -17,6 +17,8 @@ const (
 	Switch = "switch"
 	// Radios are round buttons of which exactly one is chosen, each with a line under it.
 	Radios = "radios"
+	// Date is a box the browser offers a calendar for; it posts the day as 2006-01-02.
+	Date = "date"
 	// Sentence is a line of running text with its controls inside it, such as "Blacklist IPs
 	// after [10] failed sign-in attempts".
 	Sentence = "sentence"
@@ -53,7 +55,7 @@ func (form Form) ErrorAlert() Alert {
 // Field is the data of the template "field": one group of a form. Name must
 // be unique on the page, because the label finds its control by it.
 type Field struct {
-	Kind  string // Text, Password, Textarea, Select, Checkbox, Checkboxes, Switch, Radios or Sentence
+	Kind  string // Text, Password, Date, Textarea, Select, Checkbox, Checkboxes, Switch, Radios or Sentence
 	Name  string // the name the value is posted under; for Checkboxes only the group's id; a Sentence has none
 	Label string // inside a Sentence: the words before the control
 

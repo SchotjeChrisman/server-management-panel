@@ -35,7 +35,7 @@ func (step actingStep) request() *http.Request {
 
 func (step actingStep) path() string {
 	_, path, _ := strings.Cut(step.pattern, " ")
-	return strings.NewReplacer("{username}", step.in, "{name}", step.in, "{number}", step.in, "{domain}", step.in, "{code}", "404", "{local}", "web", "{database}", step.in, "{user}", "alice_report").Replace(path)
+	return strings.NewReplacer("{username}", step.in, "{name}", step.in, "{number}", step.in, "{domain}", step.in, "{code}", "404", "{local}", "web", "{database}", step.in, "{user}", "alice_report", "{mailbox}", "info", "{forwarder}", "sales", "{autoresponder}", "sales").Replace(path)
 }
 
 // Rule: every POST route done from an acting session leaves an Activity entry started by
@@ -114,6 +114,26 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/domains/{domain}/ftp/delete", in: "alice.example.org", fields: url.Values{"ticked": {"web"}}, what: "Delete FTP accounts of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/ftp/anonymous", in: "alice.example.org", fields: url.Values{"welcome": {""}}, what: "Save anonymous FTP settings of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/ftp/main", fields: url.Values{"password": {ftpPassword}}, what: "Modify FTP account alice", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/accounts/create", in: "alice.example.org", fields: mailboxFields("info", "0"), what: "Create mail account info@alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/accounts/{mailbox}", in: "alice.example.org", fields: url.Values{"size": {"20"}}, what: "Modify mail account info@alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/catch-all", in: "alice.example.org", fields: url.Values{"catch_all": {"ignore"}}, what: "Set catch-all of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/forwarders/create", in: "alice.example.org", fields: forwarderFields("sales", "a@example.net"), what: "Create forwarder sales@alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/forwarders/{forwarder}", in: "alice.example.org", fields: forwarderFields("", ":blackhole:"), what: "Modify forwarder sales@alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/forwarders/delete", in: "alice.example.org", fields: url.Values{"ticked": {"sales"}}, what: "Delete forwarders of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/autoresponders/create", in: "alice.example.org", fields: autoresponderFields("sales", "Away."), what: "Create autoresponder sales@alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/autoresponders/{autoresponder}", in: "alice.example.org", fields: autoresponderFields("", "Back."), what: "Modify autoresponder sales@alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/autoresponders/delete", in: "alice.example.org", fields: url.Values{"ticked": {"sales"}}, what: "Delete autoresponders of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/vacations/create", in: "alice.example.org", fields: vacationFields("info", "Away."), what: "Create vacation message for info@alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/vacations/{mailbox}", in: "alice.example.org", fields: vacationFields("", "Back."), what: "Modify vacation message for info@alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/vacations/delete", in: "alice.example.org", fields: url.Values{"ticked": {"info"}}, what: "Delete vacation messages of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/spam/blocks/create", in: "alice.example.org", fields: url.Values{"kind": {"word"}, "value": {"lottery"}}, what: "Add block to alice.example.org", doneFor: "alice"},
+		// The block is the first of the server, so its number is 1.
+		{pattern: "POST /user/domains/{domain}/mail/spam/blocks/delete", in: "alice.example.org", fields: url.Values{"ticked": {"1"}}, what: "Delete blocks of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/mail/spam/adult", in: "alice.example.org", fields: url.Values{"adult": {"on"}}, what: "Set adult filter of alice.example.org", doneFor: "alice"},
+		// The first delete asks for the word and changes nothing.
+		{pattern: "POST /user/domains/{domain}/mail/accounts/delete", in: "alice.example.org", fields: url.Values{"ticked": {"info"}}},
+		{pattern: "POST /user/domains/{domain}/mail/accounts/delete", in: "alice.example.org", fields: confirmedMailDelete("info"), what: "Delete mail accounts of alice.example.org", doneFor: "alice"},
+		{pattern: "POST /user/mail/main", fields: url.Values{"password": {mailPassword}, "domain": {"alice.example.org"}}, what: "Set password of the account's mailbox", doneFor: "alice"},
 		{pattern: "POST /user/databases/create", fields: databaseFields("shop", "shop"), what: "Create database alice_shop", doneFor: "alice"},
 		{pattern: "POST /user/databases/{database}/users/create", in: "alice_shop", fields: databaseUserFields("report"), what: "Create database user alice_report", doneFor: "alice"},
 		{pattern: "POST /user/databases/{database}/users/{user}/password", in: "alice_shop", fields: url.Values{"password": {newDatabasePassword}}, what: "Change password of database user alice_report", doneFor: "alice"},

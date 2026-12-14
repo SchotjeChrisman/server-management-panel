@@ -7,13 +7,16 @@ import (
 	"serverpanel/internal/accounts"
 )
 
+// fieldSendEmail is the tick "Send e-mail notification" of the create form.
+const fieldSendEmail = "send_email"
+
 func (pages accountPages) createForm(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	pages.showCreateForm(w, r, actor, http.StatusOK, accounts.NewAccount{}, firstDomain{}, nil)
+	pages.showCreateForm(w, r, actor, http.StatusOK, accounts.NewAccount{}, firstDomain{}, true, nil)
 }
 
 // showCreateForm shows the create form. After a refused request, typed and typedDomain hold
-// what was typed and fieldError what was wrong with it.
-func (pages accountPages) showCreateForm(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, typed accounts.NewAccount, typedDomain firstDomain, fieldError *accounts.FieldError) {
+// what was typed, wantsMail the tick, and fieldError what was wrong with it.
+func (pages accountPages) showCreateForm(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, typed accounts.NewAccount, typedDomain firstDomain, wantsMail bool, fieldError *accounts.FieldError) {
 	form := Form{
 		Action:  pages.create.Path,
 		Columns: 2,
@@ -41,6 +44,9 @@ func (pages accountPages) showCreateForm(w http.ResponseWriter, r *http.Request,
 		}
 		form.Fields = append(form.Fields, domainField(typedDomain.Domain), packageField("Package", typed.PackageName, packages), address)
 	}
+	form.Fields = append(form.Fields, Field{
+		Kind: Checkbox, Name: fieldSendEmail, Label: "Send e-mail notification", Checked: wantsMail, Help: welcomeMailHelp(pages.role),
+	})
 	if fieldError != nil {
 		form = form.withError(fieldError)
 	}
@@ -50,6 +56,17 @@ func (pages accountPages) showCreateForm(w http.ResponseWriter, r *http.Request,
 		Breadcrumb:  pages.aboveCreateForm(),
 		Content:     form,
 	})
+}
+
+// welcomeMailHelp is the help under the tick "Send e-mail notification", as drawn for each role.
+func welcomeMailHelp(role accounts.Role) string {
+	switch role {
+	case accounts.RoleAdmin:
+		return "Sends the account details to the new admin."
+	case accounts.RoleReseller:
+		return "Sends the account details to the reseller."
+	}
+	return "Sends the account details to the customer."
 }
 
 // aboveCreateForm is the breadcrumb of the create form.
@@ -78,10 +95,11 @@ func (pages accountPages) createAccount(w http.ResponseWriter, r *http.Request, 
 		PackageName: r.PostFormValue(accounts.FieldPackage),
 	}
 	typedDomain := pages.typedFirstDomain(r)
+	wantsMail := r.PostForm.Has(fieldSendEmail)
 	created, made, err := pages.createChecked(r.Context(), actor, typed, typedDomain)
 	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
-			pages.showCreateForm(w, r, actor, statusRefusedForm, typed, typedDomain, fieldError)
+			pages.showCreateForm(w, r, actor, statusRefusedForm, typed, typedDomain, wantsMail, fieldError)
 		}
 		return
 	}
@@ -89,16 +107,12 @@ func (pages accountPages) createAccount(w http.ResponseWriter, r *http.Request, 
 	if made.hasAddress {
 		made = pages.addFirstDomain(r, created, made)
 	}
-	wasWelcomed := pages.welcome(r, actor, created, made)
+	welcomed := pages.welcome(r, actor, created, made, wantsMail)
 	if pages.createIsUnderList {
-		notice := noticeAccountCreated
-		if !wasWelcomed {
-			notice = noticeAccountCreatedUnwelcomed
-		}
-		sendOnWithNotice(w, r, pages.list.Path, notice)
+		sendOnWithNotice(w, r, pages.list.Path, welcomed.notice())
 		return
 	}
-	pages.showCreated(w, r, actor, created, made, wasWelcomed)
+	pages.showCreated(w, r, actor, created, made, welcomed)
 }
 
 // createChecked creates the account after the whole form is checked: where the form also makes
@@ -144,9 +158,8 @@ type Created struct {
 }
 
 // showCreated answers a create form with what was done. The page has no address of its own.
-// made is what the account got beside itself, and wasWelcomed says whether the welcome message
-// reached the new account's Message system.
-func (pages accountPages) showCreated(w http.ResponseWriter, r *http.Request, actor accounts.Account, created accounts.Account, made madeWithAccount, wasWelcomed bool) {
+// made is what the account got beside itself, and welcomed what became of the welcome message.
+func (pages accountPages) showCreated(w http.ResponseWriter, r *http.Request, actor accounts.Account, created accounts.Account, made madeWithAccount, welcomed welcomeOutcome) {
 	steps := []string{
 		"System user " + created.Username + " created",
 		"Home folder /home/" + created.Username + " created",
@@ -154,10 +167,16 @@ func (pages accountPages) showCreated(w http.ResponseWriter, r *http.Request, ac
 	steps = append(steps, made.steps...)
 	steps = append(steps, "Package "+created.PackageName+" given")
 	warnings := made.warnings
-	if wasWelcomed {
+	if welcomed.wasStored {
 		steps = append(steps, "Welcome message put into the Message system of "+created.Username)
 	} else {
 		warnings = append(warnings, Alert{Kind: Warning, Title: "The welcome message was not stored", Text: welcomeNotStored})
+	}
+	switch {
+	case welcomed.wasMailed:
+		steps = append(steps, "Welcome message handed to the mail server for "+created.Email)
+	case welcomed.wantedMail:
+		warnings = append(warnings, Alert{Kind: Warning, Title: "The welcome message was not sent by e-mail", Text: welcomed.notMailedText()})
 	}
 	showInFrame(w, r, http.StatusOK, actor, pages.level, "account-created", Page{
 		Title:      pages.noun + " " + created.Username + " created",

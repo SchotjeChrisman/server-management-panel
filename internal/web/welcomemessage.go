@@ -1,6 +1,7 @@
 package web
 
 import (
+	"errors"
 	"log"
 	"net"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 	"strings"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/mail"
 	"serverpanel/internal/settings"
 	"serverpanel/internal/welcome"
 )
@@ -85,23 +87,69 @@ func (pages accountPages) resetWelcome(w http.ResponseWriter, r *http.Request, a
 	sendOnWithNotice(w, r, pages.welcomePath(), noticeWelcomeReset)
 }
 
-const welcomeNotStored = "The welcome message was not stored in the new account's Message system. The log on the server says why."
+const (
+	welcomeNotStored = "The welcome message was not stored in the new account's Message system. The log on the server says why."
+	welcomeNotMailed = "The mail server did not take the welcome message. The log on the server says why."
+	// welcomeCannotBeMailed is said while the server cannot send mail at all.
+	welcomeCannotBeMailed = "The server cannot send e-mail yet, so the welcome message was not mailed."
+)
+
+// welcomeOutcome is what became of the welcome message of a new account.
+type welcomeOutcome struct {
+	wasStored bool
+	// wantedMail is the tick "Send e-mail notification"; wasMailed says whether the mail server
+	// took the message, and cannotSend that the server cannot send mail at all.
+	wantedMail bool
+	wasMailed  bool
+	cannotSend bool
+}
+
+// notice is the notice of a create form that leads back to its list.
+func (welcomed welcomeOutcome) notice() string {
+	switch {
+	case !welcomed.wasStored:
+		return noticeAccountCreatedUnwelcomed
+	case welcomed.wantedMail && !welcomed.wasMailed:
+		return noticeAccountCreatedUnmailed
+	}
+	return noticeAccountCreated
+}
+
+func (welcomed welcomeOutcome) notMailedText() string {
+	if welcomed.cannotSend {
+		return welcomeCannotBeMailed
+	}
+	return welcomeNotMailed
+}
 
 // welcome puts the creator's welcome message, with the new account's details in it, into the
-// Message system of the account that was just created. made is the domain and the address the
-// account got. The account exists by now and stays whatever happens here, so a failure goes to
-// the log and the answer says that the message was not stored.
-func (pages accountPages) welcome(r *http.Request, actor, created accounts.Account, made madeWithAccount) (wasStored bool) {
+// Message system of the account that was just created, and with wantsMail also mails it to the
+// account's address. made is the domain and the address the account got. The account exists by
+// now and stays whatever happens here, so a failure goes to the log and the answer says what
+// did not happen.
+func (pages accountPages) welcome(r *http.Request, actor, created accounts.Account, made madeWithAccount, wantsMail bool) welcomeOutcome {
+	outcome := welcomeOutcome{wantedMail: wantsMail}
 	text, err := pages.site.welcome.Text(r.Context(), actor.Username, pages.role)
-	if err == nil {
-		filled := text.For(created, welcome.Details{PanelAddress: pages.site.panelAddress(r), Domain: made.domain, IP: made.address})
-		err = pages.site.messages.SendWelcome(r.Context(), actor, created, filled.Subject, filled.Message)
-	}
 	if err != nil {
 		log.Printf("the welcome message of %s was not stored: %v", created.Username, err)
-		return false
+		return outcome
 	}
-	return true
+	filled := text.For(created, welcome.Details{PanelAddress: pages.site.panelAddress(r), Domain: made.domain, IP: made.address})
+	if err := pages.site.messages.SendWelcome(r.Context(), actor, created, filled.Subject, filled.Message); err != nil {
+		log.Printf("the welcome message of %s was not stored: %v", created.Username, err)
+	} else {
+		outcome.wasStored = true
+	}
+	if !wantsMail {
+		return outcome
+	}
+	err = pages.site.mail.Send(r.Context(), created.Email, filled.Subject, filled.Message)
+	outcome.wasMailed = err == nil
+	outcome.cannotSend = errors.Is(err, mail.ErrCannotSend)
+	if err != nil {
+		log.Printf("the welcome message of %s was not mailed: %v", created.Username, err)
+	}
+	return outcome
 }
 
 // panelAddress is where an account signs in: the panel's hostname with the port this request

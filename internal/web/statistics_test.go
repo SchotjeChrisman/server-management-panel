@@ -53,6 +53,9 @@ func TestStatisticsPage(t *testing.T) {
 		`scope="col">Setting</th>`, `scope="col">alice.example.org</th>`, `scope="col">Whole account</th>`, `scope="col">Maximum usage</th>`,
 		cellOf("Setting", "Domains"), cellOf("alice.example.org", "-"), cellOf("Whole account", "2"), cellOf("Maximum usage", "3"),
 		cellOf("Setting", "Subdomains"), cellOf("alice.example.org", "2"), cellOf("Whole account", "3"), cellOf("Maximum usage", "10"),
+		cellOf("Setting", "E-mail accounts"), cellOf("alice.example.org", "1"), cellOf("Whole account", "1"), cellOf("Maximum usage", "25"),
+		cellOf("Setting", "E-mail forwarders"), cellOf("alice.example.org", "0"), cellOf("Whole account", "0"),
+		cellOf("Setting", "Autoresponders"), cellOf("alice.example.org", "0"), cellOf("Whole account", "0"),
 		cellOf("Setting", "MySQL databases"), cellOf("alice.example.org", "-"), cellOf("Whole account", "0"),
 		cellOf("Setting", "Domain pointers"), cellOf("alice.example.org", "0"), cellOf("Whole account", "1"), cellOf("Maximum usage", "Unlimited"),
 		cellOf("Setting", "FTP accounts"), cellOf("alice.example.org", "2"), cellOf("Whole account", "2"), cellOf("Maximum usage", "Unlimited"),
@@ -74,7 +77,7 @@ func TestStatisticsPage(t *testing.T) {
 		`<button class="pf-v6-c-button pf-m-secondary" type="submit">`, "Save",
 	)
 	// What the plan leaves out until its milestone, and Webalizer for good.
-	wantNone(t, page, "Webalizer", "Disk space", "Bandwidth", "E-mail accounts", "E-mail forwarders", "Mailing lists", "Autoresponders",
+	wantNone(t, page, "Webalizer", "Disk space", "Bandwidth", "Mailing lists",
 		"Over the bandwidth limit", "Where warnings about this account")
 
 	// The columns of the other domain count that domain; the account's are the same.
@@ -141,5 +144,5 @@ func TestUserHomeLeadsToPagesThatExist(t *testing.T) {
 	withDomain := panel.aliceWithDomains("alice.example.org")
 	// The folder of the site is there once the domain is made.
 	panel.home.put("alice", "domains/alice.example.org/public_html")
-	follow(withDomain, 16)
+	follow(withDomain, 22)
 }

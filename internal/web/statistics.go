@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/mailrules"
 	"serverpanel/internal/sites"
 )
 
@@ -83,6 +84,11 @@ func (site *site) showStatisticsWith(w http.ResponseWriter, r *http.Request, act
 		fail(w, err)
 		return
 	}
+	mailCounts, err := site.mail.CountsOf(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	nameServers, err := site.dns.NameServersOf(r.Context(), domain.Name)
 	if err != nil {
 		fail(w, err)
@@ -95,6 +101,9 @@ func (site *site) showStatisticsWith(w http.ResponseWriter, r *http.Request, act
 		Rows: []Row{
 			countedRow("Domains", notCounted, len(own), limits.Domains),
 			countedRow("Subdomains", strconv.Itoa(subdomains[domain.Name]), total(subdomains), limits.Subdomains),
+			countedRow("E-mail accounts", strconv.Itoa(mailCounts.Mailboxes.OfDomain(domain.Name)), mailCounts.Mailboxes.Whole(), limits.EmailAccounts),
+			countedRow("E-mail forwarders", strconv.Itoa(mailCounts.Forwarders.OfDomain(domain.Name)), mailCounts.Forwarders.Whole(), limits.Forwarders),
+			countedRow("Autoresponders", strconv.Itoa(mailCounts.Autoresponders.OfDomain(domain.Name)), mailCounts.Autoresponders.Whole(), limits.Autoresponders),
 			countedRow("MySQL databases", notCounted, databaseCount, limits.MySQLDatabases),
 			countedRow("Domain pointers", strconv.Itoa(pointers[domain.Name]), total(pointers), limits.DomainPointers),
 			countedRow("FTP accounts", strconv.Itoa(ftpCounts.OfDomain(domain.Name)), ftpCounts.Whole(), limits.FTPAccounts),
@@ -138,12 +147,16 @@ func switchRow(setting string, isOn bool) Row {
 }
 
 func ownEmailForm(domain, email string) Form {
+	help := "This account's e-mail address."
+	if email != "" && mailrules.CheckOutsideAddress(email) != nil {
+		help += " " + noMailToAddressText
+	}
 	return Form{
 		Action: ownEmailPath(domain),
 		Submit: "Save",
 		Fields: []Field{{
 			Kind: Text, Name: accounts.FieldEmail, Label: "E-mail", Value: email, Required: true, Autocomplete: "email",
-			Help: "This account's e-mail address.",
+			Help: help,
 		}},
 	}
 }

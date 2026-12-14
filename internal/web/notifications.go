@@ -1,10 +1,10 @@
 package web
 
 import (
-	"errors"
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/notify"
@@ -55,7 +55,7 @@ func (page Notifications) ErrorAlert() Alert {
 }
 
 // notificationsOf builds the page's form, holding these settings.
-func notificationsOf(admin accounts.Account, shown notify.Settings) Notifications {
+func notificationsOf(admin accounts.Account, shown notify.Settings, canSendMail bool) Notifications {
 	tick := func(name, label string, isTicked bool) Field {
 		return Field{Kind: Checkbox, Name: name, Label: label, Checked: isTicked}
 	}
@@ -63,7 +63,7 @@ func notificationsOf(admin accounts.Account, shown notify.Settings) Notification
 		Action:   notificationsPage.Path,
 		TestPath: testNotificationPath,
 		Where: []Field{
-			{Kind: Switch, Name: fieldEmailOn, Label: "Email to " + admin.Email, Checked: shown.EmailOn, Help: "The server cannot send e-mail yet."},
+			{Kind: Switch, Name: fieldEmailOn, Label: "Email to " + admin.Email, Checked: shown.EmailOn, Help: mailHelp(admin.Email, canSendMail, "The server cannot send e-mail yet.")},
 			{Kind: Switch, Name: fieldWebhookOn, Label: "Webhook", Checked: shown.WebhookOn},
 			{
 				Kind: Text, Name: notify.FieldWebhookAddress, Label: "Webhook address", Value: shown.WebhookAddress, Autocomplete: "off",
@@ -100,7 +100,7 @@ func (site *site) showStoredNotifications(w http.ResponseWriter, r *http.Request
 		answerServiceError(w, err)
 		return
 	}
-	page := notificationsOf(actor, stored)
+	page := notificationsOf(actor, stored, site.mail.HasHostname())
 	if refusal != nil {
 		page = page.withError(refusal)
 	}
@@ -129,31 +129,53 @@ func (site *site) saveNotifications(w http.ResponseWriter, r *http.Request, acto
 	}
 	if err := site.notifications.Save(r.Context(), actor, typed); err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
-			site.showNotificationsPage(w, r, actor, statusRefusedForm, notificationsOf(actor, typed).withError(fieldError), Alert{})
+			site.showNotificationsPage(w, r, actor, statusRefusedForm, notificationsOf(actor, typed, site.mail.HasHostname()).withError(fieldError), Alert{})
 		}
 		return
 	}
 	sendOnWithNotice(w, r, notificationsPage.Path, noticeNotificationsSaved)
 }
 
-// sendTestNotification sends a test to the webhook the admin has saved, waits for its answer
-// and shows the page with how it went in the corner.
+// sendTestNotification sends a test the ways the admin has saved, waits for their answers and
+// shows the page with how it went in the corner.
 func (site *site) sendTestNotification(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
-	status, err := site.notifications.SendTest(r.Context(), actor)
-	var message Alert
-	switch {
-	case errors.Is(err, notify.ErrNotReached):
-		log.Printf("the test notification of %s: %v", actor.Username, err)
-		message = Alert{Kind: Failure, Title: "Test not delivered", Text: "The receiver gave no answer. The log on the server says why."}
-	case err != nil:
+	outcome, err := site.notifications.SendTest(r.Context(), actor)
+	if err != nil {
 		if fieldError := errorForForm(w, err); fieldError != nil {
 			site.showStoredNotifications(w, r, actor, statusRefusedForm, fieldError, Alert{})
 		}
 		return
-	case notify.IsDelivered(status):
-		message = Alert{Kind: Success, Title: "Test delivered", Text: "The receiver answered " + strconv.Itoa(status) + "."}
-	default:
-		message = Alert{Kind: Failure, Title: "Test not delivered", Text: "The receiver answered " + strconv.Itoa(status) + "."}
 	}
-	site.showStoredNotifications(w, r, actor, http.StatusOK, nil, message)
+	site.showStoredNotifications(w, r, actor, http.StatusOK, nil, testMessage(actor, outcome))
+}
+
+// testMessage says how a test went: the webhook's answer first, then the mail's.
+func testMessage(actor accounts.Account, outcome notify.TestOutcome) Alert {
+	var sentences []string
+	isDelivered := true
+	if outcome.WentToWebhook {
+		switch {
+		case outcome.WebhookErr != nil:
+			log.Printf("the test notification of %s: %v", actor.Username, outcome.WebhookErr)
+			sentences = append(sentences, "The receiver gave no answer. The log on the server says why.")
+			isDelivered = false
+		default:
+			sentences = append(sentences, "The receiver answered "+strconv.Itoa(outcome.Status)+".")
+			isDelivered = notify.IsDelivered(outcome.Status)
+		}
+	}
+	if outcome.WentByMail {
+		if outcome.MailErr != nil {
+			log.Printf("the test notification of %s was not mailed: %v", actor.Username, outcome.MailErr)
+			sentences = append(sentences, "The mail server did not take the e-mail.")
+			isDelivered = false
+		} else {
+			sentences = append(sentences, "E-mail handed to the mail server.")
+		}
+	}
+	text := strings.Join(sentences, " ")
+	if !isDelivered {
+		return Alert{Kind: Failure, Title: "Test not delivered", Text: text}
+	}
+	return Alert{Kind: Success, Title: "Test delivered", Text: text}
 }

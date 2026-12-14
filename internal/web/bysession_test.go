@@ -220,6 +220,9 @@ type change struct {
 const (
 	done     = http.StatusSeeOther // carried out, and sent on to another page
 	doneHere = http.StatusOK       // carried out, and answered with a page
+	// sentHere is answered with a page, as doneHere is, but stores nothing: the test notification
+	// sends and keeps no trace. It is no status, so that no answer can be mistaken for it.
+	sentHere = -http.StatusOK
 )
 
 func byBothAdmins(status int) map[string]int {
@@ -349,8 +352,8 @@ func TestChangesBySession(t *testing.T) {
 		{"create an API token", "/admin/api-tokens/create", tokenFields("Deploy", "read", passwordOf("boss")), map[string]int{"boss": doneHere, "second": statusRefusedForm}},
 		{"revoke a token nobody has", "/admin/api-tokens/revoke", url.Values{"token": {"1"}}, nil},
 		{"save the notification settings", "/admin/notifications", webhookFields(bossWebhook), byBothAdmins(done)},
-		// Nobody has saved a webhook, which an admin is told.
-		{"send a test notification", "/admin/notifications/test", nil, byBothAdmins(statusRefusedForm)},
+		// An admin that never saved the page has the e-mail on, so the test goes by mail.
+		{"send a test notification", "/admin/notifications/test", nil, byBothAdmins(sentHere)},
 		// No ticket has these numbers, and no session a message.
 		{"reply to a ticket nobody sent", "/user/messages/1/reply", url.Values{"message": {"A reply."}}, nil},
 		{"reply to a ticket nobody sent, as a reseller", "/reseller/messages/1/reply", url.Values{"message": {"A reply."}}, nil},
@@ -368,6 +371,8 @@ func TestChangesBySession(t *testing.T) {
 				switch {
 				case session == noSession:
 					wantRedirect(t, visitor.post(change.path, change.fields), "/sign-in")
+				case isListed && want == sentHere:
+					wantStatus(t, visitor.post(change.path, change.fields), http.StatusOK)
 				case isListed && want < http.StatusBadRequest:
 					change.wantCarriedOut(t, session, want, before)
 					continue

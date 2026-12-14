@@ -156,7 +156,7 @@ func (pages supportPages) optionsForm(typed messages.OptionsForm) Form {
 			Help: `Text, not HTML: only <a href="https://...">words</a> becomes a link. People still see the link to the ticket system.`,
 		},
 	}
-	return Form{Action: pages.optionsPath(), Submit: "Save", Fields: append(fields, copyAddressFields(typed.Copy)...)}
+	return Form{Action: pages.optionsPath(), Submit: "Save", Fields: append(fields, copyAddressFields(typed.Copy, pages.site.mail.HasHostname())...)}
 }
 
 func (pages supportPages) saveOptions(w http.ResponseWriter, r *http.Request, actor accounts.Account) {

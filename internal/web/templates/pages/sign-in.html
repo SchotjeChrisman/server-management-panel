@@ -2,4 +2,8 @@
 {{template "bare" .}}
 {{define "title"}}Sign in{{end}}
 {{define "description"}}Use your panel username and password.{{end}}
-{{define "content"}}{{template "form" .Form}}{{end}}
+{{define "content"}}
+{{if .Notice.Title}}{{template "alert" .Notice}}{{end}}
+{{template "form" .Form}}
+{{if .CanRecoverPassword}}<p class="panel-under-form"><a href="/forgot-password">Forgot your password?</a></p>{{end}}
+{{end}}

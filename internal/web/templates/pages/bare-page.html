@@ -1,0 +1,8 @@
+{{/* A page without a level: a form, or a sentence alone, with links under it. Takes a BarePage. */}}
+{{template "bare" .}}
+{{define "title"}}{{.Title}}{{end}}
+{{define "description"}}{{.Description}}{{end}}
+{{define "content"}}
+{{if .Form}}{{template "form" .Form}}{{end}}
+{{range .Links}}<p class="panel-under-form"><a href="{{.Path}}">{{.Name}}</a></p>{{end}}
+{{end}}

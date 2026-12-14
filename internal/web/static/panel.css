@@ -39,6 +39,10 @@
   margin-block-start: var(--pf-t--global--spacer--md);
 }
 
+.panel-note {
+  margin-block-end: var(--pf-t--global--spacer--md);
+}
+
 /* A bare page: PatternFly's login page, but as one centred column with the
    name of the panel above the card, as drawn. PatternFly's own container
    would put the name beside the card on a wide window. */

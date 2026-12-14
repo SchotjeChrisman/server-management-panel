@@ -31,6 +31,7 @@ func (site *site) addUserRoutes(mux *http.ServeMux) {
 	site.addFTPRoutes(mux)
 	site.addDatabaseRoutes(mux)
 	site.addDatabaseUserRoutes(mux)
+	site.addMailRoutes(mux)
 	site.addErrorPageRoutes(mux)
 	site.addPHPSettingsRoutes(mux)
 	site.addStatisticsRoutes(mux)
@@ -78,9 +79,17 @@ func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []
 			perlModulesPage, {Name: phpSettingsTitle, Path: phpSettingsPath(domain)},
 		}
 	}
-	groups := []LinkGroup{{Title: "Your account", Links: own}}
+	var email []Link
+	if domain != "" && !chosen.NotFinished {
+		email = append(email, mailAccountsPage.link(domain), catchAllPage.link(domain), forwardersPage.link(domain),
+			autorespondersPage.link(domain), vacationsPage.link(domain), spamFiltersPage.link(domain))
+	}
 	if isZoneOpen {
-		groups = append(groups, LinkGroup{Title: "E-mail", Links: []Link{mxRecordsPage.link(domain)}})
+		email = append(email, mxRecordsPage.link(domain))
+	}
+	groups := []LinkGroup{{Title: "Your account", Links: own}}
+	if len(email) > 0 {
+		groups = append(groups, LinkGroup{Title: "E-mail", Links: email})
 	}
 	return append(groups, LinkGroup{Title: "Advanced tools", Links: advanced})
 }
@@ -122,6 +131,11 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 		fail(w, err)
 		return
 	}
+	mailCounts, err := site.mail.CountsOf(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
 	description := signedInAs(actor)
 	if domain != "" {
 		description += " · the pages below work on the chosen domain"
@@ -138,7 +152,7 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 			Figures: []Detail{
 				figure("Disk space", megabytesText(limits.DiskSpaceMB)),
 				figure("Bandwidth", megabytesText(limits.BandwidthMB)),
-				figure("E-mail accounts", limitText(limits.EmailAccounts)),
+				figure("E-mail accounts", usedOfLimit(mailCounts.Mailboxes.Whole(), limits.EmailAccounts)),
 				figure("FTP accounts", usedOfLimit(ftpCounts.Whole(), limits.FTPAccounts)),
 				figure("Databases", countAgainstLimit(databaseCount, limits.MySQLDatabases)),
 				figure("Subdomains", usedOfLimit(total(subdomainCounts), limits.Subdomains)),

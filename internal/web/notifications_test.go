@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"serverpanel/internal/notify"
+	"serverpanel/internal/rootapi"
 )
 
 // received is one POST a webhook receiver got.
@@ -92,7 +93,7 @@ func TestNotificationsPage(t *testing.T) {
 		`<form class="pf-v6-c-form" method="post" action="/admin/notifications">`,
 		// The two cards beside each other from PatternFly's md width on, under each other below it.
 		`<div class="pf-v6-l-grid pf-m-all-6-col-on-md pf-m-gutter">`,
-		"Where to send them", `role="switch" id="field-email_on" name="email_on" checked`, "Email to boss@example.com", "The server cannot send e-mail yet.",
+		"Where to send them", `role="switch" id="field-email_on" name="email_on" checked`, "Email to boss@example.com",
 		`role="switch" id="field-webhook_on" name="webhook_on">`, "Webhook",
 		`name="webhook_address" value=""`, "An https address that takes a POST, such as a topic of ntfy.",
 		"What to send",
@@ -105,7 +106,7 @@ func TestNotificationsPage(t *testing.T) {
 	typed := url.Values{"webhook_on": {"on"}, "webhook_address": {bossWebhook}, "security_updates": {"on"}, "alert_over": {"on"}}
 	wantRedirect(t, boss.post("/admin/notifications", typed), "/admin/notifications?notice=notifications-saved")
 	saved := boss.get("/admin/notifications?notice=notifications-saved").Body.String()
-	wantAll(t, saved, "Notification settings saved", `name="email_on" aria-describedby`, `name="webhook_on" checked`, `name="webhook_address" value="`+bossWebhook+`"`,
+	wantAll(t, saved, "Notification settings saved", `name="email_on">`, `name="webhook_on" checked`, `name="webhook_address" value="`+bossWebhook+`"`,
 		`name="critical_alerts">`, `name="warning_alerts">`, `name="alert_over" checked>`, `name="security_updates" checked>`, `name="new_device_sign_ins">`)
 
 	// Rule: each admin has its own settings.
@@ -160,17 +161,23 @@ func TestSendATestNotification(t *testing.T) {
 	receiver := newWebhookReceiver(http.StatusOK)
 	panel.webhooks.goTo(receiver)
 
-	// Without a saved webhook that is on there is nothing to test, whatever the form holds.
+	// The boss's own sign-in came from a new device. An admin who never saved the page gets the
+	// new-device mails under the drawn defaults, and the queue sends it whenever it gets to it,
+	// so the test waits for that mail before it saves anything and checks only what comes after.
+	panel.waitForMailTo("boss@example.com")
+	mailedBeforeSaving := len(panel.rootService.mailSent())
+
+	// With neither the e-mail nor the webhook saved on there is nothing to test, whatever the
+	// form holds.
+	wantRedirect(t, boss.post("/admin/notifications", url.Values{}), "/admin/notifications?notice=notifications-saved")
 	notSaved := boss.post("/admin/notifications/test", webhookFields(bossWebhook))
 	wantStatus(t, notSaved, statusRefusedForm)
-	wantAll(t, notSaved.Body.String(), formErrorMark, "Turn the webhook on and save its address first: a test goes to the saved settings.", `name="webhook_address" value=""`)
+	wantAll(t, notSaved.Body.String(), formErrorMark, "Turn the e-mail or the webhook on and save first: a test goes to the saved settings.", `name="webhook_address" value=""`)
 	if len(receiver.received()) != 0 {
 		t.Fatal("a test was sent to an address that was not saved")
 	}
 
-	// The boss's own sign-in above came from a new device, and its notification may still wait
-	// to be sent. Saved without the tick for new devices it goes to nobody, whenever it is
-	// sent, so the receiver gets the test alone.
+	// Saved without the tick for new devices, the receiver gets the test alone.
 	saved := webhookFields(bossWebhook)
 	saved.Del("new_device_sign_ins")
 	wantRedirect(t, boss.post("/admin/notifications", saved), "/admin/notifications?notice=notifications-saved")
@@ -197,6 +204,37 @@ func TestSendATestNotification(t *testing.T) {
 	if panel.state() != before {
 		t.Error("sending a test changed what is stored")
 	}
+	for _, mailed := range panel.rootService.mailSent()[mailedBeforeSaving:] {
+		if strings.HasPrefix(mailed, "boss@") {
+			t.Errorf("mailed %q to boss with the e-mail off", mailed)
+		}
+	}
+}
+
+// Rule: with the e-mail on, the test also goes to the admin's own address, and the answer says
+// whether the mail server took it.
+func TestSendATestNotificationByEmail(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	boss := panel.visitorAs("boss")
+	wantRedirect(t, boss.post("/admin/notifications", url.Values{"email_on": {"on"}}), "/admin/notifications?notice=notifications-saved")
+
+	mailed := boss.post("/admin/notifications/test", nil)
+	wantStatus(t, mailed, http.StatusOK)
+	wantAll(t, mailed.Body.String(), "Test delivered", "E-mail handed to the mail server.")
+	wantNone(t, mailed.Body.String(), "The receiver")
+	// The other admins may also have been mailed of boss's sign-in from a new device.
+	want := "boss@example.com|Test from the panel|This is a test of the notifications of boss.\n"
+	if got := panel.rootService.mailSent(); !slices.Contains(got, want) {
+		t.Errorf("mailed %q, want %q among it", got, want)
+	}
+
+	panel.rootService.lock.Lock()
+	panel.rootService.failSendMail = &rootapi.RefusedError{Reason: rootapi.CodeUnreachable}
+	panel.rootService.lock.Unlock()
+	notTaken := boss.post("/admin/notifications/test", nil)
+	wantStatus(t, notTaken, http.StatusOK)
+	wantAll(t, notTaken.Body.String(), "Test not delivered", "The mail server did not take the e-mail.")
 }
 
 // Rule: a sign-in of an admin from a new device goes to every admin with that tick and the

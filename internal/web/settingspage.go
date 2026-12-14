@@ -9,6 +9,7 @@ import (
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
 	"serverpanel/internal/settings"
+	"serverpanel/internal/steps"
 )
 
 // This file holds Administrator settings: two cards, each a form that saves all of its fields
@@ -273,8 +274,15 @@ func (site *site) saveSettings(card settings.Card) levelHandler {
 				fail(w, err)
 				return
 			}
-			if changesFTPServer(before, site.settings.Current()) && !site.writeFTPServer(r) {
+			after := site.settings.Current()
+			isFTPFollowing := !changesFTPServer(before, after) || site.followSave(r, site.ftp.WriteServer)
+			isMailFollowing := before.Text(settings.Hostname) == after.Text(settings.Hostname) || site.followSave(r, site.mail.WriteServer)
+			switch {
+			case !isFTPFollowing:
 				sendOnWithNotice(w, r, adminSettingsPage.Path, noticeSettingsSavedFTPNot)
+				return
+			case !isMailFollowing:
+				sendOnWithNotice(w, r, adminSettingsPage.Path, noticeSettingsSavedMailNot)
 				return
 			}
 		}
@@ -289,14 +297,15 @@ func changesFTPServer(before, after settings.Values) bool {
 		before.Number(settings.MaxUploadBytes) != after.Number(settings.MaxUploadBytes)
 }
 
-// writeFTPServer has the FTP server follow the saved settings, as the save's Activity entry with
-// its steps, and says whether it did. The settings stay saved when it did not, and the next
-// change of the FTP server or start of the panel sends them again.
-func (site *site) writeFTPServer(r *http.Request) bool {
+// followSave has a server follow the saved settings, the FTP server their Timeout and upload size
+// or the mail servers a new hostname, as the save's Activity entry with its steps, and says
+// whether it did. The settings stay saved when it did not, and the next change of that server or
+// start of the panel sends them again.
+func (site *site) followSave(r *http.Request, write func(ctx context.Context, watcher steps.Watcher) error) bool {
 	phrase := activityPhrases[r.Pattern].what
 	watcher := site.watchJobs(r, activity.ForServer, func(string) string { return phrase })
-	if err := site.ftp.WriteServer(r.Context(), watcher); err != nil {
-		log.Printf("the FTP server did not take the saved settings: %v", err)
+	if err := write(r.Context(), watcher); err != nil {
+		log.Printf("a server did not take the saved settings: %v", err)
 		return false
 	}
 	return true

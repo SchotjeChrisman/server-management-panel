@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/rootapi"
 )
 
 // welcomePages are the pages that edit a welcome message, one for each create form.
@@ -139,5 +140,74 @@ func TestAccountIsCreatedWithoutItsWelcomeMessage(t *testing.T) {
 			}
 			wantWaiting(t, panel, "newacc", 0)
 		})
+	}
+}
+
+// Rule: each create form has the tick "Send e-mail notification", ticked at first, with the
+// drawn help of its kind of account.
+func TestCreateFormHasTheTickThatMailsTheWelcomeMessage(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	helps := map[string]string{
+		"admin":    "Sends the account details to the new admin.",
+		"reseller": "Sends the account details to the reseller.",
+		"user":     "Sends the account details to the customer.",
+	}
+	for _, form := range createForms {
+		html := panel.visitorAs(form.session).get(form.path).Body.String()
+		wantInOrder(t, html, `name="send_email" checked`, "Send e-mail notification", helps[form.name])
+	}
+}
+
+// Rule: with the tick the welcome message, as the Message system has it, is also mailed to the
+// new account's address; without it nothing is mailed.
+func TestTheWelcomeMessageIsMailedWithTheTick(t *testing.T) {
+	t.Parallel()
+	for _, form := range createForms {
+		t.Run(form.name, func(t *testing.T) {
+			t.Parallel()
+			panel := newPopulatedPanel(t)
+			visitor := panel.visitorAs(form.session)
+
+			created := visitor.post(form.path, with(accountFields("newacc", form.ownPackage), "send_email", "on"))
+			if form.role == accounts.RoleAdmin {
+				wantRedirect(t, created, "/admin/admins?notice=account-created")
+			} else {
+				wantStatus(t, created, http.StatusOK)
+				wantAll(t, created.Body.String(), "Welcome message handed to the mail server for newacc@example.com")
+			}
+			mailed := panel.waitForMailTo("newacc@example.com")
+			if !strings.Contains(mailed, "|Your ") || !strings.Contains(mailed, "Username: newacc") || strings.Contains(mailed, passwordOf("newacc")) {
+				t.Errorf("mailed %q, want the filled default text without the password", mailed)
+			}
+
+			visitor.post(form.path, accountFields("newacd", form.ownPackage))
+			for _, mailed := range panel.rootService.mailSent() {
+				if strings.HasPrefix(mailed, "newacd@") {
+					t.Errorf("mailed %q without the tick", mailed)
+				}
+			}
+		})
+	}
+}
+
+// Rule: a welcome message the mail server does not take leaves the account as it is, and the
+// answer says so.
+func TestAWelcomeMessageThatIsNotMailedIsNamed(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	panel.rootService.lock.Lock()
+	panel.rootService.failSendMail = &rootapi.RefusedError{Reason: rootapi.CodeUnreachable}
+	panel.rootService.lock.Unlock()
+
+	created := panel.visitorAs("hostco").post("/reseller/users/create", with(accountFields("newacc", userPackage), "send_email", "on"))
+	wantStatus(t, created, http.StatusOK)
+	wantAll(t, created.Body.String(), "The welcome message was not sent by e-mail", "The server cannot send e-mail yet, so the welcome message was not mailed.",
+		"Welcome message put into the Message system of newacc")
+
+	listed := panel.visitorAs("boss").post("/admin/admins/create", with(accountFields("newadm", ""), "send_email", "on"))
+	wantRedirect(t, listed, "/admin/admins?notice=account-created-without-mail")
+	if !panel.canSignIn("newacc") || !panel.canSignIn("newadm") {
+		t.Error("an account whose welcome message was not mailed cannot sign in")
 	}
 }
