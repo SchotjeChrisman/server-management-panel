@@ -24,27 +24,33 @@ import (
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
+	"serverpanel/internal/alerts"
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/backups"
 	"serverpanel/internal/certificates"
 	"serverpanel/internal/certrules"
+	"serverpanel/internal/checks"
 	"serverpanel/internal/cronjobs"
 	"serverpanel/internal/databases"
 	"serverpanel/internal/deployments"
 	"serverpanel/internal/dns"
+	"serverpanel/internal/figures"
 	"serverpanel/internal/files"
 	"serverpanel/internal/firewall"
 	"serverpanel/internal/ftp"
 	"serverpanel/internal/gitservers"
 	"serverpanel/internal/ips"
+	"serverpanel/internal/logparse"
 	"serverpanel/internal/lostpassword"
 	"serverpanel/internal/mail"
+	"serverpanel/internal/mailqueue"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
 	"serverpanel/internal/osupdates"
 	"serverpanel/internal/panelupdate"
 	"serverpanel/internal/perlmodules"
+	"serverpanel/internal/processes"
 	"serverpanel/internal/releaserules"
 	"serverpanel/internal/releasesource"
 	"serverpanel/internal/rootapi"
@@ -118,6 +124,11 @@ type fakeRootService struct {
 	// databaseSizes are what read_databases answers for the databases it is asked about, by
 	// name; one that is not in it MariaDB does not have.
 	databaseSizes map[string]rootapi.DatabaseSize
+	// databaseStatus is what read_database_status answers, its queries without sizes and its
+	// sizes with them, or failDatabaseStatus; failStopQuery is what stop_database_query answers.
+	databaseStatus     rootapi.DatabaseStatus
+	failDatabaseStatus error
+	failStopQuery      error
 	// pools are the PHP pools as they were last written, by domain: "256/64/60 opcache=true
 	// errors=false", and behind it " extra=name:value+name:value" for a pool with extra lines.
 	pools map[string]string
@@ -560,6 +571,24 @@ func (fake *fakeRootService) CloseDatabaseDoors(ctx context.Context, fields root
 	return nil, nil
 }
 
+// ReadDatabaseStatus is not written down: 054 reads it for every showing, as a page may.
+func (fake *fakeRootService) ReadDatabaseStatus(ctx context.Context, fields rootapi.DatabaseStatusFields) (rootapi.DatabaseStatus, error) {
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	status := fake.databaseStatus
+	if fields.Sizes {
+		status.Queries, status.QueriesRunning = nil, 0
+	} else {
+		status.Sizes = nil
+	}
+	return status, fake.failDatabaseStatus
+}
+
+func (fake *fakeRootService) StopDatabaseQuery(ctx context.Context, fields rootapi.StopDatabaseQueryFields) ([]string, error) {
+	fake.noteDown(fmt.Sprintf("stop database query %d", fields.ID))
+	return []string{"KILL QUERY " + fmt.Sprint(fields.ID)}, fake.failStopQuery
+}
+
 func (fake *fakeRootService) ReadDatabases(ctx context.Context, fields rootapi.DatabasesFields) (rootapi.DatabaseSizes, error) {
 	fake.noteDown("read databases " + strings.Join(fields.Databases, "+") + " of " + fields.Username)
 	if fake.failReadDatabases != nil {
@@ -820,6 +849,17 @@ type testPanel struct {
 	// panelRoot stands in for the root service's operations of Panel updates.
 	panelRoot    *fakePanelRoot
 	panelUpdates *panelupdate.Service
+	// processesRoot stands in for the root service's read and stop of processes.
+	processesRoot *fakeProcessesRoot
+	// mailQueueRoot stands in for the root service's queue of mail and its two actions.
+	mailQueueRoot *fakeMailQueueRoot
+	// monitoredMachine is the machine's files the monitoring reads; a test puts into it what it
+	// wants read.
+	monitoredMachine fstest.MapFS
+	checks           *checks.Service
+	alerts           *alerts.Service
+	// serverCertificates keeps the certificates' rows and runs their jobs.
+	serverCertificates *certificates.Service
 }
 
 func newTestPanel(t *testing.T) *testPanel {
@@ -874,7 +914,7 @@ func startTestPanelWithReleases(t *testing.T, folder, hostname string, now func(
 	if err := accounts.UpgradeSchema(ctx, database, tableStatements...); err != nil {
 		t.Fatal(err)
 	}
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema, mail.Schema, lostpassword.Schema, sites.CertificateSchema, certificates.Schema, cronjobs.Schema, gitservers.Schema, deployments.Schema, apitokens.DeploySchema, backups.Schema, backups.DatabaseBackupsSchema, serverbackups.Schema, services.Schema, firewall.Schema, sshkeys.Schema, usage.Schema, panelupdate.Schema); err != nil {
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, ips.Schema, sites.Schema, activity.StepsSchema, dns.Schema, ftp.Schema, databases.Schema, mail.Schema, lostpassword.Schema, sites.CertificateSchema, certificates.Schema, cronjobs.Schema, gitservers.Schema, deployments.Schema, apitokens.DeploySchema, backups.Schema, backups.DatabaseBackupsSchema, serverbackups.Schema, services.Schema, firewall.Schema, sshkeys.Schema, usage.Schema, panelupdate.Schema, figures.Schema, services.UptimeSchema, settings.MonitoringSinceStep, firewall.MonitoringSchema, mail.SignInSchema, checks.Schema, alerts.Schema, alerts.SeedStatement(testProcessors)); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -964,7 +1004,7 @@ func startTestPanelWithReleases(t *testing.T, folder, hostname string, now func(
 	isTellingAdmins := func() bool { return settingsStore.Current().IsOn(settings.NotifyAdminsOfDownService) }
 	serverServices := services.New(database, servicesRoot, services.Machine{Files: testMachine, Processors: testProcessors}, isTellingAdmins, messageSystem.SendFromServerToAdmins, now)
 	firewallRoot := &fakeFirewallRoot{sshPorts: []int{22}}
-	serverFirewall := firewall.New(database, firewallRoot, settingsStore, testPanelPort, addressesOfTheServer, sessions.ForgetAddress, now)
+	serverFirewall := firewall.New(database, firewallRoot, settingsStore, testPanelPort, addressesOfTheServer, sessions.ForgetAddress, isUsernameOf(store), now)
 	updatesRoot := newFakeUpdatesRoot()
 	runFiles := fstest.MapFS{}
 	osUpdates := osupdates.New(updatesRoot, runFiles, now)
@@ -991,6 +1031,31 @@ func startTestPanelWithReleases(t *testing.T, folder, hostname string, now func(
 	service.CallOnSuspensionByPerson(usageCount.NoteSuspensionByPerson)
 	service.CallToCheckHandingOut(usageCount.CheckHandingOut)
 	diskGuard := api.DiskGuard{RouteAddsData: RouteAddsData, IsOverDiskLimit: usageCount.IsOverDiskLimit}
+	processesRoot := &fakeProcessesRoot{}
+	serverProcesses := processes.New(processesRoot, serverServices.Uptime, now)
+	monitoredMachine := fstest.MapFS{}
+	mailQueueRoot := &fakeMailQueueRoot{}
+	serverMail := mailqueue.New(mailQueueRoot, mailqueue.Reach{
+		Senders:     func(context.Context) (map[string]string, error) { return nil, nil },
+		SendMessage: messageSystem.SendFromServer,
+	})
+	serverFigures := figures.New(database, figures.Reach{
+		Machine:           monitoredMachine,
+		InterfaceCounters: func(context.Context) (figures.Counters, bool, error) { return figures.Counters{}, false, nil },
+		Processors:        testProcessors,
+		After:             time.After,
+		LookAtProcesses:   serverProcesses.LookAt,
+		VisitLogs:         func(context.Context) ([]figures.VisitLog, error) { return nil, nil },
+		WebWorkers: func(context.Context) (logparse.WebWorkers, error) {
+			return logparse.WebWorkers{}, errors.New("the test panel's web server has no status page")
+		},
+		ReadDatabaseStatus: databaseService.ReadServerFigures,
+	}, now)
+	siteChecks := checks.New(database, testCheckReach(domains), now)
+	t.Cleanup(siteChecks.Wait)
+	// The pages read alerts and rules; a test puts alerts in as the look would have opened them.
+	serverAlerts := alerts.New(database, alerts.Reach{}, now)
+	serverCertificates := certificates.New(database, rootService, settingsStore, domains, now, func() error { return nil })
 	panelRoot := &fakePanelRoot{rootVersion: testPanelVersion}
 	panelUpdates := panelupdate.New(database, panelRoot, activityLog, panelupdate.Reach{
 		Source:      source,
@@ -1034,49 +1099,61 @@ func startTestPanelWithReleases(t *testing.T, folder, hostname string, now func(
 		ServerLogs:      serverlogs.New(logRoot),
 		PanelUpdates:    panelUpdates,
 		Usage:           usageCount,
+		Figures:         serverFigures,
+		Processes:       serverProcesses,
+		MailQueue:       serverMail,
+		Checks:          siteChecks,
+		Alerts:          serverAlerts,
 		API:             api.NewHandler(service, tokens, sessions, activityLog, domains, deploymentService, diskGuard, now),
 		KeepCertificate: selfSigned.keepSelfSigned,
-		Certificates:    certificates.New(database, rootService, settingsStore, domains, now, func() error { return nil }),
+		Certificates:    serverCertificates,
 		Now:             now,
 		SetupCodePath:   setupCodePath,
 	})
 	return &testPanel{
-		t:               t,
-		database:        database,
-		handler:         handler,
-		store:           store,
-		service:         service,
-		messages:        messageSystem,
-		sessions:        sessions,
-		settings:        settingsStore,
-		activity:        activityLog,
-		tokens:          tokens,
-		notifications:   notifications,
-		ips:             addresses,
-		sites:           domains,
-		webhooks:        webhooks,
-		certificates:    selfSigned,
-		rootService:     rootService,
-		deployments:     deploymentService,
-		backups:         backupService,
-		backupRoot:      backupRoot,
-		backupDiskBytes: backupDiskBytes,
-		serverBackups:   serverBackups,
-		home:            home,
-		setupCodePath:   setupCodePath,
-		siteLogs:        siteLogs,
-		perlFolder:      perlFolder,
-		servicesRoot:    servicesRoot,
-		firewall:        serverFirewall,
-		firewallRoot:    firewallRoot,
-		sshRoot:         sshRoot,
-		updatesRoot:     updatesRoot,
-		runFiles:        runFiles,
-		osUpdates:       osUpdates,
-		logRoot:         logRoot,
-		usageRoot:       usageRoot,
-		panelRoot:       panelRoot,
-		panelUpdates:    panelUpdates,
+		t:                t,
+		database:         database,
+		handler:          handler,
+		store:            store,
+		service:          service,
+		messages:         messageSystem,
+		sessions:         sessions,
+		settings:         settingsStore,
+		activity:         activityLog,
+		tokens:           tokens,
+		notifications:    notifications,
+		ips:              addresses,
+		sites:            domains,
+		webhooks:         webhooks,
+		certificates:     selfSigned,
+		rootService:      rootService,
+		deployments:      deploymentService,
+		backups:          backupService,
+		backupRoot:       backupRoot,
+		backupDiskBytes:  backupDiskBytes,
+		serverBackups:    serverBackups,
+		home:             home,
+		setupCodePath:    setupCodePath,
+		siteLogs:         siteLogs,
+		perlFolder:       perlFolder,
+		servicesRoot:     servicesRoot,
+		firewall:         serverFirewall,
+		firewallRoot:     firewallRoot,
+		sshRoot:          sshRoot,
+		updatesRoot:      updatesRoot,
+		runFiles:         runFiles,
+		osUpdates:        osUpdates,
+		logRoot:          logRoot,
+		usageRoot:        usageRoot,
+		panelRoot:        panelRoot,
+		panelUpdates:     panelUpdates,
+		processesRoot:    processesRoot,
+		mailQueueRoot:    mailQueueRoot,
+		monitoredMachine: monitoredMachine,
+		checks:           siteChecks,
+		alerts:           serverAlerts,
+
+		serverCertificates: serverCertificates,
 	}
 }
 
@@ -1921,5 +1998,14 @@ func TestPagesFailWhenTheDatabaseIsGone(t *testing.T) {
 		}
 		wantAll(t, answer.Body.String(), "Something went wrong")
 		wantNone(t, answer.Body.String(), "sql", "database is closed", "pf-v6-c-masthead")
+	}
+}
+
+// isUsernameOf takes the usernames for the names of the test panel; the program also asks the FTP
+// accounts and the mailboxes.
+func isUsernameOf(store *accounts.Store) firewall.IsServerName {
+	return func(ctx context.Context, name string) (bool, error) {
+		_, found, err := store.Account(ctx, name)
+		return found, err
 	}
 }

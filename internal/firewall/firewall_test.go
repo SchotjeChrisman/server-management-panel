@@ -118,6 +118,9 @@ func (watched *watched) watch(what string) steps.Watcher {
 	return nil
 }
 
+// serverNames are the names of the server's accounts, FTP accounts and mailboxes in the tests.
+var serverNames = []string{"chris", "example", "web@example.com", "info@example.com"}
+
 // The address the requests of the tests come from, and the one the server carries.
 var (
 	requester     = netip.MustParseAddr("198.51.100.7")
@@ -141,7 +144,10 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { database.Close() })
-	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, settings.Schema, Schema); err != nil {
+	if _, err := accounts.NewStore(ctx, database); err != nil {
+		t.Fatal(err)
+	}
+	if err := accounts.UpgradeSchemaTo(ctx, database, accounts.SchemaVersion, settings.Schema, Schema, MonitoringSchema); err != nil {
 		t.Fatal(err)
 	}
 	settingsStore, err := settings.Open(ctx, database)
@@ -154,7 +160,8 @@ func newFixture(t *testing.T) *fixture {
 	}
 	serverAddresses := func(context.Context) ([]netip.Addr, error) { return []netip.Addr{serverAddress, serverIPv6}, nil }
 	forget := func(address netip.Addr) { fixture.forgotten = append(fixture.forgotten, address) }
-	fixture.service = New(database, fixture.root, settingsStore, panelPort, serverAddresses, forget, fixture.clock.now)
+	isServerName := func(_ context.Context, name string) (bool, error) { return slices.Contains(serverNames, name), nil }
+	fixture.service = New(database, fixture.root, settingsStore, panelPort, serverAddresses, forget, isServerName, fixture.clock.now)
 	fixture.service.lockWait = 50 * time.Millisecond
 	return fixture
 }
@@ -490,7 +497,7 @@ func TestNoBlockWhileTheFirewallIsOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	until := fixture.clock.now().Add(time.Hour)
-	if err := fixture.service.NotePanelFailure(ctx, netip.MustParseAddr("192.0.2.70"), fixture.clock.now(), until, fixture.watched.watch); err != nil {
+	if err := fixture.service.NotePanelFailure(ctx, netip.MustParseAddr("192.0.2.70"), "chris", fixture.clock.now(), until, fixture.watched.watch); err != nil {
 		t.Fatal(err)
 	}
 	if fixture.root.writes() != 0 || len(fixture.watched.phrases) != 0 {
@@ -530,7 +537,7 @@ func TestPanelFailuresBlockAndUnblockingForgets(t *testing.T) {
 	fixture.turnOn(t)
 	address := netip.MustParseAddr("192.0.2.80")
 	for range 2 {
-		if err := fixture.service.NotePanelFailure(ctx, address, fixture.clock.now(), time.Time{}, fixture.watched.watch); err != nil {
+		if err := fixture.service.NotePanelFailure(ctx, address, "chris", fixture.clock.now(), time.Time{}, fixture.watched.watch); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -538,7 +545,7 @@ func TestPanelFailuresBlockAndUnblockingForgets(t *testing.T) {
 		t.Fatal("a failure the brake did not refuse made a block")
 	}
 	until := fixture.clock.now().Add(time.Hour)
-	if err := fixture.service.NotePanelFailure(ctx, address, fixture.clock.now(), until, fixture.watched.watch); err != nil {
+	if err := fixture.service.NotePanelFailure(ctx, address, "chris", fixture.clock.now(), until, fixture.watched.watch); err != nil {
 		t.Fatal(err)
 	}
 	blocks := fixture.overview(t).Blocks
@@ -566,7 +573,7 @@ func TestFailuresNeverBlockTheServersOwnAddresses(t *testing.T) {
 	fixture.turnOn(t)
 	until := fixture.clock.now().Add(time.Hour)
 	for _, address := range []string{serverAddress.String(), "::ffff:" + serverAddress.String(), "2001:db8:aa::99", "127.0.0.1", "::1"} {
-		if err := fixture.service.NotePanelFailure(ctx, netip.MustParseAddr(address), fixture.clock.now(), until, fixture.watched.watch); err != nil {
+		if err := fixture.service.NotePanelFailure(ctx, netip.MustParseAddr(address), "chris", fixture.clock.now(), until, fixture.watched.watch); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -599,7 +606,7 @@ func TestTheCapOfBlocks(t *testing.T) {
 	if len(blocked) != carerules.MaxBlockedAddresses || slices.Contains(blocked, fillAddress(1)) || !slices.Contains(blocked, fillAddress(0)) || !slices.Contains(blocked, "192.0.2.150") {
 		t.Fatalf("after a block at the cap %d are blocked; 10.0.0.1 there: %v", len(blocked), slices.Contains(blocked, fillAddress(1)))
 	}
-	if err := fixture.service.NotePanelFailure(ctx, netip.MustParseAddr("192.0.2.151"), now, now.Add(time.Hour), fixture.watched.watch); err != nil {
+	if err := fixture.service.NotePanelFailure(ctx, netip.MustParseAddr("192.0.2.151"), "chris", now, now.Add(time.Hour), fixture.watched.watch); err != nil {
 		t.Fatal(err)
 	}
 	if blocked := fixture.blockedAddresses(t); slices.Contains(blocked, fillAddress(0)) || !slices.Contains(blocked, "192.0.2.151") {
@@ -618,7 +625,7 @@ func TestTheCapOfBlocks(t *testing.T) {
 		t.Errorf("block 1001 by hand: %v", err)
 	}
 	writes := fixture.root.writes()
-	if err := fixture.service.NotePanelFailure(ctx, netip.MustParseAddr("192.0.2.154"), now, now.Add(time.Hour), fixture.watched.watch); err != nil {
+	if err := fixture.service.NotePanelFailure(ctx, netip.MustParseAddr("192.0.2.154"), "chris", now, now.Add(time.Hour), fixture.watched.watch); err != nil {
 		t.Fatal(err)
 	}
 	if fixture.root.writes() != writes || slices.Contains(fixture.blockedAddresses(t), "192.0.2.154") {
@@ -654,11 +661,11 @@ func fillAddress(number int) string {
 func TestTheOldestFailureGoesPastTheCap(t *testing.T) {
 	fixture := newFixture(t)
 	const fill = `WITH RECURSIVE moments (moment) AS (SELECT 1 UNION ALL SELECT moment + 1 FROM moments WHERE moment < ?)
-		INSERT INTO sign_in_failures (service, address, moment) SELECT 'ftp', '192.0.2.1', moment FROM moments`
+		INSERT INTO sign_in_failures (service, address, moment, name, tries) SELECT 'ftp', '192.0.2.1', moment, '', 1 FROM moments`
 	if _, err := fixture.service.database.Exec(fill, carerules.MaxSignInFailures); err != nil {
 		t.Fatal(err)
 	}
-	if err := fixture.service.NotePanelFailure(ctx, netip.MustParseAddr("192.0.2.2"), fixture.clock.now(), time.Time{}, nil); err != nil {
+	if err := fixture.service.NotePanelFailure(ctx, netip.MustParseAddr("192.0.2.2"), "chris", fixture.clock.now(), time.Time{}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var count, oldest int64
@@ -674,7 +681,7 @@ func TestTheOldestFailureGoesPastTheCap(t *testing.T) {
 func TestOldFailuresGo(t *testing.T) {
 	fixture := newFixture(t)
 	oldestKept := fixture.clock.now().AddDate(0, 0, -carerules.SignInFailuresKeptDays)
-	const statement = "INSERT INTO sign_in_failures (service, address, moment) VALUES ('ftp', '192.0.2.1', ?), ('panel', '192.0.2.2', ?)"
+	const statement = "INSERT INTO sign_in_failures (service, address, moment, name, tries) VALUES ('ftp', '192.0.2.1', ?, '', 1), ('panel', '192.0.2.2', ?, '', 1)"
 	if _, err := fixture.service.database.Exec(statement, oldestKept.Unix()-1, oldestKept.Unix()); err != nil {
 		t.Fatal(err)
 	}

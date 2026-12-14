@@ -13,6 +13,34 @@
 </div>
 {{end}}
 
+{{/* "chart-card" takes a ChartCard: the title, the figure of now, and the chart of the period
+     with its top value at its top left and the peak under it, or in their place the sentence
+     that nothing was measured. The chart is markup in the page: no script, no style attribute;
+     its colours are panel.css's. A screen reader skips the top value: the chart's label names
+     the highest value. */}}
+{{define "chart-card"}}
+<div class="pf-v6-c-card">
+  <div class="pf-v6-c-card__title">
+    <h2 class="pf-v6-c-card__title-text">{{.Title}}</h2>
+  </div>
+  <div class="pf-v6-c-card__body">
+    {{if .Now}}<p class="panel-chart-figure">{{.Now}}</p>{{end}}
+    {{if .IsEmpty}}
+    <p class="panel-description">Nothing was measured in this period.</p>
+    {{else}}
+    <div class="panel-chart">
+      <span class="panel-chart-top" aria-hidden="true">{{.Top}}</span>
+<svg viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="{{.Label}}">
+<line x1="0" y1="120" x2="600" y2="120"/>
+{{range .Lines}}<polyline points="{{.}}"/>
+{{end}}</svg>
+    </div>
+    <p class="panel-chart-peak">{{.Peak}}</p>
+    {{end}}
+  </div>
+</div>
+{{end}}
+
 {{/* "last-result" takes a BackupResultCard: how the account's last long job ended, with its
      status. */}}
 {{define "last-result"}}

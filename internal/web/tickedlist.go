@@ -20,6 +20,8 @@ type TickedList struct {
 type PlainList struct {
 	Toolbar Toolbar
 	Table   Table
+	// Below is a sentence under the table; empty: none.
+	Below string
 }
 
 // The ids that tie the tick boxes, the buttons and the dialog of a ticked list together.

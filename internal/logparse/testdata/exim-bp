@@ -1,0 +1,25 @@
+ 0m   288 1xbrX5-0000000010w-0Xh5 <alice@panel.test>
+          anna@example.org
+        D carla@example.org
+          dora@example.org
+
+ 0m  1.5K 1xbrX5-0000000011L-0lHE <> *** frozen ***
+          nobody@panel.test
+
+25h   12M 1xbrX5-0000000012a-0aaa <a b> *** frozen ***>
+          x@example.org
+
+ 3d    1K 1xbrX5-0000000013b-0bbb <"x y"@example.org> *** frozen ***
+          y@example.org
+
+bogus line
+          z@example.org
+
+ 9m 2.5Q 1xbrX5-0000000014c-0ccc <q@example.org>
+          q@example.org
+
+ 9m  99 1xbrX5-0000000015d-0ddd q@example.org
+          r@example.org
+
+ 1h  100 1xbrX5-0000000016e-0eee <a@example.org>
+          b@example.org

@@ -28,9 +28,9 @@ func writeHTML(w http.ResponseWriter, status int, html []byte) {
 
 // showInFrame answers with a page inside the frame. It fills in what the frame shows: who is
 // signed in and who works in that session, the levels that account has, the level this page
-// belongs to, the appearance the account chose, how much waits for the account, and the notice
-// the address asks for when the page has no message of its own. r is the request as its level
-// guard handed it on.
+// belongs to, the appearance the account chose, how much waits for the account, an admin's bell,
+// and the notice the address asks for when the page has no message of its own. r is the request
+// as its level guard handed it on.
 func showInFrame(w http.ResponseWriter, r *http.Request, status int, actor accounts.Account, level accounts.Level, name string, page Page) {
 	waiting, err := waitingFor(r)
 	if err != nil {
@@ -38,6 +38,10 @@ func showInFrame(w http.ResponseWriter, r *http.Request, status int, actor accou
 		return
 	}
 	page.Waiting = waitingText(waiting)
+	if page.Bell, err = bellFor(r); err != nil {
+		fail(w, err)
+		return
+	}
 	page.MessagesPath = messageSystemPath(highestLevel(actor))
 	page.Username = actor.Username
 	page.ActingFor = sessionOf(r).ActingFor

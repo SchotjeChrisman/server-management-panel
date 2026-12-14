@@ -14,7 +14,7 @@
       {{template "card-start" "What to send"}}
       <div class="panel-fields panel-ticks">
         {{range .Content.What}}{{template "field" .}}{{end}}
-        <p class="panel-description">Alert rules decides what becomes an alert.</p>
+        <p class="panel-description"><a href="{{.Content.RulesPage.Path}}">{{.Content.RulesPage.Name}}</a> decides what becomes an alert.</p>
       </div>
       {{template "card-end"}}
     </div>

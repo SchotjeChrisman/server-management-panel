@@ -87,6 +87,18 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 	site.addServerLogRoutes(mux)
 	site.addPanelUpdatesRoutes(mux)
 	site.addUsageRoutes(mux)
+	site.addMonitoringRoutes(mux)
+	site.addProcessesRoutes(mux)
+	site.addUsageByAccountRoutes(mux)
+	site.addServerStatusRoutes(mux)
+	site.addMailQueueRoutes(mux)
+	site.addDiskUsageRoutes(mux)
+	site.addServiceUptimeRoutes(mux)
+	site.addSignInAttemptsRoutes(mux)
+	site.addSiteCheckRoutes(mux)
+	site.addAlertRoutes(mux)
+	site.addAlertRuleRoutes(mux)
+	site.addCertificatesRoutes(mux)
 }
 
 func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
@@ -128,6 +140,12 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 	if updates, isKnown := site.updatesFigure(r); isKnown {
 		figures = append(figures, updates)
 	}
+	bell, err := site.alerts.Bell(r.Context())
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	figures = append(figures, figure("Open alerts", strconv.Itoa(bell.OpenCount)))
 	showInFrame(w, r, http.StatusOK, actor, accounts.LevelAdmin, "level-home", Page{
 		Title:       AdminLevel.Name,
 		Description: signedInAs(actor),
@@ -145,6 +163,14 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 				{
 					Title: "Server care",
 					Links: []Link{firewallPage, updatesPage, sshKeysPage, phpVersionsPage, backupsPage, serverLogsPage},
+				},
+				{
+					Title: "Monitoring",
+					Links: []Link{
+						monitoringPage, alertsPage, alertRulesPage, siteChecksPage, serviceUptimePage, resourceHistoryPage, processesPage,
+						diskUsagePage, usageByAccountPage, webServerPage, databaseServerPage, mailQueuePage, signInAttemptsPage,
+						certificatesPage,
+					},
 				},
 				{
 					Title: "Activity and automation",

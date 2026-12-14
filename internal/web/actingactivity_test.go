@@ -115,6 +115,12 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/domains/{domain}/handlers/delete", in: "alice.example.org", fields: url.Values{"ticked": {"server-parsed"}}, what: "Delete handlers of alice.example.org", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/cron-jobs/add", in: "alice.example.org", fields: cronJobFields("0", "date"), what: "Add a cron job", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/cron-jobs/delete", in: "alice.example.org", fields: url.Values{"ticked": {"1"}}, what: "Delete cron jobs", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/monitoring/checks/add", in: "alice.example.org", fields: checkFormFields("Home", "https://alice.example.org/"), what: "Add check Home", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/monitoring/checks/{number}/edit", in: "alice.example.org", number: "1", fields: checkFormFields("Home page", "https://alice.example.org/"), what: "Change check Home page", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/monitoring/checks/test", in: "alice.example.org", fields: checkFormFields("", "https://alice.example.org/")},
+		{pattern: "POST /user/domains/{domain}/monitoring/checks/pause", in: "alice.example.org", fields: url.Values{"check": {"1"}}, what: "Pause check Home page", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/monitoring/checks/delete", in: "alice.example.org", fields: url.Values{"check": {"1"}}, what: "Delete check Home page", doneFor: "alice"},
+		{pattern: "POST /user/domains/{domain}/monitoring/mail", in: "alice.example.org", what: "Turn the mail of the checks off", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/protected-directories/protect", in: "alice.example.org", fields: url.Values{"path": {"members"}, "protect": {"on"}, "prompt": {"Members only"}, "user": {"betauser"}, "password": {"a long password"}}, what: "Protect /domains/alice.example.org/public_html/members", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/protected-directories/users/delete", in: "alice.example.org", fields: url.Values{"path": {"members"}, "ticked": {"betauser"}}, what: "Delete users of /domains/alice.example.org/public_html/members", doneFor: "alice"},
 		{pattern: "POST /user/domains/{domain}/protected-directories/protect", in: "alice.example.org", fields: url.Values{"path": {"members"}}, what: "Remove the protection of /domains/alice.example.org/public_html/members", doneFor: "alice"},
@@ -176,6 +182,8 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 		{pattern: "POST /user/files/delete", fields: url.Values{"path": {"site"}, "ticked": {"index.html"}, "confirmation": {"index.html"}}, what: "Delete files", doneFor: "alice"},
 		{pattern: "POST /user/files/edit", fields: url.Values{"path": {"site/index.html"}, "name": {"index.html"}, "text": {"<p>hi</p>"}}, what: "Save a file", doneFor: "alice"},
 		{pattern: "POST /user/files/upload", fields: url.Values{"path": {"site"}}, uploaded: map[string]string{"secret-name.txt": "data"}, what: "Upload files", doneFor: "alice"},
+		// The process was listed by the read of Resource usage before these steps.
+		{pattern: "POST /user/resources/stop", fields: stopFields(aliceImport), what: "Stop process 48213 of alice", doneFor: "alice"},
 	}
 	// A deployment runs in the background; "again" needs the first to have ended with a commit.
 	deploying := []actingStep{
@@ -259,6 +267,8 @@ func TestEveryPostOfAnActingSessionIsWrittenToActivity(t *testing.T) {
 
 	inAlice := panel.visitorAs("hostco")
 	wantRedirect(t, inAlice.post("/reseller/users/alice/sign-in-as", nil), "/")
+	panel.runningProcesses(aliceImport)
+	inAlice.get("/user/resources")
 	run(inAlice, "hostco as alice", asAlice)
 	panel.backupRoot.result = rootapi.BackupResult{File: testBackup}
 	panel.putBackups("alice", fileEntry(testBackup, 100, "600"))

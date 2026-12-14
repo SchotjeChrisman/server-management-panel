@@ -135,6 +135,7 @@ func (site *site) at(level accounts.Level, handler levelHandler) http.Handler {
 		ctx := context.WithValue(r.Context(), sessionKey{}, session)
 		ctx = context.WithValue(ctx, appearanceKey{}, isDark)
 		ctx = context.WithValue(ctx, waitingKey{}, site.waitingCountOf(r, session.Account))
+		ctx = context.WithValue(ctx, bellKey{}, site.bellOf(r, session.Account))
 		if r.Method == http.MethodPost {
 			if level == accounts.LevelUser && site.isRefusedForDisk(w, r.WithContext(ctx), session.Account) {
 				return

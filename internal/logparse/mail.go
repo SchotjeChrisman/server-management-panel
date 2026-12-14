@@ -6,21 +6,26 @@ import (
 	"time"
 )
 
-// MailArrival is a message Exim took in, from its main log: when, its size, and whom it counts
-// for. Username holds a mailbox that signed in without a domain or the account whose script
-// handed the message over; otherwise Domains holds the signed-in mailbox's domain, or each
-// different domain among the recipients of a message from outside, in small letters. The caller
-// checks them by the username and domain rules.
+// MailArrival is a message Exim took in, from its main log: when, its number, its size, its
+// number of recipients, and whom it counts for. Username holds a mailbox that signed in without
+// a domain or the account whose script handed the message over; otherwise Domains holds the
+// signed-in mailbox's domain, or each different domain among the recipients of a message from
+// outside, in small letters; IsFromOutside tells the last kind from the others. The caller
+// checks the names by the username and domain rules and the message's number by its own rule.
 type MailArrival struct {
-	Moment   time.Time
-	Bytes    int64
-	Username string
-	Domains  []string
+	Moment        time.Time
+	Message       string
+	Bytes         int64
+	Recipients    int
+	Username      string
+	Domains       []string
+	IsFromOutside bool
 }
 
 const (
 	// eximMomentLayout is the moment in a line's first two fields: 2026-12-11 02:44:32.
 	eximMomentLayout = "2006-01-02 15:04:05"
+	messageField     = 2
 	arrivalField     = 3
 	senderField      = 4
 	arrivalMark      = "<="
@@ -40,7 +45,8 @@ const (
 // it has none (a mailbox that signed in); else U=<name> with P=local counts it for that username
 // (a script); else it counts for each different domain after "@" in the fields after the last
 // field "for" (from outside). Only fields before the size are read for A= and U=, because what
-// comes after it, the message id among it, is the sender's.
+// comes after it, the message id among it, is the sender's. The message's number is the field
+// before "<=" and the recipients are the fields after the last field "for".
 func ParseMailArrival(line string, location *time.Location) (MailArrival, bool) {
 	if isTooLong(line) {
 		return MailArrival{}, false
@@ -65,7 +71,8 @@ func ParseMailArrival(line string, location *time.Location) (MailArrival, bool) 
 	if !isCount {
 		return MailArrival{}, false
 	}
-	arrival := MailArrival{Moment: moment, Bytes: bytes}
+	recipients := afterLastFor(afterSender)
+	arrival := MailArrival{Moment: moment, Message: fields[messageField], Bytes: bytes, Recipients: len(recipients)}
 	beforeSize := afterSender[:sizeIndex]
 	if login, signedIn := signedInLogin(beforeSize); signedIn {
 		if at := strings.LastIndexByte(login, '@'); at >= 0 {
@@ -79,7 +86,8 @@ func ParseMailArrival(line string, location *time.Location) (MailArrival, bool) 
 		arrival.Username = username
 		return arrival, true
 	}
-	arrival.Domains = recipientDomains(afterSender)
+	arrival.Domains = domainsOf(recipients)
+	arrival.IsFromOutside = true
 	return arrival, len(arrival.Domains) > 0
 }
 
@@ -143,21 +151,21 @@ func localUser(fields []string) (string, bool) {
 	return "", false
 }
 
-// recipientDomains returns each different domain, in small letters, of the addresses after the
-// last field "for".
-func recipientDomains(fields []string) []string {
-	last := -1
-	for index, field := range fields {
-		if field == recipientsMark {
-			last = index
+// afterLastFor returns the fields after the last field "for", the recipients, or none.
+func afterLastFor(fields []string) []string {
+	for index := len(fields) - 1; index >= 0; index-- {
+		if fields[index] == recipientsMark {
+			return fields[index+1:]
 		}
 	}
-	if last < 0 {
-		return nil
-	}
+	return nil
+}
+
+// domainsOf returns each different domain, in small letters, of the addresses.
+func domainsOf(addresses []string) []string {
 	var domains []string
 	isListed := map[string]bool{}
-	for _, address := range fields[last+1:] {
+	for _, address := range addresses {
 		at := strings.LastIndexByte(address, '@')
 		if at < 0 {
 			continue

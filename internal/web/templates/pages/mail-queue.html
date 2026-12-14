@@ -1,0 +1,35 @@
+{{/* Mail queue (055): four figure cards, four to a row; the queue's toolbar and its table of
+     ticked rows, or the sentence that the mail server is not installed; then the accounts that
+     sent the most today, and the question asked before a delete. Takes a Page whose Content is
+     a MailQueuePage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-grid pf-m-gutter pf-m-all-3-col-on-lg">
+      {{range .Content.Cards}}
+      <div class="pf-v6-l-grid__item">
+        <div class="pf-v6-c-card">
+          <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">{{.Title}}</h2></div>
+          <div class="pf-v6-c-card__body">
+            <p class="panel-chart-figure">{{.Figure}}</p>
+            {{if .Line}}<p class="panel-chart-peak">{{.Line}}</p>{{end}}
+          </div>
+        </div>
+      </div>
+      {{end}}
+    </div>
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{if .Content.IsInstalled}}
+    {{template "toolbar" .Content.Toolbar}}
+    {{template "table" .Content.Table}}
+    {{else}}
+    <p class="panel-description">The mail server is not installed.</p>
+    {{end}}
+  </div>
+  <div class="pf-v6-l-stack__item"><h2 class="pf-v6-c-title pf-m-xl">Most mail sent today</h2></div>
+  <div class="pf-v6-l-stack__item">{{if .Content.Senders.Rows}}{{template "table" .Content.Senders}}{{else}}<p class="panel-description">No account sent mail today.</p>{{end}}</div>
+</div>
+{{if .Content.IsInstalled}}{{template "confirm-dialog" .Content.Confirm}}{{end}}
+{{end}}

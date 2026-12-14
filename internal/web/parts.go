@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"serverpanel/internal/certrules"
+	"serverpanel/internal/charts"
 )
 
 // This file holds the data each part takes. A page hands one of these values
@@ -44,6 +45,9 @@ type Form struct {
 	// LinkSubmits are buttons drawn as links that post to their own path whatever the fields
 	// hold: the browser does not check the fields first, since what they do needs none of them.
 	LinkSubmits []Link
+	// DangerOpens are buttons drawn as red links that open the page's confirm dialog with the id
+	// in Path, in place of posting the fields: what they do cannot be undone.
+	DangerOpens []Link
 	// Reset is the text on a button that puts the fields back as the page was loaded and sends
 	// nothing; empty: no such button.
 	Reset      string
@@ -176,6 +180,16 @@ const (
 	Complete Status = "Complete"
 	// SuspendedForBandwidth is an account the count of usage suspended until next month.
 	SuspendedForBandwidth Status = "Suspended (bandwidth)"
+	// NearItsLimits and Fine are the states of a user of Usage by user that is not kept out.
+	NearItsLimits Status = "Near its limits"
+	Fine          Status = "Fine"
+	// Good and Failing are what a disk's own SMART figures say of its health.
+	Good    Status = "Good"
+	Failing Status = "Failing"
+	// OffStoppedByHand is a service an admin stopped, which the panel does not start again.
+	OffStoppedByHand Status = "Off, stopped by hand"
+	// Watched is an address with failed sign-ins that no block holds.
+	Watched Status = "Watched"
 )
 
 // TickedField is the name under which a table's ticked rows are posted: one
@@ -208,6 +222,9 @@ type Column struct {
 	// turned around when it is sorted by it already. Empty: the title is plain text.
 	SortPath string
 	Sorted   string // Ascending or Descending when the rows are in this column's order; else empty
+	// IsWide marks the column of long text that takes the width left: its text wraps, and that
+	// of the other columns does not, so a short figure never breaks over two lines.
+	IsWide bool
 }
 
 // Row is one row of a Table.
@@ -232,7 +249,7 @@ type RowMenu struct {
 	Items []MenuItem
 }
 
-// MenuItem is one entry of a RowMenu. Set exactly one of Path and PostsTo.
+// MenuItem is one entry of a RowMenu. Set exactly one of Path, PostsTo and Opens.
 type MenuItem struct {
 	Label   string
 	Path    string // a link to another page
@@ -241,14 +258,17 @@ type MenuItem struct {
 	Value   string
 	// Fields are posted along, for an entry whose route takes more than one value.
 	Fields []HiddenField
+	// Opens opens the confirm dialog with this id in place of a link or a post.
+	Opens string
 	// IsDanger says the entry posts something that cannot be undone, such as Delete. It is
 	// drawn in red under a line.
 	IsDanger bool
 }
 
 // Cell is one value in a table or a description list: a status label when
-// Status is set, else links beside each other when Links is set, else a link
-// when Path is set, else plain text.
+// Status is set, else a yellow label when IsWarning is set, else day blocks
+// when Days has blocks, else links beside each other when Links is set, else a
+// link when Path is set, else plain text.
 type Cell struct {
 	// Icon is the name of a Font Awesome icon in front of the value, such as "folder"; empty: none.
 	Icon   string
@@ -256,6 +276,12 @@ type Cell struct {
 	Path   string
 	Status Status
 	Links  []CellLink
+	// IsCode says plain text is code, such as a command line: it is shown in letters of one width.
+	IsCode bool
+	// IsWarning shows the Text as a yellow label, for a figure that nears a limit.
+	IsWarning bool
+	// Days shows the day blocks of a check or a service; no Blocks: none.
+	Days charts.DayBlocks
 }
 
 // CellLink is one of the links of a Cell that has several, such as "Edit" and "View" of a row.
@@ -348,6 +374,9 @@ type ConfirmDialog struct {
 	Confirm string // the text on the red button
 	Form    string // id of the table's form, the same as Table.Form
 	PostsTo string // the path the ticked rows are posted to
+	// Fields are what a dialog without a Form posts to PostsTo with a form of its own, such as
+	// the one row a row menu's entry asks about.
+	Fields []HiddenField
 }
 
 // The kinds of an Alert.

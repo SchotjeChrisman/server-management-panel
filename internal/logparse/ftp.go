@@ -81,10 +81,12 @@ func splitHomePath(path string) (homeName, domainName string, isInHome bool) {
 	return homeName, domainName, true
 }
 
-// FTPSignInFailure is a failed sign-in in ProFTPD's own log: when, and from which address.
+// FTPSignInFailure is a failed sign-in in ProFTPD's own log: when, from which address, and the
+// name typed as the line has it, which the caller keeps only by its rule.
 type FTPSignInFailure struct {
 	Moment  time.Time
 	Address netip.Addr
+	Name    string
 }
 
 const (
@@ -98,8 +100,8 @@ const (
 // ParseFTPSignInFailure reads a line of ProFTPD's log that tells of a failed sign-in: a moment in
 // the server's time zone at its start, then "): USER " and after it " (Login failed): " or ": no
 // such user found from ". The address stands between "[" and "]" directly before the first
-// "): USER ": what follows it is the name the client typed, which can hold the same marks and is
-// never read.
+// "): USER ": what follows it is the name the client typed, which can hold the same marks. The
+// name is what stands between that "): USER " and the last of the two marks after it.
 func ParseFTPSignInFailure(line string, location *time.Location) (FTPSignInFailure, bool) {
 	momentBytes := len(proftpdMomentLayout)
 	if isTooLong(line) || len(line) <= momentBytes || line[momentBytes] != ' ' {
@@ -122,5 +124,6 @@ func ParseFTPSignInFailure(line string, location *time.Location) (FTPSignInFailu
 	if err != nil {
 		return FTPSignInFailure{}, false
 	}
-	return FTPSignInFailure{Moment: moment, Address: address}, true
+	nameEnd := max(strings.LastIndex(afterUser, loginFailedMarker), strings.LastIndex(afterUser, noSuchUserMarker))
+	return FTPSignInFailure{Moment: moment, Address: address, Name: afterUser[:nameEnd]}, true
 }

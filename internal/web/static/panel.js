@@ -102,3 +102,19 @@ for (const field of document.querySelectorAll('input[type="file"][data-chosen-fi
     list.replaceChildren(...Array.from(field.files, (file) => chosenFileLine(field, file)));
   });
 }
+
+// A page marked to follow the server is loaded again every 5 seconds, but not while a dialog or a
+// row menu is open under somebody's hand: that waits for the next 5 seconds. The notice of the
+// last action is not shown again. Without script the page stands still.
+const followSeconds = 5;
+
+if (document.querySelector('[data-follow]')) {
+  setInterval(() => {
+    if (document.querySelector(':modal, :popover-open')) {
+      return;
+    }
+    const address = new URL(window.location.href);
+    address.searchParams.delete('notice');
+    window.location.replace(address);
+  }, followSeconds * 1000);
+}

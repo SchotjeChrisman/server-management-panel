@@ -47,6 +47,8 @@ type Notifications struct {
 	Error    string  // a failure that belongs to no single field; empty: none
 	Where    []Field // the card "Where to send them"
 	What     []Field // the card "What to send"
+	// RulesPage is Alert rules, which the helper line under the ticks leads to.
+	RulesPage Link
 }
 
 // ErrorAlert turns the form's own error into the alert shown above its cards.
@@ -108,6 +110,7 @@ func (site *site) showStoredNotifications(w http.ResponseWriter, r *http.Request
 }
 
 func (site *site) showNotificationsPage(w http.ResponseWriter, r *http.Request, actor accounts.Account, status int, page Notifications, message Alert) {
+	page.RulesPage = alertRulesPage
 	showInFrame(w, r, status, actor, accounts.LevelAdmin, "notifications", Page{
 		Title:      notificationsPage.Name,
 		Breadcrumb: []Link{AdminLevel},

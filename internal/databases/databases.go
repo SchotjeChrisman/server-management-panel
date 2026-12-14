@@ -17,6 +17,7 @@
 //	sizes.go        the sizes MariaDB reports, kept per account, with one read per account at a time
 //	instep.go       locking the database users of a kept-out account, and the start of the panel
 //	removal.go      the databases of an account that is being deleted, and the look before it
+//	serverstatus.go MariaDB's own figures, its statements and sizes, and the stop of a statement
 //
 // Every job runs under the one lock of sites.
 package databases
@@ -60,6 +61,8 @@ type RootService interface {
 	ReadDatabases(ctx context.Context, fields rootapi.DatabasesFields) (rootapi.DatabaseSizes, error)
 	CheckDatabaseLeftovers(ctx context.Context, fields rootapi.DatabaseLeftoversFields) ([]string, error)
 	CloseDatabaseDoors(ctx context.Context, fields rootapi.UserFields) ([]string, error)
+	ReadDatabaseStatus(ctx context.Context, fields rootapi.DatabaseStatusFields) (rootapi.DatabaseStatus, error)
+	StopDatabaseQuery(ctx context.Context, fields rootapi.StopDatabaseQueryFields) ([]string, error)
 }
 
 // The form fields of the database pages, as accounts.FieldError.Field carries them. Each name
@@ -80,6 +83,8 @@ type Service struct {
 	sites       *sites.Service
 	rootService RootService
 	sizes       *keptSizes
+	server      serverReads
+	now         func() time.Time
 }
 
 // New works on a database that holds the tables of Schema beside those of accounts. now is the
@@ -87,6 +92,6 @@ type Service struct {
 func New(database *sql.DB, accountStore *accounts.Store, domains *sites.Service, rootService RootService, now func() time.Time) *Service {
 	return &Service{
 		database: database, accounts: accountStore, sites: domains, rootService: rootService,
-		sizes: newKeptSizes(rootService, now),
+		sizes: newKeptSizes(rootService, now), now: now,
 	}
 }

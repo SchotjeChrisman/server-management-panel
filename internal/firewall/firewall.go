@@ -10,7 +10,8 @@
 //	rules.go     adding and deleting rules
 //	switch.go    turning the firewall on and off
 //	blocks.go    blocks by hand and after failed sign-ins, unblocking, the cap
-//	failures.go  the failed sign-ins of the panel and of FTP, and the look every minute
+//	failures.go  the failed sign-ins of the five services, and the look every minute
+//	signins.go   the panel's sign-ins and what Sign-in attempts (056) shows
 //
 // Every change runs under the one lock of this package: the rows are read, the whole firewall is
 // written and only then is the change stored, so the rows always say what the kernel has. A
@@ -69,6 +70,46 @@ CREATE INDEX sign_in_failures_by_address ON sign_in_failures (address, service, 
 CREATE INDEX sign_in_failures_by_moment ON sign_in_failures (moment);
 `
 
+// MonitoringSchema is the step of milestone 11, for accounts.UpgradeSchemaTo after Schema ran.
+// SQLite cannot change a table's CHECK, so blocked_addresses and sign_in_failures are built again
+// for the five services, their rows copied over and the two indexes made again. A failed sign-in
+// gains the name typed when it is a name of this server (else empty) and the tries its line
+// counts. panel_sign_ins holds the panel's sign-ins that succeeded: the moment in seconds since
+// 1970 and whether the second step was asked.
+const MonitoringSchema = `
+CREATE TABLE blocked_addresses_rebuilt (
+	address    TEXT PRIMARY KEY,
+	kind       TEXT NOT NULL CHECK (kind IN ('hand', 'panel', 'ftp', 'ssh', 'mailboxes', 'smtp')),
+	blocked_by TEXT NOT NULL,
+	until      INTEGER NOT NULL
+) STRICT;
+INSERT INTO blocked_addresses_rebuilt (address, kind, blocked_by, until)
+	SELECT address, kind, blocked_by, until FROM blocked_addresses;
+DROP TABLE blocked_addresses;
+ALTER TABLE blocked_addresses_rebuilt RENAME TO blocked_addresses;
+
+CREATE TABLE sign_in_failures_rebuilt (
+	service TEXT    NOT NULL CHECK (service IN ('panel', 'ftp', 'ssh', 'mailboxes', 'smtp')),
+	address TEXT    NOT NULL,
+	moment  INTEGER NOT NULL,
+	name    TEXT    NOT NULL,
+	tries   INTEGER NOT NULL CHECK (tries >= 1)
+) STRICT;
+INSERT INTO sign_in_failures_rebuilt (service, address, moment, name, tries)
+	SELECT service, address, moment, '', 1 FROM sign_in_failures ORDER BY rowid;
+DROP TABLE sign_in_failures;
+ALTER TABLE sign_in_failures_rebuilt RENAME TO sign_in_failures;
+CREATE INDEX sign_in_failures_by_address ON sign_in_failures (address, service, moment);
+CREATE INDEX sign_in_failures_by_moment ON sign_in_failures (moment);
+
+CREATE TABLE panel_sign_ins (
+	moment      INTEGER NOT NULL,
+	username    TEXT    NOT NULL REFERENCES accounts (username) ON DELETE CASCADE,
+	second_step INTEGER NOT NULL CHECK (second_step IN (0, 1))
+) STRICT;
+CREATE INDEX panel_sign_ins_by_moment ON panel_sign_ins (moment);
+`
+
 // RootService is the part of the root service the firewall needs. Its errors are those of
 // rootapi.Client.
 type RootService interface {
@@ -80,6 +121,10 @@ type RootService interface {
 // ServerAddresses returns the addresses the server carries: the panel's address list and those
 // of its network interfaces. None of them can be blocked by hand.
 type ServerAddresses func(ctx context.Context) ([]netip.Addr, error)
+
+// IsServerName says whether a name is, at this moment, a username, an FTP account's or a
+// mailbox's sign-in name of this server: only such a name typed at a failed sign-in is kept.
+type IsServerName func(ctx context.Context, name string) (bool, error)
 
 // Watch returns the watcher of a job the panel starts by itself, an Activity entry with this phrase.
 type Watch func(what string) steps.Watcher
@@ -97,6 +142,7 @@ type Service struct {
 	// forgetPanelFailures has the sign-in brake forget an address, so that unblocking a panel
 	// block lets the address sign in again at once.
 	forgetPanelFailures func(address netip.Addr)
+	isServerName        IsServerName
 	now                 func() time.Time
 
 	// running holds one change at a time; lockWait is sites.LockWait, shorter in tests.
@@ -110,10 +156,10 @@ type Service struct {
 
 // New builds the service. panelPort is the port panel-web listens on, open whenever the firewall
 // is on. now is the clock.
-func New(database *sql.DB, rootService RootService, settingsStore *settings.Store, panelPort int, serverAddresses ServerAddresses, forgetPanelFailures func(netip.Addr), now func() time.Time) *Service {
+func New(database *sql.DB, rootService RootService, settingsStore *settings.Store, panelPort int, serverAddresses ServerAddresses, forgetPanelFailures func(netip.Addr), isServerName IsServerName, now func() time.Time) *Service {
 	return &Service{
 		database: database, rootService: rootService, settings: settingsStore, panelPort: panelPort,
-		serverAddresses: serverAddresses, forgetPanelFailures: forgetPanelFailures, now: now,
+		serverAddresses: serverAddresses, forgetPanelFailures: forgetPanelFailures, isServerName: isServerName, now: now,
 		running: make(chan struct{}, 1), lockWait: sites.LockWait,
 	}
 }

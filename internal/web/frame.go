@@ -40,6 +40,8 @@ type Page struct {
 	// MessagesPath: the top bar shows no count.
 	Waiting      string
 	MessagesPath string
+	// Bell is an admin's bell with the open alerts; nil: the account has none.
+	Bell *AlertsBell
 
 	Breadcrumb []Link // the pages above this one, the level's home first; empty on a home page
 	// Choice is a list with a button beside the title, such as the domain the pages of User
@@ -47,6 +49,8 @@ type Page struct {
 	Choice  ChoiceForm
 	Actions []Link // buttons beside the title; the first is drawn as the main one
 	Posts   []Link // buttons after those that change something: each posts to its path
+	// PostFields are sent along with each of Posts, such as the number of what it changes.
+	PostFields []HiddenField
 	// DangerPost is a last button, drawn in red, that posts to its path and ends something
 	// for good, such as Stop on a job that runs; no Path: none.
 	DangerPost Link
@@ -54,6 +58,10 @@ type Page struct {
 	// Notes are said above the content and hold for the whole page, such as why it can change
 	// nothing now; empty: none.
 	Notes []Alert
+
+	// Dialogs are the confirm dialogs the page's buttons and row menus open, which stay closed
+	// until one does.
+	Dialogs []ConfirmDialog
 
 	Content any // what the page's own "content" template reads
 }

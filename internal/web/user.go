@@ -39,6 +39,8 @@ func (site *site) addUserRoutes(mux *http.ServeMux) {
 	site.addDeploymentRoutes(mux)
 	site.addBackupRoutes(mux)
 	site.addStatisticsRoutes(mux)
+	site.addResourceUsageRoutes(mux)
+	site.addSiteMonitoringRoutes(mux)
 	site.addSiteLogRoutes(mux)
 	mux.Handle("GET "+perlModulesPage.Path, site.at(accounts.LevelUser, site.showPerlModules))
 	site.addServicesRoutes(mux, accounts.LevelUser)
@@ -77,6 +79,10 @@ func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []
 	own = append(own, Link{Name: "Password and sign-in", Path: passwordPath})
 	if highestLevel(actor) == accounts.LevelUser {
 		own = append(own, site.userMessages().list())
+	}
+	own = append(own, resourceUsagePage)
+	if domain != "" && !chosen.NotFinished {
+		own = append(own, siteMonitoringPage.link(domain))
 	}
 	advanced := []Link{perlModulesPage, userServicesPage}
 	if domain != "" {

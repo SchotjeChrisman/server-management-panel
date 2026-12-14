@@ -36,7 +36,7 @@ func TestLongLines(t *testing.T) {
 			return "Inst tar [1] (2 Ubuntu:26.04/resolute-updates [amd64]) [libc6" + padding + "]"
 		}, func(line string) bool { _, isUpdate := ParseInstLine(line); return isUpdate }},
 		"df row": {"a", func(padding string) string {
-			return "/dev/sda1 ext4 100 50 50 /" + padding
+			return "/dev/sda1 ext4 100 50 50 10 5 /" + padding
 		}, func(line string) bool { _, isRow := ParseDFRow(line); return isRow }},
 	}
 	for name, parser := range parsers {

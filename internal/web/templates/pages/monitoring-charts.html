@@ -1,0 +1,32 @@
+{{/* The charts of Monitoring (040), Resource history (041) and the servers' status (053, 054),
+     and the tables of Disk usage (043) and Service uptime (052): when there are charts, the
+     choice of the period with a download beside it, then a card per chart, three to a row; then
+     each section's heading, its table with the line under it, and the confirm dialog of each row
+     whose menu stops something. Takes a Page whose Content is a MonitoringCharts. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{if .Content.Cards}}
+  <div class="pf-v6-l-stack__item panel-chart-controls">
+    {{template "filter" .Content.Period}}
+    {{if .Content.Download.Path}}
+    <a class="pf-v6-c-button pf-m-secondary" href="{{.Content.Download.Path}}">
+      <span class="pf-v6-c-button__text">{{.Content.Download.Name}}</span>
+    </a>
+    {{end}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-grid pf-m-gutter pf-m-all-4-col-on-lg">
+      {{range .Content.Cards}}<div class="pf-v6-l-grid__item">{{template "chart-card" .}}</div>{{end}}
+    </div>
+  </div>
+  {{end}}
+  {{range .Content.Sections}}
+  {{if .Heading}}<div class="pf-v6-l-stack__item"><h2 class="pf-v6-c-title pf-m-xl">{{.Heading}}</h2></div>{{end}}
+  {{if .Line}}<div class="pf-v6-l-stack__item"><p class="panel-description">{{.Line}}</p></div>{{end}}
+  <div class="pf-v6-l-stack__item">{{if .Table.Rows}}{{template "table" .Table}}{{else}}<p class="panel-description">{{.Empty}}</p>{{end}}</div>
+  {{if and .Table.Rows .Under}}<div class="pf-v6-l-stack__item"><p class="panel-description">{{.Under}}</p></div>{{end}}
+  {{end}}
+</div>
+{{range .Content.Dialogs}}{{template "confirm-dialog" .}}{{end}}
+{{end}}

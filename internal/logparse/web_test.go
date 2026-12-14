@@ -53,3 +53,41 @@ func TestParseWebVisit(t *testing.T) {
 		}
 	}
 }
+
+// Rule: the status is the three digits after the request, and the microseconds are the digits
+// after the last space of a line that ends in a quote of the server's own, a space and digits;
+// a line of the combined form has none, and nothing a visitor sent stands in either place.
+func TestParseWebVisitStatusAndMicroseconds(t *testing.T) {
+	type answer struct {
+		status       int
+		bytes        int64
+		microseconds int64
+	}
+	taken := map[string]answer{
+		// Seen on Apache 2.4.66 with the panel's format.
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET /sleep.php HTTP/1.1" 200 192 "-" "curl/8.18.0" 3001583`: {200, 192, 3001583},
+		// The browser name x" 200 5 "a" "b" 999, as Apache writes it.
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET / HTTP/1.1" 200 5 "-" "x\" 200 5 \"a\" \"b\" 999" 171`: {200, 5, 171},
+		// The request lines GET /x" 200 5 "a" "b" 999 HTTP/1.1 and GET /q?a="%20200%205%20" HTTP/1.1.
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET /x\" 200" 400 524 "-" "-" 144`:                       {400, 524, 144},
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET /q?a=\"%20200%205%20\" HTTP/1.1" 404 491 "-" "-" 79`: {404, 491, 79},
+		// A doubled backslash before the last quote: the quote is the server's.
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET /a\\" 400 77 "-" "x\\" 12`: {400, 77, 12},
+		// The combined form: no microseconds.
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET / HTTP/1.1" 503 512 "-" "curl/8.14"`: {503, 512, 0},
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET / HTTP/1.1" 304 0`:                   {304, 0, 0},
+		// An escaped quote before the last field is the visitor's, and so are digits after a
+		// field that is not quoted.
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET / HTTP/1.1" 200 5 "-" "x\" 999`:  {200, 5, 0},
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET / HTTP/1.1" 200 5 "-" "x" y 999`: {200, 5, 0},
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET / HTTP/1.1" 200 5 "-" "x" -999`:  {200, 5, 0},
+		`203.0.113.9 - - [10/Dec/2026:11:42:07 +0100] "GET / HTTP/1.1" 200 5 "-" "x" `:      {200, 5, 0},
+	}
+	for line, want := range taken {
+		visit, isVisit := ParseWebVisit(line)
+		got := answer{visit.Status, visit.Bytes, visit.Microseconds}
+		if !isVisit || got != want || !visit.Moment.Equal(visitMoment) {
+			t.Errorf("ParseWebVisit(%s) = %+v, %v; want %+v", line, visit, isVisit, want)
+		}
+	}
+}

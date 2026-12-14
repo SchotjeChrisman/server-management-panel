@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"serverpanel/internal/publicaddress"
 )
 
 var testNotification = notification{title: "Test from the panel", line: "This is a test."}
@@ -128,7 +130,7 @@ func TestPublicTransportRefusesAnAddressThatIsNotPublic(t *testing.T) {
 	defer receiver.Close()
 
 	_, err := NewSender(PublicTransport()).send(context.Background(), receiver.URL, testNotification)
-	if !errors.Is(err, ErrNotReached) || !strings.Contains(err.Error(), "not a public address") {
+	if !errors.Is(err, ErrNotReached) || !strings.Contains(err.Error(), ErrNotPublic.Error()) {
 		t.Errorf("a receiver on 127.0.0.1: %v, want ErrNotReached because the address is not public", err)
 	}
 	if reached.Load() {
@@ -155,7 +157,7 @@ func TestTransportJudgesTheAddressThatIsDialled(t *testing.T) {
 }
 
 func TestTransportUsesNoProxy(t *testing.T) {
-	if newTransport(IsPublicAddress).Proxy != nil {
+	if newTransport(publicaddress.IsPublicAddress).Proxy != nil {
 		t.Error("the transport of the webhook has a proxy")
 	}
 }

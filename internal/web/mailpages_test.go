@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/mail"
@@ -63,7 +64,8 @@ func TestMailAccountsPage(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
 	alice := panel.aliceWithMailboxes("sales")
-	panel.exec("INSERT INTO mailboxes (domain, name, size_mb, not_finished, created) VALUES ('alice.example.org', 'info', 5120, 0, 0), ('alice.example.org', 'shop', 0, 1, 0)")
+	panel.exec("INSERT INTO mailboxes (domain, name, size_mb, not_finished, created, last_sign_in) VALUES ('alice.example.org', 'info', 5120, 0, 0, ?), ('alice.example.org', 'shop', 0, 1, 0, 0)",
+		time.Date(2025, time.December, 3, 9, 0, 0, 0, time.Local).Unix())
 	panel.rootService.lock.Lock()
 	panel.rootService.mailUsage = map[string]int64{"alice": 3481, "info": 214748365}
 	panel.rootService.lock.Unlock()
@@ -75,15 +77,35 @@ func TestMailAccountsPage(t *testing.T) {
 		`href="/user/domains/alice.example.org/mail/accounts/create"`, "Create mail account",
 		`formaction="/user/domains/alice.example.org/mail/accounts/delete"`, "Delete selected",
 		"1 - 4 of 4",
-		cellOf("Account", "alice@alice.example.org"), cellOf("Used", "3.4 KB"),
+		cellOf("Account", "alice@alice.example.org"), cellOf("Used", "3.4 KB"), cellOf("Last sign-in", "Never"),
 		cellOf("Password", `<a href="/user/mail/main?domain=alice.example.org">change</a>`),
-		rowOf("info"), cellOf("Account", "info@alice.example.org"), cellOf("Used", "205 MB of 5 GB"),
+		rowOf("info"), cellOf("Account", "info@alice.example.org"), cellOf("Used", "205 MB of 5 GB"), cellOf("Last sign-in", "3 December 2025"),
 		cellOf("Password", `<a href="/user/domains/alice.example.org/mail/accounts/info">change</a>`),
 		rowOf("sales"), cellOf("Account", "sales@alice.example.org"), cellOf("Used", "-"),
 		rowOf("shop"), cellOf("Account", "shop@alice.example.org"), cellOf("Password", statusLabel("pf-m-red", "Not finished")),
 		"alice@alice.example.org belongs to the account and cannot be deleted.",
 	)
-	wantNone(t, page, rowOf("alice"), "Open webmail", "Last sign-in", "pf-v6-c-alert pf-m-warning")
+	wantNone(t, page, rowOf("alice"), "Open webmail", "pf-v6-c-alert pf-m-warning")
+}
+
+// Rule: a mailbox's last sign-in reads "Today 12:31" today, "3 December" earlier this year, with
+// the year before it, and "Never" when there was none.
+func TestLastSignInText(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, time.December, 14, 13, 2, 0, 0, time.Local)
+	for _, test := range []struct {
+		moment time.Time
+		want   string
+	}{
+		{time.Time{}, "Never"},
+		{time.Date(2026, time.December, 14, 12, 31, 0, 0, time.Local), "Today 12:31"},
+		{time.Date(2026, time.December, 3, 23, 59, 0, 0, time.Local), "3 December"},
+		{time.Date(2025, time.December, 3, 8, 0, 0, 0, time.Local), "3 December 2025"},
+	} {
+		if got := lastSignInText(test.moment, now); got != test.want {
+			t.Errorf("%s reads %q, want %q", test.moment, got, test.want)
+		}
+	}
 }
 
 func TestUsedText(t *testing.T) {

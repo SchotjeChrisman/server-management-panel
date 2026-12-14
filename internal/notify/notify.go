@@ -1,13 +1,15 @@
 // Package notify holds the notifications of admins: what each admin wants to be told and where,
-// and the webhook and the e-mail that tell it. Three things are sent yet: a test, a sign-in to an
-// admin account from a new device, and the security updates that wait on the server.
+// and the webhook and the e-mail that tell it: a test, a sign-in to an admin account from a new
+// device, the security updates that wait on the server, and the alerts. Beside them it calls the
+// heartbeat's address, under the webhook's own conditions.
 //
 // Where what is:
 //
 //	notify.go         the table, an admin's settings, and what is sent when
+//	alerts.go         the alerts' own queue, who hears of an alert, and the brake
+//	heartbeat.go      the call of the heartbeat's address, and how the last one went
 //	address.go        what a webhook address must be
-//	publicaddress.go  which addresses the webhook may connect to
-//	sender.go         the one POST a notification is
+//	sender.go         the one POST a notification is, and the heartbeat's GET
 package notify
 
 import (
@@ -18,6 +20,7 @@ import (
 	"log"
 	"net/netip"
 	"strconv"
+	"time"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/settings"
@@ -43,8 +46,7 @@ CREATE TABLE notification_settings (
 // carries it.
 const FieldWebhookAddress = "webhook_address"
 
-// Settings is what one admin wants to be told, and where. All of it is stored; the ticks about
-// alerts do nothing yet.
+// Settings is what one admin wants to be told, and where.
 type Settings struct {
 	EmailOn        bool
 	WebhookOn      bool
@@ -88,12 +90,22 @@ type Service struct {
 	// queue holds the notifications of sign-ins until Run sends them, so that no sign-in waits
 	// for a webhook.
 	queue chan notification
+	// alerts holds the notifications of alerts until RunAlerts sends them, and brake counts
+	// what each admin was sent of them.
+	alerts *alertQueue
+	brake  *alertBrake
+	// heartbeat is how the last call of the heartbeat went.
+	heartbeat *heartbeatState
+	now       func() time.Time
 }
 
 // New works on a database that holds the table of Schema. The panel's settings say which names
 // are the panel's own, and sender does the sending.
 func New(database *sql.DB, settingsStore *settings.Store, sender *Sender) *Service {
-	return &Service{database: database, settings: settingsStore, sender: sender, queue: make(chan notification, queueLength)}
+	return &Service{
+		database: database, settings: settingsStore, sender: sender, queue: make(chan notification, queueLength),
+		alerts: newAlertQueue(), brake: newAlertBrake(), heartbeat: &heartbeatState{}, now: time.Now,
+	}
 }
 
 // CallToMail gives the service the way the panel's own mail leaves.

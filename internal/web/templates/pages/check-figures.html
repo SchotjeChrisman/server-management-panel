@@ -1,0 +1,47 @@
+{{/* One check's figures, as one check (046) and Site monitoring (093) show them: three figure
+     cards, the answer time across the page, the last 30 days as wide blocks; then a list under its
+     heading with a button beside it, the mail tick of 093, and a line at the foot. Takes a Page
+     whose Content is a CheckFigures. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{if .Content.Cards}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-grid pf-m-gutter pf-m-all-4-col-on-lg">
+      {{range .Content.Cards}}
+      <div class="pf-v6-l-grid__item">
+        <div class="pf-v6-c-card">
+          <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">{{.Title}}</h2></div>
+          <div class="pf-v6-c-card__body">
+            <p class="panel-chart-figure">{{.Figure}}</p>
+            {{if .Line}}<p class="panel-chart-peak">{{.Line}}</p>{{end}}
+          </div>
+        </div>
+      </div>
+      {{end}}
+    </div>
+  </div>
+  <div class="pf-v6-l-stack__item">{{template "chart-card" .Content.Chart}}</div>
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-c-card">
+      <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">Last 30 days</h2></div>
+      <div class="pf-v6-c-card__body">
+        <span class="panel-day-blocks panel-day-blocks-wide" role="img" aria-label="{{.Content.Days.Label}}">{{range .Content.Days.Blocks}}<span class="panel-day-block panel-day-block-{{.Colour}}" title="{{.Title}}"></span>{{end}}</span>
+        <p class="panel-description">A block is a day: green without an outage, yellow with less than 5 minutes down, red with more.</p>
+      </div>
+    </div>
+  </div>
+  {{end}}
+  {{if .Content.Heading}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-level pf-m-gutter">
+      <h2 class="pf-v6-c-title pf-m-xl">{{.Content.Heading}}</h2>
+      {{with .Content.HeadingAction}}{{if .Path}}<a class="pf-v6-c-button pf-m-primary" href="{{.Path}}"><span class="pf-v6-c-button__text">{{.Name}}</span></a>{{end}}{{end}}
+    </div>
+  </div>
+  <div class="pf-v6-l-stack__item">{{if .Content.Table.Rows}}{{template "table" .Content.Table}}{{else}}<p class="panel-description">{{.Content.Empty}}</p>{{end}}</div>
+  {{end}}
+  {{if .Content.MailForm.Action}}<div class="pf-v6-l-stack__item">{{template "form" .Content.MailForm}}</div>{{end}}
+  {{if .Content.Under}}<div class="pf-v6-l-stack__item"><p class="panel-description">{{.Content.Under}}</p></div>{{end}}
+</div>
+{{end}}

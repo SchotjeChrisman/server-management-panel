@@ -71,3 +71,33 @@ func TestParseMailArrival(t *testing.T) {
 		}
 	}
 }
+
+// Rule: an arrival's number is the field before "<=", as the line has it, and its recipients are
+// the fields after the last field "for" outside the sender; none without such a field.
+func TestParseMailArrivalMessageAndRecipients(t *testing.T) {
+	type answer struct {
+		message    string
+		recipients int
+	}
+	taken := map[string]answer{
+		"2026-12-11 02:44:32 1xbrX5-0000000010w-0Xh5 <= alice@host U=alice P=local S=311 for a@example.org b@example.org c@elsewhere.example": {
+			"1xbrX5-0000000010w-0Xh5", 3},
+		"2026-12-11 02:44:32 1xbrX5-0000000011L-0lHE <= web@example.org H=(laptop) [203.0.113.9] P=esmtpsa A=dovecot_plain:web@example.org S=1024 for x@elsewhere.example": {
+			"1xbrX5-0000000011L-0lHE", 1},
+		"2026-12-11 02:44:32 1tKxAB-000123-AB <= alice@host U=alice P=local S=311": {"1tKxAB-000123-AB", 0},
+		// A "for" inside a message id: the last "for" names the recipients.
+		"2026-12-11 02:44:32 1xbrX5-0000000012a-0aaa <= bob@outside.example H=mx [198.51.100.7] P=esmtp S=500 id=x for z@victim.example y@victim.example for a@example.org": {
+			"1xbrX5-0000000012a-0aaa", 1},
+		// Recipients inside a quoted sender are the sender's and are not counted.
+		`2026-12-11 02:44:32 1xbrX5-0000000012b-0bbb <= "x for a@v.example b@v.example c@v.example"@evil.example U=alice P=local S=330 for info@alice.test`: {
+			"1xbrX5-0000000012b-0bbb", 1},
+		// The number is not checked here: its rule is the caller's.
+		"2026-12-11 02:44:32 ../x <= alice@host U=alice P=local S=311 for a@example.org": {"../x", 1},
+	}
+	for line, want := range taken {
+		arrival, isArrival := ParseMailArrival(line, serverZone)
+		if got := (answer{arrival.Message, arrival.Recipients}); !isArrival || got != want {
+			t.Errorf("ParseMailArrival(%s) = %+v, %v; want %+v", line, arrival, isArrival, want)
+		}
+	}
+}

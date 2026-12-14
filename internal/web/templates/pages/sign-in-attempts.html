@@ -1,0 +1,35 @@
+{{/* Sign-in attempts (056): three figure cards; the table of the services; the addresses with
+     the most failures today, with Block and Unblock for the ticked rows and the line under them.
+     Takes a Page whose Content is a SignInAttemptsPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-grid pf-m-gutter pf-m-all-4-col-on-lg">
+      {{range .Content.Cards}}
+      <div class="pf-v6-l-grid__item">
+        <div class="pf-v6-c-card">
+          <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">{{.Title}}</h2></div>
+          <div class="pf-v6-c-card__body">
+            <p class="panel-chart-figure">{{.Figure}}</p>
+            {{if .Line}}<p class="panel-chart-peak">{{.Line}}</p>{{end}}
+          </div>
+        </div>
+      </div>
+      {{end}}
+    </div>
+  </div>
+  <div class="pf-v6-l-stack__item"><h2 class="pf-v6-c-title pf-m-xl">By service</h2></div>
+  <div class="pf-v6-l-stack__item">{{template "table" .Content.Services}}</div>
+  <div class="pf-v6-l-stack__item"><h2 class="pf-v6-c-title pf-m-xl">Addresses with the most failures</h2></div>
+  <div class="pf-v6-l-stack__item">
+    {{if .Content.Addresses.Rows}}
+    {{template "toolbar" .Content.Toolbar}}
+    {{template "table" .Content.Addresses}}
+    {{else}}
+    <p class="panel-description">No failed sign-ins today.</p>
+    {{end}}
+  </div>
+  <div class="pf-v6-l-stack__item"><p class="panel-description">{{.Content.Under}}</p></div>
+</div>
+{{end}}

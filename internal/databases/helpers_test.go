@@ -30,6 +30,8 @@ const (
 	readDatabases  = "read"
 	checkLeftovers = "leftovers"
 	closeDoors     = "close-doors"
+	readStatus     = "status"
+	stopQuery      = "stop-query"
 )
 
 const (
@@ -50,6 +52,9 @@ type standIn struct {
 	// holdReads, when set, keeps every read_databases waiting until it is closed.
 	holdReads chan struct{}
 	reads     int
+	// status is what read_database_status answers: its queries to a read without sizes, its
+	// sizes to a read with them.
+	status rootapi.DatabaseStatus
 }
 
 func (fake *standIn) answer(operation string, details ...string) ([]string, error) {
@@ -89,6 +94,23 @@ func (fake *standIn) CheckDatabaseLeftovers(ctx context.Context, fields rootapi.
 
 func (fake *standIn) CloseDatabaseDoors(ctx context.Context, fields rootapi.UserFields) ([]string, error) {
 	return fake.answer(closeDoors, fields.Username)
+}
+
+func (fake *standIn) ReadDatabaseStatus(ctx context.Context, fields rootapi.DatabaseStatusFields) (rootapi.DatabaseStatus, error) {
+	_, err := fake.answer(readStatus, fmt.Sprintf("sizes=%t", fields.Sizes))
+	fake.lock.Lock()
+	defer fake.lock.Unlock()
+	status := fake.status
+	if fields.Sizes {
+		status.Queries, status.QueriesRunning = nil, 0
+	} else {
+		status.Sizes = nil
+	}
+	return status, err
+}
+
+func (fake *standIn) StopDatabaseQuery(ctx context.Context, fields rootapi.StopDatabaseQueryFields) ([]string, error) {
+	return fake.answer(stopQuery, fmt.Sprint(fields.ID))
 }
 
 func (fake *standIn) ReadDatabases(ctx context.Context, fields rootapi.DatabasesFields) (rootapi.DatabaseSizes, error) {

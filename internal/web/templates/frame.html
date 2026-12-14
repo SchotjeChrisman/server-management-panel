@@ -43,6 +43,37 @@
                 </a>
               </div>
               {{end}}
+              {{with .Bell}}
+              <div class="pf-v6-c-toolbar__item">
+                <button class="pf-v6-c-button pf-m-plain" type="button" popovertarget="alerts-menu" aria-label="{{.Label}}">
+                  <span class="pf-v6-c-button__icon"><i class="fas fa-bell" aria-hidden="true"></i></span>
+                </button>
+                <div class="pf-v6-c-menu panel-alerts-menu" id="alerts-menu" popover aria-label="Open alerts">
+                  <div class="pf-v6-c-menu__content">
+                    <h2 class="pf-v6-c-menu__group-title panel-alerts-heading">{{.Heading}}</h2>
+                    <ul class="pf-v6-c-menu__list" role="list">
+                      {{range .Items}}
+                      <li class="pf-v6-c-menu__list-item">
+                        <a class="pf-v6-c-menu__item" href="{{.Path}}">
+                          <span class="pf-v6-c-menu__item-main">
+                            <span class="pf-v6-c-menu__item-text">{{.Title}}</span>
+                          </span>
+                          <span class="pf-v6-c-menu__item-description">{{.Line}}</span>
+                        </a>
+                      </li>
+                      {{end}}
+                      <li class="pf-v6-c-menu__list-item">
+                        <a class="pf-v6-c-menu__item" href="{{.Path}}">
+                          <span class="pf-v6-c-menu__item-main">
+                            <span class="pf-v6-c-menu__item-text panel-link-text">Show all alerts</span>
+                          </span>
+                        </a>
+                      </li>
+                    </ul>
+                  </div>
+                </div>
+              </div>
+              {{end}}
               <div class="pf-v6-c-toolbar__item">
                 <button class="pf-v6-c-menu-toggle pf-m-text pf-m-plain" type="button" popovertarget="user-menu">
                   <span class="pf-v6-c-menu-toggle__text">{{.Username}}{{if .ActingFor}} (by {{.ActingFor}}){{end}}</span>
@@ -147,6 +178,7 @@
                 {{end}}
                 {{range .Posts}}
                 <form class="pf-v6-c-action-list__item" method="post" action="{{.Path}}">
+                  {{range $.PostFields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}
                   <button class="pf-v6-c-button pf-m-secondary" type="submit">
                     <span class="pf-v6-c-button__text">{{.Name}}</span>
                   </button>
@@ -175,6 +207,7 @@
     </main>
   </div>
 </div>
+{{range .Dialogs}}{{template "confirm-dialog" .}}{{end}}
 {{if .Message.Title}}{{template "message" .Message}}{{end}}
 </body>
 </html>

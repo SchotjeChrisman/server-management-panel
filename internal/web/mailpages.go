@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"time"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/files"
@@ -125,7 +126,7 @@ func (site *site) showMailAccountsWith(w http.ResponseWriter, r *http.Request, a
 		fail(w, err)
 		return
 	}
-	list := mailAccountsList(domain.Name)
+	list := mailAccountsList(domain.Name, site.now())
 	shown := list.show(list.query(r), listing.Mailboxes)
 	table := Table{Label: mailAccountsPage.name, Form: tickedRowsForm, Columns: shown.Columns}
 	for _, mailbox := range shown.Items {
@@ -155,7 +156,7 @@ func (site *site) showMailAccountsWith(w http.ResponseWriter, r *http.Request, a
 	})
 }
 
-func mailAccountsList(domain string) list[mail.Mailbox] {
+func mailAccountsList(domain string, now time.Time) list[mail.Mailbox] {
 	return list[mail.Mailbox]{
 		Path:     mailAccountsPage.path(domain),
 		SearchIn: func(mailbox mail.Mailbox) string { return mailbox.Address },
@@ -165,6 +166,11 @@ func mailAccountsList(domain string) list[mail.Mailbox] {
 				Key: "used", Title: "Used",
 				Cell:    func(mailbox mail.Mailbox) Cell { return Cell{Text: usedText(mailbox)} },
 				Compare: func(a, b mail.Mailbox) int { return cmp.Compare(a.UsedBytes, b.UsedBytes) },
+			},
+			{
+				Key: "last-sign-in", Title: "Last sign-in",
+				Cell:    func(mailbox mail.Mailbox) Cell { return Cell{Text: lastSignInText(mailbox.LastSignIn, now)} },
+				Compare: func(a, b mail.Mailbox) int { return a.LastSignIn.Compare(b.LastSignIn) },
 			},
 			{Key: "password", Title: "Password", Cell: func(mailbox mail.Mailbox) Cell {
 				switch {
@@ -193,6 +199,22 @@ func usedText(mailbox mail.Mailbox) string {
 }
 
 const bytesInMegabyte = 1024 * 1024
+
+// lastSignInText is when a mailbox last signed in: "Today 12:31", "3 December", "3 December 2025"
+// in another year, or "Never".
+func lastSignInText(moment, now time.Time) string {
+	if moment.IsZero() {
+		return "Never"
+	}
+	moment, now = moment.In(time.Local), now.In(time.Local)
+	switch {
+	case moment.Format(time.DateOnly) == now.Format(time.DateOnly):
+		return "Today " + moment.Format("15:04")
+	case moment.Year() == now.Year():
+		return moment.Format("2 January")
+	}
+	return dateText(moment)
+}
 
 // mailFormBreadcrumb is the breadcrumb of 114, 115 and 116: under the domain's E-mail accounts.
 func mailFormBreadcrumb(domain string) []Link {

@@ -30,6 +30,8 @@ type listColumn[T any] struct {
 	Cell  func(item T) Cell
 	// Compare gives the order a click on the title sorts by; nil: by the text of the cells.
 	Compare func(a, b T) int
+	// IsWide is Column.IsWide.
+	IsWide bool
 }
 
 // shownList is what one request sees of a list.

@@ -1,0 +1,35 @@
+{{/* One alert (049): what happened, what was seen around the same time, and its rule. Takes a
+     Page whose Content is an AlertPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "What happened"}}
+    {{template "timed-lines" .Content.Happened}}
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Seen around the same time"}}
+    {{if .Content.Seen}}{{template "timed-lines" .Content.Seen}}{{else}}<p class="panel-description">Nothing else happened within 10 minutes of the alert's opening.</p>{{end}}
+    {{template "card-end"}}
+  </div>
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" "Rule"}}
+    {{template "description-list" .Content.Rule}}
+    {{template "card-end"}}
+  </div>
+</div>
+{{end}}
+
+{{define "timed-lines"}}
+<ul class="pf-v6-c-list pf-m-plain pf-m-bordered" role="list">
+  {{range .}}
+  <li>
+    <div class="pf-v6-l-level pf-m-gutter">
+      <span>{{if .Path}}<a href="{{.Path}}">{{.Text}}</a>{{else}}{{.Text}}{{end}}</span>
+      <span>{{.Moment}}</span>
+    </div>
+  </li>
+  {{end}}
+</ul>
+{{end}}

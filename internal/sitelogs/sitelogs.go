@@ -23,7 +23,8 @@ type Folder struct {
 type Kind int
 
 const (
-	// Visits is the access log, in Apache's "combined" format.
+	// Visits is the access log, in the panel's format: Apache's combined with the microseconds
+	// the answer took at its end.
 	Visits Kind = iota
 	// Errors is the error log.
 	Errors
@@ -53,6 +54,11 @@ func (log Log) fileName() string {
 		return log.Subdomain + "." + name
 	}
 	return name
+}
+
+// PathOf is the path of a log.
+func (folder Folder) PathOf(log Log) string {
+	return filepath.Join(folder.of(log.Domain), log.fileName())
 }
 
 func (folder Folder) of(domain string) string {

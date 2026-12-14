@@ -43,6 +43,13 @@
             </button>
           </div>
           {{end}}
+          {{range .DangerOpens}}
+          <div class="pf-v6-c-action-list__item">
+            <button class="pf-v6-c-button pf-m-link pf-m-danger" type="button" command="show-modal" commandfor="{{.Path}}">
+              <span class="pf-v6-c-button__text">{{.Name}}</span>
+            </button>
+          </div>
+          {{end}}
           {{range .Links}}
           <div class="pf-v6-c-action-list__item">
             <a class="pf-v6-c-button pf-m-link" href="{{.Path}}">

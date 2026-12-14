@@ -1,7 +1,10 @@
 // Package logparse holds pure functions from one line of a log or of a program's output to its
-// values: a web visit, an FTP transfer, a mail arrival, a failed FTP sign-in, an accepted SSH key,
-// a waiting update of apt, a row of df, and the blocks of systemctl show. The root service reads
-// with them; it uses nothing of the panel.
+// values: a web visit, an FTP transfer, a mail arrival and a bounce, a failed FTP, SSH, mailbox
+// or SMTP sign-in, an accepted SSH key, a waiting update of apt, a row of df, the blocks of
+// systemctl show, a process's stat, status and io, Exim's queue and a message's own log, a line of
+// the journal, smartctl's report of a disk, Apache's status answer and its limit of workers, and
+// the machine's counters in /proc/stat, /proc/diskstats and /proc/meminfo. The root service and the look of panel-web read with them;
+// it uses nothing of the panel.
 //
 // Every line is text from outside: what visitors, FTP clients, senders and accounts typed stands
 // in it. Each function reads only the fields the server wrote itself and takes a line that does

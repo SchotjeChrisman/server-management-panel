@@ -674,6 +674,26 @@ func TestTheNetworkCountersOverARestart(t *testing.T) {
 	want(t, "the old month", fixture.networkThisMonth(), Counters{Received: 800, Sent: 300})
 }
 
+// InterfaceCounters answers the kernel's counters of the counted interface as they stand,
+// without adding anything to the month: the monitoring's look works out its own growth.
+func TestInterfaceCountersAnswerTheKernelsCounters(t *testing.T) {
+	t.Parallel()
+	fixture := newFixture(t)
+	fixture.machine["proc/net/dev"] = &fstest.MapFile{Data: fmt.Appendf(nil, networkDevices, 1000, 5000)}
+	name, reading, err := fixture.service.InterfaceCounters(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want(t, "the interface", name, "eth0")
+	want(t, "the counters", reading, Counters{Received: 1000, Sent: 5000})
+	want(t, "the month", fixture.networkThisMonth(), Counters{})
+
+	delete(fixture.machine, "proc/net/dev")
+	if _, _, err := fixture.service.InterfaceCounters(ctx); err == nil {
+		t.Error("the counters were answered without /proc/net/dev")
+	}
+}
+
 func TestNetworkDevicesWithoutTheirForm(t *testing.T) {
 	t.Parallel()
 	devices := parseNetworkDevices("title\ntitle\n  eth0: 1 2 3\n  eth1 1 2 3 4 5 6 7 8 9 10\n  eth2: x 2 3 4 5 6 7 8 9 10\n  eth3: 7 0 0 0 0 0 0 0 9 0 0 0 0 0 0 0\n")

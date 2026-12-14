@@ -11,13 +11,16 @@ import (
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
+	"serverpanel/internal/alerts"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/backups"
 	"serverpanel/internal/certificates"
+	"serverpanel/internal/checks"
 	"serverpanel/internal/cronjobs"
 	"serverpanel/internal/databases"
 	"serverpanel/internal/deployments"
 	"serverpanel/internal/dns"
+	"serverpanel/internal/figures"
 	"serverpanel/internal/files"
 	"serverpanel/internal/firewall"
 	"serverpanel/internal/ftp"
@@ -25,11 +28,13 @@ import (
 	"serverpanel/internal/ips"
 	"serverpanel/internal/lostpassword"
 	"serverpanel/internal/mail"
+	"serverpanel/internal/mailqueue"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
 	"serverpanel/internal/osupdates"
 	"serverpanel/internal/panelupdate"
 	"serverpanel/internal/perlmodules"
+	"serverpanel/internal/processes"
 	"serverpanel/internal/serverbackups"
 	"serverpanel/internal/serverlogs"
 	"serverpanel/internal/services"
@@ -85,6 +90,16 @@ type Parts struct {
 	PanelUpdates *panelupdate.Service
 	// Usage keeps what the accounts used: bandwidth, disk space, the network and the file systems.
 	Usage *usage.Service
+	// Figures keeps what the monitoring's look measured of the server.
+	Figures *figures.Service
+	// Processes keeps the newest read of what runs on the server and stops a process of an account.
+	Processes *processes.Service
+	// MailQueue reads Exim's queue, sends on and deletes queued mail.
+	MailQueue *mailqueue.Service
+	// Checks keeps the site checks of the Admin level and of the users, and runs them.
+	Checks *checks.Service
+	// Alerts keeps the alert rules and the alerts they opened.
+	Alerts *alerts.Service
 	// API answers everything under /api/, behind the same guards as the pages.
 	API http.Handler
 	// KeepCertificate sees to it that the panel's own certificate is one for these names. The
@@ -132,6 +147,11 @@ type site struct {
 	serverLogs      *serverlogs.Reader
 	panelUpdates    *panelupdate.Service
 	usage           *usage.Service
+	figures         *figures.Service
+	processes       *processes.Service
+	mailQueue       *mailqueue.Service
+	checks          *checks.Service
+	alerts          *alerts.Service
 	keepCertificate func(hostnames []string) error
 	certificates    *certificates.Service
 	now             func() time.Time
@@ -147,7 +167,7 @@ func NewHandler(parts Parts) http.Handler {
 	site := &site{
 		accounts: parts.Accounts, sessions: parts.Sessions, firstRun: parts.FirstRun, settings: parts.Settings,
 		messages: parts.Messages, welcome: parts.Welcome, activity: parts.Activity, tokens: parts.Tokens,
-		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, databases: parts.Databases, mail: parts.Mail, cronJobs: parts.CronJobs, gitServers: parts.GitServers, deployments: parts.Deployments, backups: parts.Backups, serverBackups: parts.ServerBackups, lostPassword: parts.LostPassword, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules, services: parts.Services, firewall: parts.Firewall, sshKeys: parts.SSHKeys, osUpdates: parts.OSUpdates, serverLogs: parts.ServerLogs, usage: parts.Usage, panelUpdates: parts.PanelUpdates,
+		notifications: parts.Notifications, ips: parts.IPs, sites: parts.Sites, dns: parts.DNS, files: parts.Files, ftp: parts.FTP, databases: parts.Databases, mail: parts.Mail, cronJobs: parts.CronJobs, gitServers: parts.GitServers, deployments: parts.Deployments, backups: parts.Backups, serverBackups: parts.ServerBackups, lostPassword: parts.LostPassword, siteLogs: parts.SiteLogs, perlModules: parts.PerlModules, services: parts.Services, firewall: parts.Firewall, sshKeys: parts.SSHKeys, osUpdates: parts.OSUpdates, serverLogs: parts.ServerLogs, usage: parts.Usage, figures: parts.Figures, processes: parts.Processes, mailQueue: parts.MailQueue, checks: parts.Checks, alerts: parts.Alerts, panelUpdates: parts.PanelUpdates,
 		keepCertificate: parts.KeepCertificate, certificates: parts.Certificates, now: parts.Now, setupCodePath: parts.SetupCodePath,
 	}
 	mux := http.NewServeMux()

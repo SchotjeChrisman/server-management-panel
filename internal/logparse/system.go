@@ -5,21 +5,29 @@ import (
 	"strings"
 )
 
-// FileSystem is a row of df --block-size=1 --output=source,fstype,size,used,avail,target.
+// FileSystem is a row of df --block-size=1
+// --output=source,fstype,size,used,avail,itotal,iused,target.
 type FileSystem struct {
 	Source     string
 	Type       string
 	Size       uint64
 	Used       uint64
 	Available  uint64
+	Inodes     uint64
+	InodesUsed uint64
 	MountPoint string
 }
 
-// dfFieldsBeforeMountPoint are source, type, size, used and available.
-const dfFieldsBeforeMountPoint = 5
+// dfFieldsBeforeMountPoint are source, type, size, used, available, inodes and inodes used.
+const dfFieldsBeforeMountPoint = 7
 
-// ParseDFRow reads a row of df: five fields separated by runs of spaces, and the mount point as
-// the rest of the line, which may hold spaces. df's heading has no numbers and is not a row.
+// unknownCount is what df writes for a count the file system does not give.
+const unknownCount = "-"
+
+// ParseDFRow reads a row of df: seven fields separated by runs of spaces, and the mount point as
+// the rest of the line, which may hold spaces. df's heading has no numbers and is not a row. An
+// inode count df writes as "-" is 0, since a file system that counts no inodes still has its
+// sizes.
 func ParseDFRow(line string) (FileSystem, bool) {
 	if isTooLong(line) {
 		return FileSystem{}, false
@@ -39,10 +47,22 @@ func ParseDFRow(line string) (FileSystem, bool) {
 	size, sizeErr := strconv.ParseUint(fields[2], 10, 64)
 	used, usedErr := strconv.ParseUint(fields[3], 10, 64)
 	available, availableErr := strconv.ParseUint(fields[4], 10, 64)
-	if mountPoint == "" || sizeErr != nil || usedErr != nil || availableErr != nil {
+	inodes, inodesErr := parseInodeCount(fields[5])
+	inodesUsed, inodesUsedErr := parseInodeCount(fields[6])
+	if mountPoint == "" || sizeErr != nil || usedErr != nil || availableErr != nil || inodesErr != nil || inodesUsedErr != nil {
 		return FileSystem{}, false
 	}
-	return FileSystem{Source: fields[0], Type: fields[1], Size: size, Used: used, Available: available, MountPoint: mountPoint}, true
+	return FileSystem{
+		Source: fields[0], Type: fields[1], Size: size, Used: used, Available: available,
+		Inodes: inodes, InodesUsed: inodesUsed, MountPoint: mountPoint,
+	}, true
+}
+
+func parseInodeCount(field string) (uint64, error) {
+	if field == unknownCount {
+		return 0, nil
+	}
+	return strconv.ParseUint(field, 10, 64)
 }
 
 // ParseShowBlocks reads what systemctl show prints for several units: one block of Name=value

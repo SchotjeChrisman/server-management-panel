@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/publicaddress"
 	"serverpanel/internal/settings"
 )
 
@@ -464,7 +465,7 @@ func TestSignInNotificationThatIsNotDeliveredIsLoggedWithItsReason(t *testing.T)
 	receiver := newTestReceiver(t)
 	receiver.status = http.StatusForbidden
 	// A name that points inward: the real address check, on a connection to this machine.
-	pointsInward := newTransport(IsPublicAddress)
+	pointsInward := newTransport(publicaddress.IsPublicAddress)
 	dial := pointsInward.DialContext
 	pointsInward.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
 		return dial(ctx, network, receiver.server.Listener.Addr().String())
@@ -476,7 +477,7 @@ func TestSignInNotificationThatIsNotDeliveredIsLoggedWithItsReason(t *testing.T)
 	}{
 		{"a receiver that answers 403", receiver.transport(), "was not taken by the webhook of boss: it answered 403"},
 		{"a name that points to 127.0.0.1", pointsInward, "did not reach the webhook of boss: " + ErrNotReached.Error() + ": dial tcp " +
-			receiver.server.Listener.Addr().String() + ": the name of the webhook points to 127.0.0.1, which is not a public address"},
+			receiver.server.Listener.Addr().String() + ": " + ErrNotPublic.Error() + ": 127.0.0.1"},
 	}
 	var logged bytes.Buffer
 	writerOfTheLog := log.Writer()

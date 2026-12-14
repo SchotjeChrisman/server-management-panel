@@ -212,15 +212,22 @@ func (site *site) blocksTable(blocks []firewall.ShownBlock) Table {
 	return table
 }
 
+// failureNames are what a block's reason calls a failed sign-in of each service.
+var failureNames = map[firewall.Kind]struct{ one, many string }{
+	firewall.KindPanel:     {"failed panel sign-in", "failed panel sign-ins"},
+	firewall.KindFTP:       {"failed FTP sign-in", "failed FTP sign-ins"},
+	firewall.KindSSH:       {"failed SSH sign-in", "failed SSH sign-ins"},
+	firewall.KindMailboxes: {"failed mailbox sign-in", "failed mailbox sign-ins"},
+	firewall.KindSMTP:      {"failed sign-in to send mail", "failed sign-ins to send mail"},
+}
+
 // blockReason is why an address is blocked: "Blocked by chris" or "12 failed panel sign-ins today".
 func blockReason(block firewall.ShownBlock) string {
-	switch block.Kind {
-	case firewall.KindPanel:
-		return countOf(block.FailuresToday, "failed panel sign-in", "failed panel sign-ins") + " today"
-	case firewall.KindFTP:
-		return countOf(block.FailuresToday, "failed FTP sign-in", "failed FTP sign-ins") + " today"
+	if block.Kind == firewall.KindHand {
+		return "Blocked by " + block.By
 	}
-	return "Blocked by " + block.By
+	names := failureNames[block.Kind]
+	return countOf(block.FailuresToday, names.one, names.many) + " today"
 }
 
 func addRuleDialog(typed firewall.TypedRule) FormDialog {
@@ -268,7 +275,7 @@ func (site *site) switchFirewall(w http.ResponseWriter, r *http.Request, actor a
 	if turnOn {
 		notice = noticeFirewallOn
 	}
-	site.answerFirewallChange(w, r, err, notice, func(status int, refusal *accounts.FieldError) {
+	site.answerFirewallChange(w, r, err, firewallPage.Path, notice, func(status int, refusal *accounts.FieldError) {
 		view := firewallView{status: status, message: refusalMessage(refusal)}
 		if refusal.Field == firewall.FieldSSHClosed {
 			view = firewallView{status: status, sshClosed: refusal}
@@ -283,7 +290,7 @@ func (site *site) addFirewallRule(w http.ResponseWriter, r *http.Request, actor 
 		Source: r.PostFormValue(firewall.FieldSource), Note: r.PostFormValue(firewall.FieldNote),
 	}
 	err := site.firewall.AddRule(r.Context(), typed, site.watchJobs(r, activity.ForServer, firewall.AddRulePhrase))
-	site.answerFirewallChange(w, r, err, noticeRuleAdded, func(status int, refusal *accounts.FieldError) {
+	site.answerFirewallChange(w, r, err, firewallPage.Path, noticeRuleAdded, func(status int, refusal *accounts.FieldError) {
 		dialog := addRuleDialog(typed)
 		dialog.Form = dialog.Form.withError(refusal)
 		site.showFirewallWith(w, r, actor, firewallView{status: status, dialog: dialog})
@@ -294,7 +301,7 @@ func (site *site) deleteFirewallRules(w http.ResponseWriter, r *http.Request, ac
 	ticked := r.PostForm[TickedField]
 	watcher := site.watchJobs(r, activity.ForServer, firewall.DeleteRulesPhrase)
 	err := site.firewall.DeleteRules(r.Context(), ticked, r.PostForm.Has(firewall.FieldSSHClosed), watcher)
-	site.answerFirewallChange(w, r, err, noticeRuleDeleted, func(status int, refusal *accounts.FieldError) {
+	site.answerFirewallChange(w, r, err, firewallPage.Path, noticeRuleDeleted, func(status int, refusal *accounts.FieldError) {
 		view := firewallView{status: status, message: refusalMessage(refusal)}
 		if refusal.Field == firewall.FieldSSHClosed {
 			view = firewallView{status: status, sshClosed: refusal, deleted: ticked}
@@ -310,7 +317,7 @@ func (site *site) blockAddress(w http.ResponseWriter, r *http.Request, actor acc
 	requester, _ := netip.ParseAddrPort(r.RemoteAddr)
 	watcher := site.watchJobs(r, activity.ForServer, firewall.BlockPhrase)
 	err := site.firewall.BlockByHand(r.Context(), actor.Username, address, seconds, requester.Addr(), watcher)
-	site.answerFirewallChange(w, r, err, noticeAddressBlocked, func(status int, refusal *accounts.FieldError) {
+	site.answerFirewallChange(w, r, err, firewallPage.Path, noticeAddressBlocked, func(status int, refusal *accounts.FieldError) {
 		dialog := blockDialog(address, length)
 		dialog.Form = dialog.Form.withError(refusal)
 		site.showFirewallWith(w, r, actor, firewallView{status: status, dialog: dialog})
@@ -319,7 +326,7 @@ func (site *site) blockAddress(w http.ResponseWriter, r *http.Request, actor acc
 
 func (site *site) unblockAddresses(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	err := site.firewall.Unblock(r.Context(), r.PostForm[TickedField], site.watchJobs(r, activity.ForServer, firewall.UnblockPhrase))
-	site.answerFirewallChange(w, r, err, noticeAddressUnblocked, site.showFirewallRefusal(w, r, actor))
+	site.answerFirewallChange(w, r, err, firewallPage.Path, noticeAddressUnblocked, site.showFirewallRefusal(w, r, actor))
 }
 
 // showFirewallRefusal shows 028 with a refusal or a failure as the page's message.
@@ -330,13 +337,13 @@ func (site *site) showFirewallRefusal(w http.ResponseWriter, r *http.Request, ac
 }
 
 // answerFirewallChange answers a request that changed the firewall. A change that worked sends
-// the browser on to 028 with the notice of the key. A refusal shows the page again through
+// the browser on to backTo, 028 or 056, with the notice of the key. A refusal shows the page again through
 // showAgain with 422, and a firewall the root service did not take with 500 and
 // firewallNotAccepted, its cause in the server's log. Anything else is answered as errorForForm
 // does: a row that does not exist as a refusal, a held lock as 503.
-func (site *site) answerFirewallChange(w http.ResponseWriter, r *http.Request, err error, noticeKey string, showAgain func(status int, refusal *accounts.FieldError)) {
+func (site *site) answerFirewallChange(w http.ResponseWriter, r *http.Request, err error, backTo, noticeKey string, showAgain func(status int, refusal *accounts.FieldError)) {
 	if err == nil {
-		sendOnWithNotice(w, r, firewallPage.Path, noticeKey)
+		sendOnWithNotice(w, r, backTo, noticeKey)
 		return
 	}
 	var failed *steps.FailedError

@@ -27,14 +27,17 @@ import (
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/activity"
+	"serverpanel/internal/alerts"
 	"serverpanel/internal/api"
 	"serverpanel/internal/apitokens"
 	"serverpanel/internal/backups"
 	"serverpanel/internal/certificates"
+	"serverpanel/internal/checks"
 	"serverpanel/internal/cronjobs"
 	"serverpanel/internal/databases"
 	"serverpanel/internal/deployments"
 	"serverpanel/internal/dns"
+	"serverpanel/internal/figures"
 	"serverpanel/internal/files"
 	"serverpanel/internal/firewall"
 	"serverpanel/internal/ftp"
@@ -42,11 +45,13 @@ import (
 	"serverpanel/internal/ips"
 	"serverpanel/internal/lostpassword"
 	"serverpanel/internal/mail"
+	"serverpanel/internal/mailqueue"
 	"serverpanel/internal/messages"
 	"serverpanel/internal/notify"
 	"serverpanel/internal/osupdates"
 	"serverpanel/internal/panelupdate"
 	"serverpanel/internal/perlmodules"
+	"serverpanel/internal/processes"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/serverbackups"
 	"serverpanel/internal/serverlogs"
@@ -103,25 +108,30 @@ var (
 		accounts.Schema, signin.Schema, settings.Schema, messages.Schema, welcome.Schema,
 		activity.Schema, apitokens.Schema, notify.Schema,
 	}
-	milestoneThreeStatements = []string{ips.Schema, sites.Schema, activity.StepsSchema}
-	milestoneFourStatements  = []string{dns.Schema}
-	milestoneFiveStatements  = []string{ftp.Schema}
-	milestoneSixStatements   = []string{databases.Schema}
-	milestoneSevenStatements = []string{mail.Schema, lostpassword.Schema}
-	milestoneEightStatements = []string{sites.CertificateSchema, certificates.Schema}
-	milestoneNineStatements  = []string{cronjobs.Schema, gitservers.Schema, deployments.Schema, apitokens.DeploySchema, backups.Schema, backups.DatabaseBackupsSchema, serverbackups.Schema}
-	milestoneTenStatements   = []string{services.Schema, firewall.Schema, sshkeys.Schema, usage.Schema, panelupdate.Schema, settings.LogBackupsAtLeastOneStep}
+	milestoneThreeStatements  = []string{ips.Schema, sites.Schema, activity.StepsSchema}
+	milestoneFourStatements   = []string{dns.Schema}
+	milestoneFiveStatements   = []string{ftp.Schema}
+	milestoneSixStatements    = []string{databases.Schema}
+	milestoneSevenStatements  = []string{mail.Schema, lostpassword.Schema}
+	milestoneEightStatements  = []string{sites.CertificateSchema, certificates.Schema}
+	milestoneNineStatements   = []string{cronjobs.Schema, gitservers.Schema, deployments.Schema, apitokens.DeploySchema, backups.Schema, backups.DatabaseBackupsSchema, serverbackups.Schema}
+	milestoneTenStatements    = []string{services.Schema, firewall.Schema, sshkeys.Schema, usage.Schema, panelupdate.Schema, settings.LogBackupsAtLeastOneStep}
+	milestoneElevenStatements = []string{
+		figures.Schema, services.UptimeSchema, settings.MonitoringSinceStep, firewall.MonitoringSchema, mail.SignInSchema, checks.Schema,
+		alerts.Schema, alerts.SeedStatement(runtime.NumCPU()),
+	}
 )
 
 const (
-	milestoneThree = 3
-	milestoneFour  = 4
-	milestoneFive  = 5
-	milestoneSix   = 6
-	milestoneSeven = 7
-	milestoneEight = 8
-	milestoneNine  = 9
-	milestoneTen   = 10
+	milestoneThree  = 3
+	milestoneFour   = 4
+	milestoneFive   = 5
+	milestoneSix    = 6
+	milestoneSeven  = 7
+	milestoneEight  = 8
+	milestoneNine   = 9
+	milestoneTen    = 10
+	milestoneEleven = 11
 )
 
 // upgradeSchema brings a database file up to date, one milestone's step after the other.
@@ -150,7 +160,10 @@ func upgradeSchema(ctx context.Context, database *sql.DB) error {
 	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneNine, milestoneNineStatements...); err != nil {
 		return err
 	}
-	return accounts.UpgradeSchemaTo(ctx, database, milestoneTen, milestoneTenStatements...)
+	if err := accounts.UpgradeSchemaTo(ctx, database, milestoneTen, milestoneTenStatements...); err != nil {
+		return err
+	}
+	return accounts.UpgradeSchemaTo(ctx, database, milestoneEleven, milestoneElevenStatements...)
 }
 
 // places is where the panel listens, where it reaches panel-root, where it keeps its files and
@@ -230,7 +243,9 @@ func main() {
 // an hour, and from the start once a minute whether a scheduled backup of the server is due,
 // whether a service went down, which blocks ran out and which FTP sign-ins failed, how many bytes
 // the network carried, and whether a count of usage is due, and once an hour whether the
-// partitions are due a check.
+// partitions are due a check and what the disks say. Beside those, at the start of every minute of
+// the clock, the monitoring's look writes what it sees of the server, and apart from every look the
+// services that went down are started one after the other.
 func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service *accounts.Service, settingsStore *settings.Store, where places) error {
 	panel, err := newServer(ctx, database, store, service, settingsStore, where)
 	if err != nil {
@@ -244,6 +259,8 @@ func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service
 		log.Print(err)
 	}
 	go panel.notifications.Run(ctx)
+	go panel.notifications.RunAlerts(ctx)
+	go panel.notifications.RunHeartbeat(ctx)
 	go panel.lostPasswords.Run(ctx)
 	go func() {
 		// First: the mail servers and FTP serve the server's pair, which this run makes when
@@ -263,6 +280,9 @@ func serve(ctx context.Context, database *sql.DB, store *accounts.Store, service
 	}()
 	go panel.startScheduledBackupsWhenDue(ctx)
 	go panel.lookAtServerEveryMinute(ctx)
+	go panel.services.StartWhenAsked(ctx, panel.watchedAsPanelForServer)
+	go panel.figures.LookEveryMinute(ctx, panel.lookForAlerts)
+	go panel.checks.RunWhenDue(ctx)
 	go panel.countUsageWhenDue(ctx)
 	go panel.lookAtPartitionsEveryHour(ctx)
 	go panel.panelUpdates.FollowFromStart(ctx, panel.updateAtStart)
@@ -302,6 +322,10 @@ type panel struct {
 	sshKeys            *sshkeys.Service
 	osUpdates          *osupdates.Service
 	usage              *usage.Service
+	figures            *figures.Service
+	checks             *checks.Service
+	alerts             *alerts.Service
+	settings           *settings.Store
 	panelUpdates       *panelupdate.Service
 	// updateAtStart is how the last update of the panel stood when this panel-web started.
 	updateAtStart rootapi.PanelUpdate
@@ -391,8 +415,8 @@ func (panel *panel) startScheduledBackupsWhenDue(ctx context.Context) {
 	}
 }
 
-// lookAtServerEveryMinute is the look every 60 seconds: it tells the admins of a service that
-// went down, removes the blocks that ran out, blocks the addresses of failed FTP sign-ins, and
+// lookAtServerEveryMinute is the look every 60 seconds: it keeps the outages of the services,
+// asks for a start of one that went down and tells the admins of it, removes the blocks that ran out, blocks the addresses of failed FTP sign-ins, and
 // adds what the network carried to the month.
 func (panel *panel) lookAtServerEveryMinute(ctx context.Context) {
 	for range time.Tick(timeBetweenServerLooks) {
@@ -411,8 +435,9 @@ func (panel *panel) lookAtServerEveryMinute(ctx context.Context) {
 // countUsageWhenDue counts usage when the panel starts and looks once a minute after whether a
 // count is due: at 00:10 for the day that ended, and at the start for the days missed while the
 // panel was off. A count runs beside the looks, as it can take half an hour. After a count the
-// failed sign-ins older than they are kept go, and the admins who asked for it are told of the
-// security updates that wait.
+// failed sign-ins, the figures, the services' outages and starts, the checks' runs and outages and
+// the resolved alerts older than they are kept go, the moment security updates began to wait is
+// noted, and the admins who asked for it are told of the security updates that wait.
 func (panel *panel) countUsageWhenDue(ctx context.Context) {
 	ticks := time.Tick(timeBetweenCountLooks)
 	for {
@@ -424,25 +449,58 @@ func (panel *panel) countUsageWhenDue(ctx context.Context) {
 			if err := panel.firewall.RemoveOldFailures(ctx); err != nil {
 				log.Print(err)
 			}
+			if err := panel.figures.RemoveOld(ctx); err != nil {
+				log.Print(err)
+			}
+			if err := panel.services.RemoveOld(ctx); err != nil {
+				log.Print(err)
+			}
+			if err := panel.checks.RemoveOld(ctx); err != nil {
+				log.Print(err)
+			}
+			if err := panel.alerts.RemoveOld(ctx); err != nil {
+				log.Print(err)
+			}
 			panel.tellOfSecurityUpdates(ctx)
 		}
 		<-ticks
 	}
 }
 
-// tellOfSecurityUpdates tells the admins with the tick of the security updates that wait, when
-// any do. A server without the panel's units for updates has none to tell of.
+// tellOfSecurityUpdates notes since when security updates wait, for the alert rule "Updates", and
+// tells the admins with the tick of those that wait, when any do.
 func (panel *panel) tellOfSecurityUpdates(ctx context.Context) {
 	updates, err := panel.osUpdates.Updates(ctx)
-	if osupdates.IsNotInstalled(err) {
+	security, isRead := securityUpdatesRead(updates, err)
+	if !isRead {
 		return
+	}
+	if err := panel.settings.NoteSecurityUpdates(ctx, security > 0, time.Now()); err != nil {
+		log.Print(err)
+	}
+	if security > 0 {
+		panel.notifications.TellOfSecurityUpdates(ctx, security)
+	}
+}
+
+// securityUpdatesRead counts the security updates of a read of the waiting updates; isRead is
+// false when the read failed, or the server has none of the panel's units for updates, which
+// leaves what was noted as it was.
+func securityUpdatesRead(updates rootapi.Updates, err error) (security int, isRead bool) {
+	if osupdates.IsNotInstalled(err) {
+		return 0, false
 	}
 	if err != nil {
 		log.Printf("the waiting security updates were not read: %v", err)
-		return
+		return 0, false
 	}
-	if security := securityUpdatesIn(updates); security > 0 {
-		panel.notifications.TellOfSecurityUpdates(ctx, security)
+	return securityUpdatesIn(updates), true
+}
+
+// lookForAlerts runs the alert rules after the minute look at the moment.
+func (panel *panel) lookForAlerts(ctx context.Context, moment time.Time) {
+	if err := panel.alerts.Look(ctx, moment); err != nil {
+		log.Printf("the alert rules at %s: %v", moment.Format(time.TimeOnly), err)
 	}
 }
 
@@ -458,12 +516,16 @@ func securityUpdatesIn(updates rootapi.Updates) int {
 }
 
 // lookAtPartitionsEveryHour is the look every hour: it checks the partitions when the period of
-// Server settings has passed since the last check, the first look included.
+// Server settings has passed since the last check, the first look included, and then has the
+// monitoring write the file systems' day rows and the disks' health.
 func (panel *panel) lookAtPartitionsEveryHour(ctx context.Context) {
 	ticks := time.Tick(timeBetweenPartitionLooks)
 	for {
 		if err := panel.usage.CheckPartitionsWhenDue(ctx); err != nil {
 			log.Printf("the look at the partitions failed: %v", err)
+		}
+		if err := panel.figures.LookAtDisks(ctx); err != nil {
+			log.Printf("the look at the disks failed: %v", err)
 		}
 		<-ticks
 	}
@@ -492,10 +554,16 @@ func (panel *panel) watchedAsPanelForServer(what string) steps.Watcher {
 // watchedAsPanel is the watcher of a job the panel starts by itself, for an account or, without
 // one, for the server.
 func (panel *panel) watchedAsPanel(what, username string) steps.Watcher {
+	return watchedAsPanelIn(panel.activity, what, username)
+}
+
+// watchedAsPanelIn is watchedAsPanel with the Activity log given, for what is put together before
+// the panel is.
+func watchedAsPanelIn(activityLog *activity.Log, what, username string) steps.Watcher {
 	if username == "" {
 		username = activity.ForServer
 	}
-	return panel.activity.Watch(func(string) activity.Entry {
+	return activityLog.Watch(func(string) activity.Entry {
 		return activity.Entry{What: what, For: username, StartedBy: activity.StartedByPanel}
 	})
 }
@@ -591,7 +659,7 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		return nil, fmt.Errorf("clear away the accounts that were not finished: %w", err)
 	}
 	sessions := signin.NewSessions(database, store, settingsStore, time.Now)
-	serverFirewall := firewall.New(database, rootService, settingsStore, panelPortOf(where.listenAddress), serverAddressesOf(addresses), sessions.ForgetAddress, time.Now)
+	serverFirewall := firewall.New(database, rootService, settingsStore, panelPortOf(where.listenAddress), serverAddressesOf(addresses), sessions.ForgetAddress, isServerNameOf(store, ftpAccounts, mailService), time.Now)
 	firstRun := signin.NewFirstRun(store, service, where.setupCodePath)
 	isOpen, err := firstRun.Start(ctx)
 	if err != nil {
@@ -619,7 +687,7 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	}
 	tokens := apitokens.New(database, store, time.Now)
 	notifications := notify.New(database, settingsStore, notify.NewSender(notify.PublicTransport()))
-	notifications.CallToMail(mailService.Send)
+	notifications.CallToMail(mailForNotifications(mailService.Send))
 	messageSystem := messages.New(database, store, time.Now)
 	messageSystem.CallToMailCopies(mailService.Send, panelAddressOf(settingsStore, where.listenAddress))
 	lostPasswords := lostpassword.New(database, store, settingsStore, service.ResetPassword, mailService.Send, time.Now)
@@ -642,7 +710,22 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 	backupService.CallToReadDiskSpace(usageCount.DiskBytesOf)
 	service.CallOnSuspensionByPerson(usageCount.NoteSuspensionByPerson)
 	service.CallToCheckHandingOut(usageCount.CheckHandingOut)
+	serverProcesses := processes.New(rootService, serverServices.Uptime, time.Now)
+	// The pages and the look read the database server through one service, which asks one read at
+	// a time.
+	pageDatabases := databases.New(database, store, domains, rootService, time.Now)
+	siteLogs := sitelogs.Folder{Path: where.siteLogsFolder, Zone: time.Local}
+	serverMail := mailqueue.New(rootService, mailqueue.Reach{Senders: sendersOf(store, domains), SendMessage: messageSystem.SendFromServer})
+	watchedAsPanelForServer := func(what string) steps.Watcher { return watchedAsPanelIn(activityLog, what, "") }
+	signIns := signInsReceiver{firewall: serverFirewall, mail: mailService, watch: watchedAsPanelForServer}
+	siteChecks := newChecks(database, store, domains, addresses, settingsStore, mailService)
+	serverFigures := newFigures(database, usageCount, serverProcesses, domains, siteLogs, pageDatabases, rootService, serverMail, signIns)
 	osUpdates := osupdates.New(rootService, os.DirFS("/run"), time.Now)
+	siteAlerts := newAlerts(database, alertSources{
+		figures: serverFigures, usage: usageCount, services: serverServices, checks: siteChecks, firewall: serverFirewall,
+		certificates: serverCertificates, serverBackups: serverBackups, settings: settingsStore, notifications: notifications,
+		panelAddress: panelAddressOf(settingsStore, where.listenAddress),
+	})
 	panelUpdates := newPanelUpdates(database, rootService, activityLog, settingsStore, messageSystem, where.updateFolder)
 	diskGuard := api.DiskGuard{RouteAddsData: web.RouteAddsData, IsOverDiskLimit: usageCount.IsOverDiskLimit}
 	apiHandler := api.NewHandler(service, tokens, sessions, activityLog, domains, deploymentService, diskGuard, time.Now)
@@ -663,7 +746,7 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			DNS:             zones,
 			Files:           files.New(rootService),
 			FTP:             ftpAccounts,
-			Databases:       databases.New(database, store, domains, rootService, time.Now),
+			Databases:       pageDatabases,
 			Mail:            mailService,
 			CronJobs:        cronJobs,
 			GitServers:      gitServers,
@@ -671,7 +754,7 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			Backups:         backupService,
 			ServerBackups:   serverBackups,
 			LostPassword:    lostPasswords,
-			SiteLogs:        sitelogs.Folder{Path: where.siteLogsFolder, Zone: time.Local},
+			SiteLogs:        siteLogs,
 			PerlModules:     perlmodules.New(perlmodules.LibraryFolders, time.Now),
 			Services:        serverServices,
 			Firewall:        serverFirewall,
@@ -680,6 +763,11 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 			ServerLogs:      serverlogs.New(rootService),
 			PanelUpdates:    panelUpdates,
 			Usage:           usageCount,
+			Figures:         serverFigures,
+			Processes:       serverProcesses,
+			MailQueue:       serverMail,
+			Checks:          siteChecks,
+			Alerts:          siteAlerts,
 			API:             apiHandler,
 			KeepCertificate: tlsCertificates.KeepSelfSigned,
 			Certificates:    serverCertificates,
@@ -694,15 +782,23 @@ func newServer(ctx context.Context, database *sql.DB, store *accounts.Store, ser
 		server: server, certificates: tlsCertificates, serverCertificates: serverCertificates, activity: activityLog, notifications: notifications, lostPasswords: lostPasswords, sessions: sessions,
 		sites: domains, zones: zones, ftp: ftpAccounts, databases: databaseService, mail: mailService, cronJobs: cronJobs,
 		serverBackups: serverBackups, services: serverServices, firewall: serverFirewall, sshKeys: sshKeys, osUpdates: osUpdates, usage: usageCount,
-		panelUpdates: panelUpdates, updateAtStart: updateAtStart,
+		figures: serverFigures, checks: siteChecks, alerts: siteAlerts, settings: settingsStore, panelUpdates: panelUpdates, updateAtStart: updateAtStart,
 	}
 	// The brake tells of a failure while sign-ins wait for it, so the firewall stores it and
 	// blocks beside them.
 	sessions.CallOnAddressFailure(func(failure signin.AddressFailure) {
 		go func() {
-			err := serverFirewall.NotePanelFailure(ctx, failure.Address, failure.Moment, failure.BlockedUntil, running.watchedAsPanelForServer)
+			err := serverFirewall.NotePanelFailure(ctx, failure.Address, failure.TypedName, failure.Moment, failure.BlockedUntil, running.watchedAsPanelForServer)
 			if err != nil {
 				log.Printf("a failed panel sign-in from %s was not noted by the firewall: %v", failure.Address, err)
+			}
+		}()
+	})
+	// "Signed in today" of Sign-in attempts counts the sign-ins the sessions tell of.
+	sessions.CallOnSignIn(func(signIn signin.SignInDone) {
+		go func() {
+			if err := serverFirewall.NotePanelSignIn(ctx, signIn.Username, signIn.Moment, signIn.IsSecondStepAsked); err != nil {
+				log.Printf("the sign-in of %s was not noted: %v", signIn.Username, err)
 			}
 		}()
 	})

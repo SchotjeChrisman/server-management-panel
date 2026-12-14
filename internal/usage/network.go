@@ -32,19 +32,30 @@ type networkMonth struct {
 
 // LookAtNetwork adds the growth of the interface's counters to the running month.
 func (service *Service) LookAtNetwork(ctx context.Context) error {
-	name, err := service.reach.NetworkInterface(ctx)
+	name, reading, err := service.InterfaceCounters(ctx)
 	if err != nil || name == "" {
 		return err
 	}
+	return service.addReading(ctx, name, reading)
+}
+
+// InterfaceCounters reads the counters of the interface whose bytes are counted, as the kernel
+// counts them since the server started. name is empty when the server has no such interface.
+// The monitoring's look reads them as well and works out its own growth.
+func (service *Service) InterfaceCounters(ctx context.Context) (name string, reading Counters, err error) {
+	name, err = service.reach.NetworkInterface(ctx)
+	if err != nil || name == "" {
+		return "", Counters{}, err
+	}
 	text, err := fs.ReadFile(service.reach.Machine, networkDevicesFile)
 	if err != nil {
-		return fmt.Errorf("read the network counters: %w", err)
+		return "", Counters{}, fmt.Errorf("read the network counters: %w", err)
 	}
 	reading, isThere := parseNetworkDevices(string(text))[name]
 	if !isThere {
-		return fmt.Errorf("the network counters have no interface %s", name)
+		return "", Counters{}, fmt.Errorf("the network counters have no interface %s", name)
 	}
-	return service.addReading(ctx, name, reading)
+	return name, reading, nil
 }
 
 // addReading adds one reading to the running month's row of the interface. The month's first

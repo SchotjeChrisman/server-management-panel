@@ -1,0 +1,24 @@
+{{/* Alert rules (050): the rules, and the card of the heartbeat with its form. Takes a Page whose
+     Content is an AlertRulesPage. */}}
+{{template "frame" .}}
+{{define "content"}}
+{{template "toolbar" .Content.Toolbar}}
+{{template "table" .Content.Table}}
+{{with .Content.Heartbeat}}
+{{template "card-start" "When the server itself is down"}}
+<p class="panel-text">The panel runs on this server, so it cannot warn that the server is unreachable. It can call an address outside every minute; a service there warns when the calls stop.</p>
+<form class="pf-v6-c-form" method="post" action="{{.Action}}">
+  {{if .Error}}<div class="pf-v6-c-form__alert">{{template "alert" .ErrorAlert}}</div>{{end}}
+  <div class="pf-v6-l-grid pf-m-gutter pf-m-all-6-col-on-md">{{range .Fields}}{{template "field" .}}{{end}}</div>
+  <div class="pf-v6-c-form__group pf-m-action">
+    <div class="pf-v6-c-form__group-control">
+      <button class="pf-v6-c-button pf-m-secondary" type="submit">
+        <span class="pf-v6-c-button__text">Save</span>
+      </button>
+    </div>
+  </div>
+</form>
+<p class="panel-description">{{.Line}}</p>
+{{template "card-end"}}
+{{end}}
+{{end}}

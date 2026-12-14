@@ -58,6 +58,7 @@ func (site *site) addResellerRoutes(mux *http.ServeMux) {
 	site.resellerSupport().addRoutes(mux)
 	site.addServicesRoutes(mux, accounts.LevelReseller)
 	site.addResellerStatisticsRoutes(mux)
+	site.addUsageByUserRoutes(mux)
 }
 
 // resellerMessageLinks is the group Messages of the home page. Contact server admin and the
@@ -99,7 +100,7 @@ func (site *site) resellerHome(w http.ResponseWriter, r *http.Request, actor acc
 		Content: Home{
 			Groups: []LinkGroup{
 				{Title: "Accounts", Links: []Link{createUserPage, usersPage, userPackagesPage, userPasswordsPage}},
-				{Title: "Your reseller account", Links: []Link{resellerStatisticsPage, ipAssignmentPage, nameServersPage, resellerServicesPage}},
+				{Title: "Your reseller account", Links: []Link{resellerStatisticsPage, usageByUserPage, ipAssignmentPage, nameServersPage, resellerServicesPage}},
 				{Title: "Messages", Links: site.resellerMessageLinks(actor)},
 			},
 			PanelTitle: "Your reseller account",

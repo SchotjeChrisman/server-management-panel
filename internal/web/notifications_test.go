@@ -100,7 +100,7 @@ func TestNotificationsPage(t *testing.T) {
 		`name="critical_alerts" checked>`, "Critical alerts", `name="warning_alerts" checked>`, "Warning alerts",
 		`name="alert_over" checked>`, "An alert is over", `name="security_updates">`, "Security updates are waiting",
 		`name="new_device_sign_ins" checked>`, "Someone signs in from a new device",
-		"Alert rules decides what becomes an alert.",
+		`<a href="/admin/monitoring/rules">Alert rules</a> decides what becomes an alert.`,
 		"Save</span>", `formaction="/admin/notifications/test"`, "Send a test</span>")
 
 	typed := url.Values{"webhook_on": {"on"}, "webhook_address": {bossWebhook}, "security_updates": {"on"}, "alert_over": {"on"}}

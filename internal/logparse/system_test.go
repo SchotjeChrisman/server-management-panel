@@ -6,16 +6,19 @@ import (
 	"testing"
 )
 
-// Rule: a df row is five fields separated by runs of spaces and the mount point as the rest of
-// the line.
+// Rule: a df row is seven fields separated by runs of spaces and the mount point as the rest of
+// the line; an inode count of "-" is 0.
 func TestParseDFRow(t *testing.T) {
 	taken := map[string]FileSystem{
-		"/dev/sda1      ext4     1023303680  205213696  765562880 /": {
-			Source: "/dev/sda1", Type: "ext4", Size: 1023303680, Used: 205213696, Available: 765562880, MountPoint: "/"},
-		"/dev/sdb1 xfs 100 50 50 /mnt/my disk": {
-			Source: "/dev/sdb1", Type: "xfs", Size: 100, Used: 50, Available: 50, MountPoint: "/mnt/my disk"},
-		"tmpfs          tmpfs      8388608          0    8388608 /run/user/0": {
-			Source: "tmpfs", Type: "tmpfs", Size: 8388608, Available: 8388608, MountPoint: "/run/user/0"},
+		// Seen with GNU df 9.7.
+		"/dev/sda2                         ext4     2040373248     192352256   1723871232   131072     343 /boot": {
+			Source: "/dev/sda2", Type: "ext4", Size: 2040373248, Used: 192352256, Available: 1723871232, Inodes: 131072, InodesUsed: 343, MountPoint: "/boot"},
+		"10.0.0.8:/Vault                   nfs4  2000399892480 1626961084416 371843923968        0       0 /mnt/vault": {
+			Source: "10.0.0.8:/Vault", Type: "nfs4", Size: 2000399892480, Used: 1626961084416, Available: 371843923968, MountPoint: "/mnt/vault"},
+		"/dev/sdb1 xfs 100 50 50 10 5 /mnt/my disk": {
+			Source: "/dev/sdb1", Type: "xfs", Size: 100, Used: 50, Available: 50, Inodes: 10, InodesUsed: 5, MountPoint: "/mnt/my disk"},
+		"/dev/sdc1 vfat 100 50 50 - - /boot/efi": {
+			Source: "/dev/sdc1", Type: "vfat", Size: 100, Used: 50, Available: 50, MountPoint: "/boot/efi"},
 	}
 	for line, want := range taken {
 		if got, isRow := ParseDFRow(line); !isRow || got != want {
@@ -23,12 +26,15 @@ func TestParseDFRow(t *testing.T) {
 		}
 	}
 	refused := map[string]string{
-		"the heading":                        "Filesystem     Type      1B-blocks       Used      Avail Mounted on",
-		"no mount point":                     "/dev/sda1 ext4 100 50 50",
-		"a space at the end, no mount point": "/dev/sda1 ext4 100 50 50 ",
-		"a dash":                             "/dev/sda1 ext4 100 - 50 /",
-		"a sign":                             "/dev/sda1 ext4 +100 50 50 /",
-		"a number too big":                   "/dev/sda1 ext4 18446744073709551616 50 50 /",
+		"the heading":                        "Filesystem     Type      1B-blocks       Used      Avail   Inodes   IUsed Mounted on",
+		"the old five fields":                "/dev/sda1 ext4 100 50 50 /",
+		"no mount point":                     "/dev/sda1 ext4 100 50 50 10 5",
+		"a space at the end, no mount point": "/dev/sda1 ext4 100 50 50 10 5 ",
+		"a dash for a size":                  "/dev/sda1 ext4 100 - 50 10 5 /",
+		"a sign":                             "/dev/sda1 ext4 +100 50 50 10 5 /",
+		"an inode count with a sign":         "/dev/sda1 ext4 100 50 50 10 +5 /",
+		"a number too big":                   "/dev/sda1 ext4 18446744073709551616 50 50 10 5 /",
+		"an inode count too big":             "/dev/sda1 ext4 100 50 50 18446744073709551616 5 /",
 		"nothing":                            "",
 	}
 	for what, line := range refused {

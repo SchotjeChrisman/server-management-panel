@@ -9,8 +9,8 @@ import (
 
 	"serverpanel/internal/activity"
 	"serverpanel/internal/messages"
-	"serverpanel/internal/notify"
 	"serverpanel/internal/panelupdate"
+	"serverpanel/internal/publicaddress"
 	"serverpanel/internal/releasesource"
 	"serverpanel/internal/rootapi"
 	"serverpanel/internal/settings"
@@ -36,7 +36,9 @@ func newPanelUpdates(database *sql.DB, rootService rootapi.Client, activityLog *
 	if err != nil {
 		log.Printf("the release key is not used: %v", err)
 	}
-	mayDial := func(address netip.AddrPort) bool { return releasesource.MayDial(address, notify.IsPublicAddress) }
+	mayDial := func(address netip.AddrPort) bool {
+		return releasesource.MayDial(address, publicaddress.IsPublicAddress)
+	}
 	return panelupdate.New(database, rootService, activityLog, panelupdate.Reach{
 		Source:      source,
 		Client:      panelupdate.NewClient(mayDial),

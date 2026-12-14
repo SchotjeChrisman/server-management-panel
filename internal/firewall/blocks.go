@@ -22,15 +22,23 @@ const (
 	FieldSeconds = "seconds"
 )
 
-// Kind is why an address is blocked: by an admin's hand, or after failed sign-ins on the panel
-// or on FTP. A failed sign-in is stored under the kind of its service.
+// Kind is why an address is blocked: by an admin's hand, or after failed sign-ins on one of the
+// five services. A failed sign-in is stored under the kind of its service.
 type Kind string
 
 const (
 	KindHand  Kind = "hand"
 	KindPanel Kind = "panel"
 	KindFTP   Kind = "ftp"
+	KindSSH   Kind = "ssh"
+	// KindMailboxes is IMAP and POP3; KindSMTP is signing in to send mail.
+	KindMailboxes Kind = "mailboxes"
+	KindSMTP      Kind = "smtp"
 )
+
+// ServiceKinds are the five services failed sign-ins are counted on, in the order Sign-in
+// attempts lists them.
+var ServiceKinds = []Kind{KindPanel, KindSSH, KindFTP, KindMailboxes, KindSMTP}
 
 var (
 	errFirewallOff  = &accounts.FieldError{Message: "Turn the firewall on first."}

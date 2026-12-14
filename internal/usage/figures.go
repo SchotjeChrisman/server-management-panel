@@ -87,6 +87,12 @@ func (service *Service) Figures(ctx context.Context) (Figures, error) {
 	return service.figuresOfMonth(ctx, startOfMonth(service.now()))
 }
 
+// FiguresOfLastMonth reads the usage of every account with the bandwidth of the month before the
+// running one.
+func (service *Service) FiguresOfLastMonth(ctx context.Context) (Figures, error) {
+	return service.figuresOfMonth(ctx, startOfMonth(service.now()).AddDate(0, -1, 0))
+}
+
 // figuresOfMonth reads the usage of every account, the bandwidth being that of the month that
 // begins on the day first.
 func (service *Service) figuresOfMonth(ctx context.Context, first time.Time) (Figures, error) {
@@ -193,6 +199,44 @@ func (service *Service) DomainFigures(ctx context.Context, username string) (map
 		return nil, fmt.Errorf("read the disk space of the domains of %s: %w", username, err)
 	}
 	return figures, nil
+}
+
+// AccountDisk is the disk space of an account at its last count: its home, the mail inside that
+// home, and its databases.
+type AccountDisk struct {
+	Username  string
+	Home      Figure
+	MailBytes int64
+	Databases int64
+}
+
+// Files is the home less its mail.
+func (disk AccountDisk) Files() Figure {
+	return Figure{Bytes: disk.Home.Bytes - disk.MailBytes, IsAtLeast: disk.Home.IsAtLeast}
+}
+
+// Total is the home and the databases together, the figure the disk space limit counts.
+func (disk AccountDisk) Total() Figure {
+	return Figure{Bytes: disk.Home.Bytes + disk.Databases, IsAtLeast: disk.Home.IsAtLeast}
+}
+
+// LargestDisks reads the disk space of the count accounts with the highest total, the highest
+// first.
+func (service *Service) LargestDisks(ctx context.Context, count int) ([]AccountDisk, error) {
+	var largest []AccountDisk
+	err := service.eachRow(ctx, func(rows *sql.Rows) error {
+		var disk AccountDisk
+		if err := rows.Scan(&disk.Username, &disk.Home.Bytes, &disk.Home.IsAtLeast, &disk.MailBytes, &disk.Databases); err != nil {
+			return err
+		}
+		largest = append(largest, disk)
+		return nil
+	}, `SELECT username, home_bytes, at_least, mail_bytes, database_bytes FROM disk_usage
+		ORDER BY home_bytes + database_bytes DESC, username LIMIT ?`, count)
+	if err != nil {
+		return nil, fmt.Errorf("read the largest disk space of the accounts: %w", err)
+	}
+	return largest, nil
 }
 
 // monthDays returns the first day of the month that begins on the day first and that of the

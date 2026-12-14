@@ -1,6 +1,7 @@
-{{/* A list without tick boxes. Takes a Page whose Content is a PlainList. */}}
+{{/* A list without tick boxes, with a line under it. Takes a Page whose Content is a PlainList. */}}
 {{template "frame" .}}
 {{define "content"}}
 {{template "toolbar" .Content.Toolbar}}
 {{template "table" .Content.Table}}
+{{if .Content.Below}}<p class="panel-description panel-below">{{.Content.Below}}</p>{{end}}
 {{end}}

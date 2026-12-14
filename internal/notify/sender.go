@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"serverpanel/internal/publicaddress"
 )
 
 const (
@@ -41,8 +43,11 @@ func NewSender(transport http.RoundTripper) *Sender {
 
 // PublicTransport connects to public addresses only and uses no proxy.
 func PublicTransport() http.RoundTripper {
-	return newTransport(IsPublicAddress)
+	return newTransport(publicaddress.IsPublicAddress)
 }
+
+// ErrNotPublic is why a connection was refused: the name pointed to an address that is not public.
+var ErrNotPublic = errors.New("the name points to an address that is not public")
 
 // newTransport makes connections to the addresses mayDial lets through. The check runs on the
 // address that is actually dialled, after the name was looked up, so a name that points
@@ -56,7 +61,7 @@ func newTransport(mayDial func(netip.Addr) bool) *http.Transport {
 				return fmt.Errorf("the webhook would connect to %q, which is no address: %w", address, err)
 			}
 			if !mayDial(dialled.Addr().Unmap()) {
-				return fmt.Errorf("the name of the webhook points to %s, which is not a public address", dialled.Addr())
+				return fmt.Errorf("%w: %s", ErrNotPublic, dialled.Addr())
 			}
 			return nil
 		},
@@ -80,6 +85,25 @@ func withoutAddress(err error) error {
 // IsDelivered says whether a receiver's answer means it took the notification.
 func IsDelivered(status int) bool {
 	return status >= 200 && status <= 299
+}
+
+// heartbeatUserAgent is what the heartbeat's GET calls itself.
+const heartbeatUserAgent = "ServerPanel-Heartbeat"
+
+// get asks an address once and returns the status of the answer, for the heartbeat.
+func (sender *Sender) get(ctx context.Context, address string) (status int, err error) {
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+	if err != nil {
+		return 0, err
+	}
+	request.Header.Set("User-Agent", heartbeatUserAgent)
+	answer, err := sender.client.Do(request)
+	if err != nil {
+		return 0, err
+	}
+	defer answer.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(answer.Body, maxAnswerBytes))
+	return answer.StatusCode, nil
 }
 
 // send posts one notification and returns the status of the answer. Without an answer the error

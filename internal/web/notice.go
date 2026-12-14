@@ -178,6 +178,29 @@ const (
 	noticeKeyAdded            = "key-added"
 	noticeKeyDeleted          = "key-deleted"
 	noticePasswordLoginsSaved = "password-logins-saved"
+
+	noticeProcessStopped = "process-stopped"
+	noticeQueryStopped   = "query-stopped"
+	noticeMailSentOn     = "mail-sent-on"
+	noticeMailDeleted    = "mail-deleted"
+
+	noticeRenewalStarted = "renewal-started"
+
+	noticeCheckAdded     = "check-added"
+	noticeCheckSaved     = "check-saved"
+	noticeCheckPaused    = "check-paused"
+	noticeCheckResumed   = "check-resumed"
+	noticeCheckDeleted   = "check-deleted"
+	noticeCheckMailSaved = "check-mail-saved"
+
+	noticeAlertAcknowledged = "alert-acknowledged"
+	noticeAlertMuted        = "alert-muted"
+	noticeAlertRuleAdded    = "alert-rule-added"
+	noticeAlertRuleSaved    = "alert-rule-saved"
+	noticeAlertRuleOn       = "alert-rule-on"
+	noticeAlertRuleOff      = "alert-rule-off"
+	noticeAlertRuleDeleted  = "alert-rule-deleted"
+	noticeHeartbeatSaved    = "heartbeat-saved"
 )
 
 var notices = map[string]Alert{
@@ -343,6 +366,29 @@ var notices = map[string]Alert{
 	noticeKeyAdded:            {Kind: Success, Title: "Key added", Text: "It logs in from the next login on."},
 	noticeKeyDeleted:          {Kind: Success, Title: "Key deleted", Text: "It no longer logs in."},
 	noticePasswordLoginsSaved: {Kind: Success, Title: "Password logins saved", Text: "The switch shows what the SSH server does now."},
+
+	noticeProcessStopped: {Kind: Success, Title: "Process stopped"},
+	noticeQueryStopped:   {Kind: Success, Title: "Query stopped", Text: "Its connection stays open."},
+	noticeMailSentOn:     {Kind: Success, Title: "Sending on", Text: "Exim tries the ticked messages again now."},
+	noticeMailDeleted:    {Kind: Success, Title: "Messages deleted", Text: "The ticked messages are gone for good."},
+
+	noticeRenewalStarted: {Kind: Success, Title: "Renewal started", Text: "The ticked certificates are renewed one after the other in the background; Activity shows each."},
+
+	noticeCheckAdded:     {Kind: Success, Title: "Check added", Text: "It runs within the minute."},
+	noticeCheckSaved:     {Kind: Success, Title: "Check saved", Text: "Its next run asks the new way."},
+	noticeCheckPaused:    {Kind: Success, Title: "Check paused", Text: "It does not run until it is resumed."},
+	noticeCheckResumed:   {Kind: Success, Title: "Check resumed", Text: "It runs within the minute."},
+	noticeCheckDeleted:   {Kind: Success, Title: "Check deleted", Text: "Its runs and outages are gone with it."},
+	noticeCheckMailSaved: {Kind: Success, Title: "Mail setting saved"},
+
+	noticeAlertAcknowledged: {Kind: Success, Title: "Acknowledged", Text: "No more reminders. The alert still closes by itself."},
+	noticeAlertMuted:        {Kind: Success, Title: "Muted for a day", Text: "Nothing is sent about this alert for 24 hours."},
+	noticeAlertRuleAdded:    {Kind: Success, Title: "Rule added", Text: "It is on from the next look."},
+	noticeAlertRuleSaved:    {Kind: Success, Title: "Rule saved", Text: "The next look uses it."},
+	noticeAlertRuleOn:       {Kind: Success, Title: "Rule switched on"},
+	noticeAlertRuleOff:      {Kind: Success, Title: "Rule switched off", Text: "Its open alerts close at the next look."},
+	noticeAlertRuleDeleted:  {Kind: Success, Title: "Rule deleted", Text: "Its alerts are gone with it."},
+	noticeHeartbeatSaved:    {Kind: Success, Title: "Heartbeat saved"},
 }
 
 // sendOnWithNotice answers a POST that worked: the browser goes on to the page at path, which

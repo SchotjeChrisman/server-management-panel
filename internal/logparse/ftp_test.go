@@ -91,3 +91,21 @@ func TestParseFTPSignInFailure(t *testing.T) {
 		}
 	}
 }
+
+// Rule: the name of a failed FTP sign-in is what stands between the first "): USER " and the last
+// of the two marks after it, so a name that holds a mark is read whole.
+func TestParseFTPSignInFailureReadsTheTypedName(t *testing.T) {
+	names := map[string]string{
+		"2026-12-11 02:46:03,077 server proftpd[3286] 10.0.0.146 (10.0.0.146[10.0.0.146]): USER web@example.org (Login failed): Incorrect password":                                 "web@example.org",
+		"2026-12-11 02:46:03,077 server proftpd[3286] 10.0.0.146 (10.0.0.146[10.0.0.146]): USER nobody here: no such user found from 10.0.0.146 [10.0.0.146] to 10.0.0.146:2121":    "nobody here",
+		"2026-12-11 02:46:03,077 server proftpd[3286] 10.0.0.146 (10.0.0.146[10.0.0.146]): USER a (Login failed): b: no such user found from 10.0.0.146 [10.0.0.146] to x":          "a (Login failed): b",
+		"2026-12-11 02:46:03,077 server proftpd[3286] 10.0.0.146 (10.0.0.146[10.0.0.146]): USER x[1.2.3.4]): USER y (Login failed): Incorrect password":                             "x[1.2.3.4]): USER y",
+		"2026-12-11 02:46:03,077 server proftpd[3286] 10.0.0.146 (10.0.0.146[10.0.0.146]): USER a (Login failed): b (Login failed): c (Login failed): Incorrect password":           "a (Login failed): b (Login failed): c",
+		"2026-12-11 02:46:03,077 server proftpd[3286] 10.0.0.146 (10.0.0.146[10.0.0.146]): USER a: no such user found from b: no such user found from 10.0.0.146 [10.0.0.146] to x": "a: no such user found from b",
+	}
+	for line, want := range names {
+		if failure, _ := ParseFTPSignInFailure(line, serverZone); failure.Name != want {
+			t.Errorf("ParseFTPSignInFailure(%s) named %q, want %q", line, failure.Name, want)
+		}
+	}
+}

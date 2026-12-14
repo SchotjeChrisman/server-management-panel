@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/figures"
+	"serverpanel/internal/rootapi"
 	"serverpanel/internal/signin"
 )
 
@@ -43,7 +46,8 @@ func TestDailyLookRemovesPendingSignInsPastTheirTime(t *testing.T) {
 	}
 }
 
-// Rule: a failed panel sign-in reaches the firewall, which stores it for the reason of a block.
+// Rule: a failed panel sign-in reaches the firewall, which stores it for the reason of a block
+// with the name typed when it is an account's.
 func TestAFailedPanelSignInIsNotedByTheFirewall(t *testing.T) {
 	ctx := context.Background()
 	data := openTestData(t, t.TempDir())
@@ -58,11 +62,11 @@ func TestAFailedPanelSignInIsNotedByTheFirewall(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		var address string
-		err := data.database.QueryRowContext(ctx, "SELECT address FROM sign_in_failures WHERE service = 'panel'").Scan(&address)
+		var address, name string
+		err := data.database.QueryRowContext(ctx, "SELECT address, name FROM sign_in_failures WHERE service = 'panel'").Scan(&address, &name)
 		if err == nil {
-			if address != "2001:db8:1:2::" {
-				t.Errorf("the failure is stored from %s, want the /64's first address", address)
+			if address != "2001:db8:1:2::" || name != "boss" {
+				t.Errorf("the failure is stored from %s as %q, want the /64's first address as boss", address, name)
 			}
 			return
 		}
@@ -70,5 +74,87 @@ func TestAFailedPanelSignInIsNotedByTheFirewall(t *testing.T) {
 			t.Fatalf("no failure was stored: %v", err)
 		}
 		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Rule: a panel sign-in that succeeded reaches the firewall's sign-ins of today.
+func TestAPanelSignInIsNoted(t *testing.T) {
+	ctx := context.Background()
+	data := openTestData(t, t.TempDir())
+	anyUsername := func(string) error { return nil }
+	service := accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now)
+	if _, err := service.CreateFirstAdmin(ctx, accounts.NewAccount{Username: "boss", Email: "boss@example.com", Password: "the password of boss"}); err != nil {
+		t.Fatal(err)
+	}
+	panel := startedPanel(t, data, service)
+	if _, _, err := panel.sessions.SignIn(ctx, "boss", "the password of boss", false, signin.Browser{RemoteAddr: "192.0.2.9:4000"}); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		var username string
+		var secondStep bool
+		err := data.database.QueryRowContext(ctx, "SELECT username, second_step FROM panel_sign_ins").Scan(&username, &secondStep)
+		if err == nil {
+			if username != "boss" || secondStep {
+				t.Errorf("the sign-in is stored as %s with the second step %v", username, secondStep)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("no sign-in was stored: %v", err)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// Rule: the look's failed sign-ins go to the firewall under their service, a username kept as the
+// name; the mailboxes' sign-ins go to their rows; a service the look does not name is refused.
+func TestTheLooksSignInsAreHandedOver(t *testing.T) {
+	ctx := context.Background()
+	data := openTestData(t, t.TempDir())
+	anyUsername := func(string) error { return nil }
+	service := accounts.NewService(data.store, noSystemUsers{}, anyUsername, time.Now)
+	if _, err := service.CreateFirstAdmin(ctx, accounts.NewAccount{Username: "boss", Email: "boss@example.com", Password: "the password of boss"}); err != nil {
+		t.Fatal(err)
+	}
+	panel := startedPanel(t, data, service)
+	receiver := signInsReceiver{firewall: panel.firewall, mail: panel.mail, watch: panel.watchedAsPanelForServer}
+	moment := time.Now().Truncate(time.Second)
+	failures := []rootapi.SignInFailure{
+		{MomentMicro: moment.UnixMicro(), Address: "192.0.2.9", Tries: 2, Name: "boss"},
+		{MomentMicro: moment.UnixMicro(), Address: "192.0.2.9", Tries: 1, Name: "nobody@example.com"},
+	}
+	for _, service := range []string{rootapi.SignInsOfSSH, rootapi.SignInsOfMailboxes, figures.SignInsOfSMTP} {
+		if err := receiver.noteFailures(ctx, service, failures); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := receiver.noteFailures(ctx, "imap", failures); err == nil {
+		t.Error("failures of an unknown service were taken")
+	}
+	rows, err := data.database.QueryContext(ctx, "SELECT service || ' ' || name || ' ' || tries FROM sign_in_failures ORDER BY rowid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var stored []string
+	for rows.Next() {
+		var row string
+		if err := rows.Scan(&row); err != nil {
+			t.Fatal(err)
+		}
+		stored = append(stored, row)
+	}
+	want := []string{"ssh boss 2", "ssh  1", "mailboxes boss 2", "mailboxes  1", "smtp boss 2", "smtp  1"}
+	if !slices.Equal(stored, want) {
+		t.Errorf("the failures stored are %q, want %q", stored, want)
+	}
+	if err := receiver.noteMailboxSignIns(ctx, []rootapi.SignedIn{{MomentMicro: moment.UnixMicro(), Name: "boss"}}); err != nil {
+		t.Fatal(err)
+	}
+	var lastSignIn int64
+	if err := data.database.QueryRowContext(ctx, "SELECT last_sign_in FROM main_mailbox_sign_ins WHERE username = 'boss'").Scan(&lastSignIn); err != nil || lastSignIn != moment.Unix() {
+		t.Errorf("the own mailbox's last sign-in is %d (%v), want %d", lastSignIn, err, moment.Unix())
 	}
 }

@@ -104,6 +104,99 @@
   }
 }
 
+/* The choice of a period and the buttons beside it, above the charts of monitoring. */
+.panel-chart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--md);
+}
+
+/* The figure of now on a card of a chart, as large as drawn. */
+.panel-chart-figure {
+  margin-block-end: var(--pf-t--global--spacer--md);
+  font-family: var(--pf-t--global--font--family--heading);
+  font-size: var(--pf-t--global--font--size--heading--xl);
+}
+
+/* A chart: an SVG stretched to the card's width, its line in the brand colour and the line at
+   zero in the border colour, both as thick at any width. The top value stands at its top left. */
+.panel-chart {
+  position: relative;
+}
+
+.panel-chart svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 7.5rem;
+  overflow: visible;
+}
+
+.panel-chart line {
+  stroke: var(--pf-t--global--border--color--default);
+  stroke-width: 1px;
+  vector-effect: non-scaling-stroke;
+}
+
+.panel-chart polyline {
+  fill: none;
+  stroke: var(--pf-t--global--color--brand--default);
+  stroke-width: 2px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.panel-chart-top,
+.panel-chart-peak {
+  font-size: var(--pf-t--global--font--size--body--sm);
+  color: var(--pf-t--global--text--color--subtle);
+}
+
+.panel-chart-top {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+
+.panel-chart-peak {
+  margin-block-start: var(--pf-t--global--spacer--sm);
+}
+
+/* The days of a check or a service, a narrow block each, as drawn. The element's label and each
+   block's title say what the colour says. */
+.panel-day-blocks {
+  display: inline-flex;
+  gap: 0.125rem;
+}
+
+.panel-day-block {
+  inline-size: 0.3125rem;
+  block-size: 1.25rem;
+  border-radius: var(--pf-t--global--border--radius--small);
+}
+
+/* The days of one check across its card, a wide block each, as drawn on 046 and 093. */
+.panel-day-blocks-wide {
+  display: flex;
+}
+
+.panel-day-blocks-wide .panel-day-block {
+  flex: 1;
+  inline-size: auto;
+}
+
+.panel-day-block-green {
+  background-color: var(--pf-t--global--color--status--success--default);
+}
+
+.panel-day-block-yellow {
+  background-color: var(--pf-t--global--color--status--warning--default);
+}
+
+.panel-day-block-red {
+  background-color: var(--pf-t--global--color--status--danger--default);
+}
+
 /* PatternFly's form is one column; the drawings put short fields beside each other. */
 .panel-form {
   --pf-v6-c-form--m-limit-width--MaxWidth: 38rem;
@@ -169,8 +262,45 @@
    Escape or a click elsewhere. PatternFly's display would show it before it
    is opened. It hangs under its button, at the right edge of the page
    column; the top bar never scrolls, so that place is fixed. */
-.panel-user-menu:not(:popover-open) {
+.panel-user-menu:not(:popover-open),
+.panel-alerts-menu:not(:popover-open) {
   display: none;
+}
+
+/* The bell's list hangs under the top bar like the user menu, a little to its left. Where
+   the top bar wraps to rows the bell is on the third, so the place measured from the top of
+   the window for the wide bar would cover it: a browser that cannot anchor the list to the bell
+   puts it under that third row, and one that can hangs it under the bell. */
+.panel-alerts-menu {
+  inset: 3.5rem calc(var(--panel-page-edge) + 4rem) auto auto;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  max-width: 22rem;
+}
+
+@media (max-width: 40rem) {
+  .panel-alerts-menu {
+    inset: 9.5rem var(--pf-t--global--spacer--md) auto auto;
+  }
+}
+
+@supports (position-area: block-end) {
+  .panel-alerts-menu {
+    inset: auto;
+    margin: 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+.panel-alerts-heading {
+  font-size: var(--pf-t--global--font--size--heading--sm);
+  color: var(--pf-t--global--text--color--regular);
+}
+
+.panel-link-text {
+  color: var(--pf-t--global--text--color--link--default);
 }
 
 .panel-user-menu {
@@ -204,6 +334,17 @@
   }
 }
 
+/* Where it is in the middle of the window, a menu is as wide as its entries: PatternFly's
+   menu would fill the window. */
+@supports not (position-area: block-end) {
+  .panel-menu {
+    width: max-content;
+    height: fit-content;
+    min-width: 10rem;
+    max-width: calc(100vw - 2rem);
+  }
+}
+
 /* An entry of a menu that posts is a form around its button. The form is laid out as
    PatternFly lays out the button of an entry. It keeps a box of its own: PatternFly lifts the
    children of an entry above the entry's background, and a button in a form without a box
@@ -211,6 +352,12 @@
 .pf-v6-c-menu__list-item > form {
   display: flex;
   flex-basis: 100%;
+}
+
+/* A table with a column of long text: that column wraps and takes the width left, and the
+   other cells keep to one line. */
+.pf-v6-c-table__tr:has(.panel-wide-cell) > .pf-v6-c-table__td:not(.panel-wide-cell) {
+  white-space: nowrap;
 }
 
 /* The search box of a list, as wide as drawn where the toolbar has the room, and narrower
@@ -441,9 +588,11 @@ dialog.pf-v6-c-modal-box::backdrop {
   padding-inline-end: var(--pf-t--global--spacer--2xl);
 }
 
-/* A form whose box holds markup or code, such as an error page: letters of one width. */
+/* A form whose box holds markup or code, such as an error page, and a cell of code, such as a
+   process's command line: letters of one width. */
 .panel-code-form textarea,
-.panel-code-field input {
+.panel-code-field input,
+.panel-code-text {
   font-family: var(--pf-t--global--font--family--mono);
 }
 
