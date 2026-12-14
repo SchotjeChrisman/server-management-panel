@@ -2276,6 +2276,230 @@ Seen while checking and not settled here, because no finding asked for it:
 - The address pages write the default sites and reload the web server; the plan does not say that they take the
   lock of `sites`.
 
+### As built (2026-12-11, awaiting Chris's review)
+
+Built by agents in the eleven stages of the build order; the Go code grew from about 31,700 to about 57,700 lines
+with tests. New packages: `siterules`, `ips`, `sites`, `steps`, `sitelogs`, `perlmodules`; the root service gained
+the 18 site operations and the account-work copy. Stage 1 found suexec working inside Ubuntu's `apache2.service`,
+so CGI stayed in. Stage 11 walked the panel's real pages with curl in a freshly built `server-panel-try` (admin,
+reseller, two users, every domain page, Stop, the start-up run, deleting a reseller with its users and a running
+process) and every check passed with nothing to fix. The archive now has apache2 2.4.66-2ubuntu2.10 (the plan
+names 2.9).
+
+Choices the agents made where the plan was silent:
+
+- Install: `deploy/try-out/check-install.sh` checks the install step's rules in the container (modules, site and
+  confs as `a2query` sees them, the suexec file, folder owners and modes, the units' effective properties) and
+  `start.sh` fails when it fails; the Containerfile installs the web server before the two programs, so a rebuilt
+  program reuses the cached apt layer.
+- `siterules` also holds what both sides need the same answer to: `AnsweredNames`, `SubdomainSiteName`,
+  `RedirectLoops`, `Repeated`, `IsFolderName`, `ExtraSettingIsSwitch`, `ErrorPageCodes`, the redirect and error page
+  code checks and the netmask. `ParseExtraLines` drops all white space around line, name and value, a browser's CR
+  included. A subdomain's site name has no length check: 63 plus 80 bytes stays inside the hostname rule.
+- Root service: `write_site` also refuses redirect loops and a protected path or number given twice; an error page
+  counts as there only when it is a regular file (links, pipes and folders are "not editable" and never read);
+  `list_folders` answers how many folders cannot be protected and whether the list was cut; `remove_site` also
+  removes the account's empty record folder and names only what was there; `delete_user` ends processes only for a
+  full panel account and stops when that fails. Every changing client method answers its output lines beside the
+  error, except `CreateUser` and `DeleteUser`, which `accounts` uses unchanged.
+- IP addresses: a ticked address not on the actor's page answers 403, one whose state does not allow the button 422
+  with a sentence above the list. A reseller with unlimited IPs gets no address by itself, and one for "Assigned".
+  "Assign to" lists resellers, then admins. The server's address goes only when it is the last, no domain exists and
+  no account has it. Deleting a reseller first lets its addresses go (`accounts.Service.CallBeforeDelete`, which
+  runs the removal of the account's sites and then `ips.Release`).
+- Sites: every job takes one server-wide lock (10 seconds, then 503 with `Retry-After: 10`) and runs on without the
+  browser. A change of an account (suspension, package, limits) is stored even when its sites cannot be rewritten,
+  and answers a 500 page saying so. When removing an account's sites or addresses fails, its "not finished" mark is
+  put back, so the account stays usable and the delete can be sent again. Suspending or deleting several domains
+  reloads per domain.
+- Activity: package `steps` holds the job runner, which both `sites` and `ips` use without importing each other;
+  the activity log follows it through a `Watcher` of four methods, so 035 lists every step before the first runs.
+  Step phrases name their domain. A failed step's reason is its last output line; Stop adds "Stop asked by
+  <admin>". A stopped job answers like a failed one, 500 with "An administrator stopped this before it was
+  finished."; a Stop asked during the last step changes nothing. An entry without steps has a page too.
+- Pages: 079 has a "Choose" button for the domain list (no script). 099 has the action "Protect this directory" for
+  the folder shown, so `public_html` itself can be protected, and says when the list was cut. 100 asks
+  `list_folders`, `write_site` and a reload on every Save with the tick; a user is listed only after
+  `set_directory_user` succeeded. Saving or resetting an error page is a one-step job under the lock, so it has an
+  Activity entry, and reloads nothing. 141's helper lists the 13 names an extra line may set; extra lines are shown
+  in the order typed; a Save that changes nothing still writes the pool and reloads PHP. PHP defaults are stored as
+  the form's text ("256M"). Logs (144) has a "Show" button, and "Follow new lines" sends `Refresh: 5`. An unknown
+  `site=` label answers 404. Backed up logs lists every file name of the right shape, a deleted subdomain's
+  included. The Perl list shows a module found in two folders twice and takes a version only when it looks like
+  one. Error-log times are read in the server's zone. The own e-mail on 082 can be saved in an acting session and is
+  written to Activity only then. Saving the server settings card writes the log rotation, unwatched under the
+  lock; when that fails the setting stays stored, the page answers 500 and the next start writes it again.
+- Test panels carry 203.0.113.10 to .13; hostco's test package has "Share server IP" so every test user can answer
+  on the server's address.
+
+Deviations from the plan or the drawings, each with its reason:
+
+- `install-web-server.sh` restarts Apache only when `/run/systemd/system` exists, because no systemd runs during an
+  image build; `apt-get update` is left to the Containerfile and the README.
+- The hostname rule stands a second time in `siterules` (`isHostname`), because `siterules` may use nothing of the
+  panel; `hostname_agreement_test.go` fails when it and `settings.CheckHostname` disagree.
+- After a failed web server test the log folders of the put-back site files are made again, because Apache does
+  not start with a missing log folder.
+- The log rotation file is written in place, not staged, because logrotate would read a leftover `.new` in
+  `/etc/logrotate.d`.
+- After a passed test a failed `systemctl reload` puts nothing back, because what was kept is dropped first, as the
+  plan orders it.
+- `set_directory_user` does not count a folder's 50 users; `sites` does.
+- The default sites are written and the web server reloaded only when an address is added or deleted: assign,
+  unassign, share and free do not change the set of addresses. `ips` takes its own lock, not that of `sites`
+  (the plan's open point).
+- Deleting several addresses is one job with one entry; assign, unassign, share and free stay entries without steps.
+- A handler a domain already has is refused ("Delete it to give it other extensions") instead of merged.
+- A whole-site redirect to the domain's own subdomain is refused as a loop, and a pointer or subdomain is refused
+  while a whole-site redirect leads to its name, because the root service counts all answered names.
+- Folders of deleted subdomains are removed after the reload; when that fails the page says the subdomains are
+  deleted but not every folder is removed. A DNS error and a timeout both show "No address".
+- 084 shows only the column Subdomain plus the two log links; "Statistics" is left out by the plan.
+- 031 also labels the run time "Longest run time (seconds)", because one rule reads both fields. A posted version
+  other than 8.5 is refused at its field.
+- `panel-web set-hostname` does not refuse a name a site answers on; only the Server card does.
+
+Checked: in each stage rules were broken on purpose one at a time and a test failed for all but four of 315.
+Not caught: an IP manager route moved to Reseller level, the POST of 141 registered without its domain guard (both
+still refused inside `ips` and `sites`), the read cap of an error page (memory only) and one netmask clause that
+`netip.ParseAddr` already covers. No breaker rule check and no fresh verifier ran on this milestone.
+
+Known limits, not built:
+
+- `write_site` removes the password files of folders no longer protected at once, not staged: when the web
+  server's test then fails on an unprotect, the rows come back with their users but nobody gets in until a password
+  is saved again.
+- A job stopped or unanswered between `write_php_pool` and `reload_php` undoes the rows while the staged pool stays
+  until that domain's next change or the next start.
+- PHP's ini words (`no`, `none`, `null`, `false`) pass the rule as values of `date.timezone` and `default_charset`.
+- The schema stayed at 3 while stages added tables: a database file made during the build lacks some and needs a
+  fresh file.
+- `accounts` waits 30 seconds for the root service while the client waits up to 90.
+- Apache makes a site's logs root:root 0644; they are 0640 root:panel only after the first rotation.
+- The API's suspend answers an account change its sites do not follow as its generic 500.
+- A Stop for an entry number that does not exist answers 303 to a page that answers 404.
+- No page and no dialog script was seen in a browser; they are checked through their HTML only.
+- `write_site` takes any address that passes the address rule, also one the server does not carry (a breaker had
+  10.0.0.147 written): the plan has the root service check every field by its rule, and no more. `panel-web`
+  sends only the account's address, which the IP manager took from the server's interfaces.
+- Add another domain answers "This domain is on the server already." for a name another account has, so the form
+  tells that the name exists; the name has to be refused all the same.
+- A `.cgi` file in a site whose account has no CGI is served as text, source and all; it is the account's own file.
+- Site files and pool files are readable by everyone (0644). They hold no secret, but show how other accounts'
+  domains are laid out.
+- Ubuntu's own `www` pool runs as www-data and stays up. No site uses it; PHP-FPM needs one pool to start.
+
+Changed after the breakers (2026-12-11; 24 breaker runs on the 12 rules, two angles each, about 2,000 attempts;
+results in the session). Nine runs came back broken, on rules 1, 3, 4, 7, 9 and 12, and Claude judged them with
+the observations. Each change below was first shown by a test that failed, then made:
+
+- Rule 12 and m3r6-state, not finished means not served: a Stop between `write_site` and `reload_web_server` left
+  the staged site file and its link, so the Not finished domain answered 200 after the next reload of any other
+  change; a stopped delete left `panel-<domain>.conf.previous` and the domain answering. Now, when an add or a
+  delete fails or is stopped, `sites` takes the domain off the server (`Service.runOnNotFinished`): `remove_site`,
+  then a reload of PHP and one of the web server, each tried on its own, followed by nobody and not held back by
+  Stop. A failed removal reloads nothing, since a reload would load what it was to remove. The reloads drop what
+  was kept, so no `.previous` file stays. The folder and the row stay, and the domain can only be deleted. This
+  replaces "may or may not answer" and, for the site and the pool, "nothing is cleared away" under Domains. Tests:
+  `TestAddStoppedBetweenSteps`, `TestAddStopsAtTheStepThatFails`, `TestDeleteTellsTheWatcherAndStops`,
+  `TestStopEndsARunningJobBeforeItsNextStep`.
+- Rule 1: `/user?domain=<own>&domain=<another's>` answered 200, because only the first value was read. A `domain`
+  given more than once now gets the same 403 (`chosenDomain`; `TestDomainOfAnotherAccountIsRefused`).
+- Rule 3, another account's domain: `make_site_folders`, `remove_site_folders`, `make_subdomain_folder`,
+  `remove_subdomain_folder`, `list_folders` and the four error-page operations did not look at the records. They
+  pass through `accountOfDomain`, which now refuses a domain recorded under another username, as `write_site`,
+  `write_php_pool` and `remove_site` did. `set_directory_user` and `remove_directory_users` named no account and
+  rewrote another account's password file; they now take `username` (`panel-web` sends the domain's owner) and
+  make the same panel-account and record checks
+  (`TestOperationsRefuseADomainWithARecordUnderAnotherUsername`).
+- Rule 3, a user taken out of `panel-accounts`: `remove_site` checked the username rule only, as the plan had it
+  ("asks for no system user"), and removed everything. It now asks for a panel account like every other operation
+  (`TestRemoveSiteRefusesAUserThatIsNoPanelAccountAnyMore`, `TestOperationsRefuseAUserThatIsNoAccountOfThePanel`).
+  A user removed by hand keeps its sites until it is a panel account again.
+- Rule 4: a `make_site_folders` refused at a file `tmp/<domain>` left `domains/<domain>`, `public_html` and
+  `cgi-bin` behind. When it fails it now removes the folders it made, the last made first, and a folder whose mode
+  could not be set is removed at once (`TestAccountWorkRefusesWhatStandsWhereAFolderGoes` compares the home before
+  and after).
+- Rule 7: `panel-web set-hostname` refuses a name a site answers on, as the Server card does (`TestSetHostname`).
+  The deviation above that says it does not no longer holds.
+- m3r11-state, an observation: a reseller's Create account whose address an admin took back at the same moment
+  made the account without an address and without its domain, and Activity said done. The IP manager now holds the
+  address for a create form from its check until the new account has it (`ips.HoldForNewAccount`). Assign, take
+  back, delete, share and free wait for it, and the take-back is then refused, since a user owns the address.
+  Adding an address, giving a new account its address and `Release` do not wait; `Release` runs inside a create
+  that failed (`TestAnAddressTakenBackDuringACreateIsHeldForIt`).
+- m3r2-boundaries, an observation: `set_directory_user` refuses a 51st user that its password file does not hold;
+  one it holds gets the new password at the cap (`TestSetDirectoryUserKeepsToTheCapOfUsers`). The Protect form
+  refused the 51st already (`TestProtectCaps`, and tried again through the form with 50 users); the breaker's extra
+  users came in through the socket, which the form does not count. The deviation above that says
+  `set_directory_user` does not count no longer holds.
+- m3r2-boundaries, an observation: `write_site` writes an address the server does not carry. The plan has the root
+  service check addresses by their rule only, so nothing changed; it stands under Known limits.
+
+Reported, judged by Claude not to be faults, and left as built:
+
+- m3r9-shape: a protected folder with a 72-byte password also lets that password in with bytes added. Apache's
+  bcrypt reads 72 bytes, and getting in still takes all 72 bytes of the real password.
+- m3r4-hostile: deleting a domain removes a folder the account had made read-only (0555). The account owns the
+  folder and may change its mode, so this is within what its own uid may do.
+- m3r7-hostile, first part, and m3r7-state: a name saved as hostname and replaced before anyone signed in under it
+  is not kept as the previous hostname (milestone 2's design). The panel no longer answers on it, so a site may
+  take it.
+- m3r9-shape, an observation: on a suspended domain a path with an encoded slash or a null byte gets Apache's own
+  404 or 400 before any rewrite, as on a healthy domain; no content is served.
+- The observations listed under Known limits above: the existing name told by Add another domain, `.cgi` served as
+  text without CGI, readable site and pool files, Ubuntu's idle `www` pool.
+
+Round 2 on the fixed image: the breakers of rules 12, 1, 3 (two angles), 7, 11 and 2 held. m3r4-state came back
+broken and was judged not a fault: a Stop while panel-root is paused lets the `make_site_folders` already sent
+finish, and the stopped add keeps its folder, as Domains says ("the folder stays, because it may hold files"). The
+operation itself succeeded, and deleting the Not finished domain removes the folder. A refused `make_site_folders`
+also leaves the home's group as www-data, because the home is opened for the web server before the account-work
+copy runs; the plan wants that group for every account anyway, so it stays.
+
+Verify round 1 (four fresh verifiers, 2026-12-11) found, and what was done:
+
+- Medium: a request answered 503 because the server-wide lock stayed busy wrote a Failed Activity entry ("Add a
+  domain, Failed, took 10 seconds"), where rule 12 says a busy request writes no row. The guard that writes the
+  entry (`recorded` in `web/activitylog.go`) now writes nothing for a 503, on every route
+  (`TestABusyRequestIsNotWrittenToActivity` runs every route with a phrase). Entries a handler noted before it
+  met the busy lock are still written.
+- Low: the root service took a request whose `fields` member was missing or null with every field at its zero
+  value, so `write_log_rotation` wrote `rotate 0`. `readFields` now refuses fields that are not a JSON object;
+  `panel-web` always sends one, `{}` for `reload_php` and `reload_web_server`.
+- Low: the wiring in `cmd/panel-web/main.go` (`CallBeforeDelete` removing the sites, then `ips.Release`, and
+  `CallAfterChange(domains.WriteSitesOf)`) had no test. `TestServedPanelLetsTheServerFollowTheAccounts` starts
+  `newServer` with a root service on a socket of its own; removing any of the three lines fails it.
+- Low: this record lacked the round-2 results; they are above.
+- The page findings of the browser look follow in the next part.
+
+#### Changed after the browser look (2026-12-11)
+
+A verifier looked at the pages of a seeded try-out panel in headless Chromium against the drawings. Each fault
+below was seen in the browser before the change and again after it, in a `server-panel-try` rebuilt from the code:
+
+- Text areas had no inner padding (102, 141, the Comments boxes of 010, 012, 061, 063): `panel.css` set the
+  outline offset of form controls to a bare `0`, and PatternFly takes that offset from a text area's padding
+  inside a `calc()`, where a number without a unit throws the value out. Both offsets are now `0px`; text areas
+  read 8px by 16px, and a focused text box and the list search box still show one outline
+  (`TestStylesheetGivesOutlineOffsetsAUnit`).
+- 011 had no Users column and 012 no Users and Domains rows. The list of resellers and the page of one now show
+  the reseller's users and its domains, its own and its users', as they count against its limit (`accountCounts`;
+  `TestDomainCounts`). The page of a user (063) has neither.
+- The typed confirmation (148) opened with the focus on the close X. The box the word is typed in now has
+  `autofocus`, which `showModal` follows.
+- The line under the title of an Activity entry (035) read "For example · started by". It now reads "For account
+  example", or "For Server". The drawing has "For user example", but an entry may be for a reseller or an admin.
+- Installed Perl modules (140) listed a module found in two library folders twice and counted it twice; each name
+  and version is now listed once (928 rows became 866 in the try-out). The choice above that says the list shows
+  such a module twice no longer holds.
+
+Left as they are, cosmetic and more than a line each: the 40 px gap above the Error pages table (101), no folder
+icons on 099, no monospace font for addresses, mime types, handlers, extensions, paths and module names, the helper
+lines under the OPcache and Show errors switches not indented under the label (031, 141), "Started by" cut short at
+1440 px on 034, no magnifier icon in the Find box of Logs (144), and the Status labels stretched to the column's
+width in the stacked rows at 400 px (080, 018).
+
 ## Milestone 4: DNS (build plan, 2026-12-10, Claude's proposal within Chris's decisions)
 
 What works at the end: on a server set up with the install steps, BIND 9.20 answers for every domain of the panel
@@ -9049,6 +9273,1455 @@ Turned down:
   it. It reads the first lease and the rebinding from a packet socket, which the firewall does not filter
   ("Received message from RAW socket"), and the renewal is an answer to what the server itself began ("Received
   message from UDP socket"). Another DHCP client than Ubuntu's was not tried.
+
+## Milestone 11: monitoring (build plan, 2026-12-10, Claude's proposal within Chris's decisions)
+
+What works at the end: once a minute the panel looks at the server and writes down what it sees: processor, load,
+memory, swap, disk and network from `/proc`; what every account runs, from a list of processes the root service
+reads; requests, errors and answer times from the sites' own logs; the web server's busy workers, the database
+server's connections and slow queries, the mail queue and who sends; the state of every service; failed sign-ins
+on the panel, SSH, FTP and mail. Once an hour it adds how full the disks are and what the disks say about
+themselves. All of it is kept in SQLite and drawn by the panel as SVG. Admins make checks that ask a site, a port,
+a host or a DNS name every minute; users make them for their own sites. Thirteen rules, and the ones an admin
+adds, turn what is seen into alerts that open and close by themselves, stand under the bell, and go out by mail
+and webhook by severity. A service that stopped is started again, at most 3 times an hour. An account that has
+sent 1000 mails in a day sends no more that day. The panel calls an outside address every minute so that somebody
+else notices when the server is gone. No monitoring software runs: the panel reads `/proc`, the logs and the
+services' own answers, and `smartctl` is run as a reader once an hour.
+
+What it must not become: a way to look into a network (a check reaches only what the reach rule below names), a
+way to end a process of the system (only a process of a panel account is ever stopped, and by a copy that runs as
+that account), or a way for one account to see another's processes or figures.
+
+### Pages (the drawing each follows is its `export/NNN-*.png`)
+
+- Admin level, all under Monitoring: Monitoring (040), Resource history (041), Processes (042), Disk usage (043),
+  Usage by account (044), Site checks (045), one check (046), Add check (047) and the same form as Edit check
+  (not drawn), Alerts (048), one alert (049), Alert rules (050) with the heartbeat card, Add rule (051) and the
+  same form as Edit rule (not drawn), Service uptime (052), Web server status (053), Database server status
+  (054), Mail queue (055), Sign-in attempts (056), Certificates (057).
+- Reseller level: Usage by user (078).
+- User level: Resource usage (092), Site monitoring (093) with an Add check and Edit check form (not drawn: 047
+  without Kind).
+- Added to earlier pages: the Monitoring group and "Open alerts" on the admin home (005); "Usage by user" on the
+  reseller home (058); "Resource usage" and "Site monitoring" on the user home (079); the bell with its list
+  (147) in the top bar of every page an admin sees; the three alert ticks of Notifications (037) act; the column
+  "Last sign-in" of E-mail accounts (113), which milestone 7 left to this one.
+- Left out of these pages (each again under Left out, with its reason):
+  - 042: the row menu on a process that is not a panel account's.
+  - 049: the line "38 lines in the web server error log" of "Seen around the same time".
+  - 052: the rows `php8.4-fpm` and `php8.2-fpm`.
+  - 053: the column "Slow requests today".
+  - 054: the column "Slow queries today" of "Largest databases".
+  - 056: names in "Tried as" that are no account, FTP account or mailbox of this server.
+  - 093: the text field beside "Mail me when a check fails".
+- Differs from the drawing on purpose:
+  - Every chart starts at zero, has a line at zero and names its highest value at the top left. The drawing's
+    charts have no scale; round 6's verifier said so.
+  - 041: the description reads "Measured every minute. Kept per minute for 7 days, per hour for 400 days."
+  - 042: the description reads "What runs on the server right now, read again every 5 seconds. A row's menu
+    stops a process of an account." "Processor" is the share of one core since the read before.
+  - 045: the Check cell of a user's check has the account behind the name ("example.com answers (example)").
+  - 050: the Load rule is seeded as "Above <the number of processors> for 10 minutes", not "Above 4".
+  - 052: the rows are milestone 10's units under their unit names, without `ssh`. "Restarted by panel" is a
+    label, "On" or "Off, stopped by hand", and no switch: a unit an admin stopped on System / services info is
+    the one the panel leaves alone. "Restarts" counts the starts by the panel in the 30 days.
+  - 053: "Busy workers" has "of 150" only when Ubuntu's `mpm_event.conf` names the number. A PHP pool is a
+    domain's (milestone 3), so its row reads "shop.example.org (shopco)"; "Busy workers" is "Workers" and
+    "Reached its limit" is "At its limit", in minutes of today ("38 minutes today", "Never"). See Web server
+    status for why.
+  - 054: the description takes its number from the server ("A slow query is one that takes more than 2
+    seconds." while MariaDB says 2).
+  - 055: "Why" is one of seven fixed phrases. A message's number has Exim 4.99's form (`1xbrX5-0000000010w-0Xh5`).
+  - 056: the last line reads "An address is blocked for an hour after N failed sign-ins on one service within
+    10 minutes. Administrator settings holds that number; Firewall lists the blocks." "Signed in today" counts
+    sign-ins to the panel.
+  - 057: a domain's name leads to its owner's account page, the panel's to Administrator settings.
+  - 093: the mail goes to the account's own address, which stands beside the tick as text. The figures above
+    the list are those of one check, the domain's first or the one a row's name leads to (`?check=`).
+  - 147: acknowledged alerts are in the list too, since they are still open.
+
+### Routes
+
+Every route needs a session of its level. POST changes, GET shows. Admin level is never reached through "Sign in
+as". Status codes, notices and the 503 of a held lock are those of milestones 2, 3 and 10.
+
+- Admin level, all below `/admin/monitoring`: the page itself (`?period=`); `/resources` (`?period=`) and
+  `/resources.csv` (`?period=`); `/processes` (`?q=`, `user=`, `sort=`, `page=`, `follow=1`), POST
+  `/processes/stop`; `/disks`; `/accounts` (`?period=`, `reseller=`, `sort=`, `page=`); `/checks`, GET and POST
+  `/checks/add` (`?kind=`), `/checks/{number}`, GET and POST `/checks/{number}/edit`, POST `/checks/test`,
+  `/checks/pause`, `/checks/delete`; `/alerts` (`?state=`, `severity=`, `page=`), `/alerts/{number}`, POST
+  `/alerts/acknowledge`,
+  `/alerts/mute`; `/rules`, GET and POST `/rules/add`, GET and POST `/rules/{number}/edit`, POST `/rules/switch`,
+  `/rules/delete`, `/heartbeat`; `/services`; `/web-server` (`?period=`); `/database-server` (`?period=`), POST
+  `/database-server/stop-query`; `/mail-queue` (`?q=`, `page=`), POST `/mail-queue/send`, `/mail-queue/delete`;
+  `/sign-ins`, POST `/sign-ins/block`, `/sign-ins/unblock`; `/certificates` (`?q=`, `state=`, `page=`), POST
+  `/certificates/renew`.
+- Reseller level: `/reseller/usage` (`?month=`, `sort=`, `page=`).
+- User level: `/user/resources`, POST `/user/resources/stop`; `/user/domains/{domain}/monitoring` (`?check=`),
+  and below it GET and POST `/checks/add`, GET and POST `/checks/{number}/edit`, POST `/checks/test`,
+  `/checks/pause`, `/checks/delete`, `/mail`.
+- A `{number}` follows milestone 2's rule. A number, an address or a message that does not exist, or is not the
+  session's to touch, refuses the whole request and changes nothing (404 for a page, 403 for a POST).
+- `period` is one word of the list under Names; any other value is 404. `sort`, `state`, `severity`, `kind`,
+  `user`, `reseller` and `month` are each one value of a fixed list or a name that exists; anything else is 404.
+- Every POST route here has its Activity phrase (milestone 2's table) and its line in milestone 10's table of
+  User-level routes, all "adds none".
+- Notices: `process-stopped`, `check-added`, `check-saved`, `check-paused`, `check-resumed`, `check-deleted`,
+  `alert-acknowledged`, `alert-muted`, `rule-added`, `rule-saved`, `rule-on`, `rule-off`, `rule-deleted`,
+  `heartbeat-saved`, `query-stopped`, `mail-sent-on`, `mail-deleted`, `address-blocked`, `address-unblocked`,
+  `renewal-started`, `check-mail-saved`. "Test now" answers with the form again and the result above it.
+
+### Names, numbers and where things live
+
+Each stands here once. The rules both programs use live in the package `monitorrules`.
+
+- The look: once every 60 seconds, at the start of a minute of the clock. A row's moment is that start, in
+  seconds since 1970. A look starts only when the one before has ended; a minute that is skipped so has no row.
+  The hourly look and the count at 00:10 are milestone 10's and get more to do.
+- Kept: the server's figures per minute for 7 days and per hour for 400 days (the drawing's "a week" and "13
+  months"); an account's figures and a check's runs per minute for 24 hours, which is all their pages show; the
+  day rows of accounts, sites and file systems, ended outages and resolved alerts with their events for 400
+  days, like milestone 10's `bandwidth_days`; rows of `events` and `panel_sign_ins` for 30 days; rows of
+  `mail_arrivals` for 5 days. Older rows go with the count at 00:10.
+- Periods of a chart, each with the length of one point: `hour` (Last hour, 60 seconds), `day` (Last 24 hours,
+  300 seconds; the choice a page opens with), `week` (Last 7 days, 3600 seconds), `month` (Last 30 days, 14400
+  seconds), `year` (Last 13 months, 86400 seconds). `hour` and `day` read the minute rows, the others the hour
+  rows. A point is the average of its rows; the "Peak" under a chart is the highest row of the period with its
+  moment (the highest of an hour row for the longer periods). The hour rows end with the last full hour, so a
+  chart of `week`, `month` or `year` is up to 59 minutes behind; the figure of now on its card is the last
+  look's at every period.
+- How a figure is written: a share as a whole per cent; load with two decimals; a size as milestone 10 writes
+  it; a rate as "1.2 MB/s" (bytes a second by 1048576) or "5.2 Mbit/s" (bits a second by 1000000), one decimal;
+  an answer time as whole milliseconds; processor time as "14 min" below an hour and "3 h 12 min" from there;
+  every other length of time as milestone 10 writes it.
+- A process is named by its pid (a whole number from 2 to 4194304) and its start (the clock ticks since the
+  server started, field 22 of `/proc/<pid>/stat`, a whole number from 0 to 9223372036854775807). The two
+  together are one process: a pid is given out again, a pid with its start is not. A clock tick is a hundredth
+  of a second (`getconf CLK_TCK`: 100).
+- A check's name and a rule's name: 1 to 64 characters by milestone 2's rule for a one-line text. A check's host: a
+  hostname by milestone 2's rule, never an IP address, never the panel's own hostname or its previous one. A check's
+  path: empty, or `/` and up to 2000 bytes of visible ASCII without `#` and `\`. "Page must contain": 0 to 200 bytes
+  by the one-line rule. Expected status: 100 to 599. "Give up after": 1 to 30 seconds. "Every": 60, 300, 900 or 3600
+  seconds. "Count it as down after": 1, 2, 3 or 5 failures in a row. A new check's form opens with status 200, 10
+  seconds, every 60 seconds and 2 failures.
+- The "Address" of a Web page check (047) is one typed line of at most 2048 bytes, taken apart by a function of
+  `monitorrules` and by no URL library: `http://` or `https://` in small letters; then, up to the first `/` or the
+  end, the host by the rule above and, when a `:` follows it, a port of 1 to 5 digits from 1 to 65535; then the
+  path by its rule. Anything else refuses the form at the field. The host rule has letters, digits, `-` and `.`
+  alone, so a name before an `@`, a `\`, an address in brackets, a `%`, a `?` and a space cannot stand before the
+  path. Scheme, host, port and path are stored apart; what is shown and asked is put together from them
+  (`<scheme>://<host>[:<port>]<path>`). Before a run the panel reads that text with `net/url` as well and does not
+  run the check unless it finds the same host and port and no user name.
+- Caps: 100 checks made at Admin level; 5 checks per domain made at User level; 20 checks running at a moment, at
+  most 10 of them users' and 2 of one account; 10 "Test now" in 600 seconds for one account and one at a moment;
+  50 alert rules; 20 ticked rows for "Send now", "Delete selected", "Renew selected", "Block" and "Unblock"; 5000
+  processes listed in one read (all are counted); 2000 messages of the queue in one read; 16 disks.
+- A message of the mail queue is named as Exim 4.99 names it: 6, 11 and 4 characters of 0-9, A-Z and a-z,
+  joined by `-` (seen: `1xbrX5-0000000010w-0Xh5`; the drawing's `1tKx3f-0003Ab-2Q` is the form of older
+  versions).
+- A sign-in name that may be kept ("Tried as"): 1 to 64 bytes of a-z, 0-9, `.`, `_`, `-` and `@`.
+- The numbers that act, each a constant of the program: a slow query takes more than 2 seconds; an account
+  sends at most 1000 mails a day (recipients, counted from midnight); a stopped service is started at most 3
+  times in 3600 seconds; a busy process is one that used 90 % or more of one core in each of 10 looks in a row;
+  a certificate "has little time left" below 14 days; a day of a check or a service is yellow with less than
+  300 seconds down and red with more; an admin gets at most 20 notifications an hour through one channel, and
+  beside them at most 20 openings of critical alerts; the look starts no service and begins no outage in the
+  first 120 seconds after `panel-web` started.
+- Files: `/etc/apache2/conf-available/server-panel-status.conf` (root, 0600) and
+  `/etc/server-panel/web-status-path` (root, group `panel`, 0640); `/etc/mysql/mariadb.conf.d/90-server-panel.cnf`
+  (root, 0644); `/etc/exim4/server-panel/held` (as milestone 7's lookup files); `/var/lib/server-panel-smart`
+  (root, 0700) with one `<disk>.json` per disk; the units `server-panel-smart@.service` and
+  `server-panel-mail-send@.service`.
+
+### What is measured, and by whom
+
+`panel-web` reads what any user of the machine may read; what only root may read comes through the root service
+as a read with fixed fields. A figure that could not be read in a look is stored as empty (NULL) and a chart has a
+gap there. Each read below waits at most 20 seconds for the root service; milestone 6's finding about reads that
+queue behind a long operation is why every new read holds the one-operation lock only while its fields are
+checked.
+
+- The server, by `panel-web` from `/proc` and `/sys`, as growth since the look before where the kernel counts
+  from the start (a counter that fell counts from zero):
+  - Processor and "Waiting for the disk": the first line of `/proc/stat` (seen: `cpu  60856858 8412 11188042
+    407747417 4540583 0 818659 38973 0 0`: user, nice, system, idle, iowait, irq, softirq, steal, guest,
+    guest_nice). Processor is the growth of everything but idle and iowait, and "Waiting for the disk" that of
+    iowait, each as a share of the growth of the first eight.
+  - Load: the first figure of `/proc/loadavg`. Memory: `MemTotal` less `MemAvailable`. Swap: `SwapTotal` less
+    `SwapFree`, both from `/proc/meminfo` (milestone 10 reads the same).
+  - Disk reads and writes: the sectors read and written (fields 6 and 10 of a line of `/proc/diskstats`, 512
+    bytes each) of every name in `/sys/block` that has a `device` entry, which leaves out loop, ram and
+    device-mapper names and so counts no byte twice.
+  - Network: milestone 10's read of `/proc/net/dev` for the interface that carries the server's address.
+- Processes and accounts, through `read_processes` once a look and whenever Processes or Resource usage is
+  shown. `processes` keeps an answer, with the moment it came, for 5 seconds and asks one read at a time: a
+  caller that comes while a read runs waits for it and takes its answer, and the look takes a kept answer like
+  a page does. So every viewer costs one read, and the look never meets the root service's `busy` because a
+  page was shown. For each process: its ticks, its resident memory, the bytes it had written to disk
+  (`write_bytes` of `/proc/<pid>/io`), and whether its command line begins with `php-fpm: pool panel-`.
+  - Processor time is worked out from two answers: a process's ticks now less its ticks then; all its ticks
+    when it started after the earlier answer; nothing without an earlier answer. The look and the pages each
+    have their own earlier answer. The look compares with the answer the look before it used and with no other,
+    so what it writes for the accounts and what the busy process counts is the time between two looks, however
+    many pages were shown in between. A page's "Processor" compares with the answer `processes` held before
+    the one the page shows, by the seconds between the two.
+  - Per account and look, into `account_minutes`: the processor time, the memory, the number and the written bytes
+    of the processes whose real uid is its system user's, and its PHP workers. The number is the read's own count
+    for that uid, which a list that was cut does not lower. An account that runs nothing gets no row. The same
+    sums are added to the day's row in `account_days`.
+  - A process that starts and ends between two looks is never seen, and one that ends loses what it used since
+    the last look. So short work is counted low: a PHP worker that serves one request and leaves after
+    milestone 3's 10 idle seconds is seen about one time in three. A site under load keeps its workers, and they
+    are counted whole. See Left out.
+  - Memory is resident memory added up, as `ps` and `top` show it per process; pages that processes share are
+    counted once for each.
+- Sites, by `panel-web` from the access logs milestone 3 lets it read. For every finished domain and subdomain
+  it reads what was added to the log since the last look, from the place it stored in `log_positions` (the
+  file's inode and the offset; when the inode changed, first the rest of the file now named `.1` if that has
+  the stored inode, then the new file from its start; at most 16777216 bytes of one log in one look, the rest is
+  skipped and counted in the server's log). A new log starts at its end. Per line: the moment, the status and
+  the bytes, by the one function of `logparse` with which milestone 10's `read_bandwidth` reads a web visit
+  (it finds the request by its quotes that have no backslash before them, so nothing typed into a request can
+  stand where the status and the bytes are read), and the time the answer took. Added to the domain's row of
+  `site_days` for the day the line's own moment names, as milestone 10 counts: requests, errors (status 500 to
+  599), bytes, the microseconds and the number of requests that had them. The look's sums over all sites go
+  into the server's row.
+  - The time comes from a field this milestone adds to the sites' log format: `%D`, the microseconds, as the
+    last field (tried: `... "GET /sleep.php HTTP/1.1" 200 192 "-" "curl/8.18.0" 3001583`). A visitor cannot put
+    a number there: Apache writes a `"` of the request or the browser's name as `\"` (tried with the browser
+    name `x" 200 5 "a" "b" 999`: the line ended `"x\" 200 5 \"a\" \"b\" 999" 171`). The field is the digits
+    after the last space of a line that ends in `" <digits>`; a line of the old format has none and counts
+    without a time. The same holds for the request (tried on Apache 2.4.66 on 2026-12-11: the request line
+    `GET /x" 200 5 "a" "b" 999 HTTP/1.1` was answered 400 and written `"GET /x\" 200" 400 524 "-" "-" 144`,
+    and `GET /q?a="%20200%205%20" HTTP/1.1` as `"GET /q?a=\"%20200%205%20\" HTTP/1.1" 404 491 "-" "-" 79`; a
+    backslash is written as two).
+- The web server's workers, by `panel-web`: one GET to `http://127.0.0.1:81<path>?auto`, 5 seconds, the path
+  from `/etc/server-panel/web-status-path`. It takes `BusyWorkers` and `IdleWorkers` (see Web server status).
+- The database server, through `read_database_status`: connections, the growth of `Questions` and of
+  `Slow_queries`, and the highest number of connections it allows.
+- Mail, through `read_mail_queue` (how many wait, how many are frozen) and `read_mail_log` (what the accounts
+  sent, what bounced, failed sign-ins for sending).
+- Services, through milestone 10's `read_services`, which its look already asks.
+- Failed sign-ins, through milestone 10's `read_ftp_sign_in_failures`, `read_sign_ins` for SSH and for
+  the mailboxes, `read_mail_log` for sending, and `signin` for the panel.
+- Once an hour: milestone 10's `read_file_systems`, which now also answers the inodes; `read_disk_health`; the
+  hour row of the server (the average and the highest of each figure over the hour's minute rows); the first
+  look of a day writes each file system's row of `file_system_days`. The hourly look, and `panel-web` when it
+  starts, write the hour row of every ended hour that has minute rows and no hour row yet, so an hour whose end
+  the panel missed is made up while its minutes are kept (7 days). An hour without a minute row gets no row
+  and is a gap.
+
+### What the stored figures cost
+
+Measured on 2026-12-11 with Python's `sqlite3` module (SQLite 3.46.1) on tables of these shapes filled with figures
+of realistic size, each table `WITHOUT ROWID` on its key, after `VACUUM`.
+
+| Table | Rows | Bytes a row | In all |
+| --- | --- | --- | --- |
+| `server_minutes` (25 figures) | 10080 (7 days) | 99 | 1.0 MB |
+| `server_hours` (50 figures) | 9600 (400 days) | 196 | 1.9 MB |
+| `account_minutes` | 1440 per account that runs something all day | 35 | 50 KB per such account |
+| `account_days` | 400 per account | 49 | 20 KB per account |
+| `site_days` | 400 per site | 59 | 24 KB per site |
+| `check_runs` | 1440 per check asked every minute | 15 | 22 KB per such check |
+| `file_system_days` | 400 per file system | 49 | 20 KB per file system |
+
+- A server with 100 accounts that all run something all day, 100 sites and 100 checks holds about 15 MB of
+  figures and does not grow past that; a look writes about 300 rows in one transaction. The other tables
+  (outages, alerts, events, positions, arrivals) are small beside these: `mail_arrivals` is one row of about 40
+  bytes per mail an account sent in the last 5 days, at most 5000 per account by the daily limit.
+- The drawing's numbers hold: 7 days of minutes are 10080 rows and 13 months of hours fewer than 10000. Kept
+  per minute for a week is not done for accounts and checks, where it would be multiplied by their number (350
+  KB per busy account, 150 KB per check) for pages that show 24 hours.
+
+### How the charts are drawn
+
+- By the package `charts`, as pure functions from a list of points (moment, value or empty) to the numbers a
+  template writes into an inline `<svg>`; no script, no library, no picture file. The page's
+  Content-Security-Policy stays as it is: an `<svg>` element in the page is markup, and it carries no `style`
+  attribute.
+- One chart: `<svg viewBox="0 0 600 120" preserveAspectRatio="none" role="img" aria-label="...">` with a
+  `<line>` at the bottom (zero) and one `<polyline>` per unbroken run of points. A point's x is its place in the
+  period times 600; its y is 120 less its value by the top value times 110. The top value is the highest value
+  of the series and at least a floor per figure (100 for a share is not used: a chart of 3 % would be a flat
+  line; the floors are 10 for a share, 1 for load, and 1 of the figure's unit otherwise). A run of one point is
+  drawn as a short line. The label says what a blind reader needs: "Processor, last 24 hours: now 31%, highest
+  41% at 09:10".
+- The card around it is 040's: the title, the figure of now, the chart, the top value as small text at its top
+  left, and the "Peak" line. A period without any row shows "Nothing was measured in this period."
+- Colours and line widths are classes in `panel.css` on PatternFly's own tokens (the brand colour for the line,
+  the border colour for the zero line; `vector-effect: non-scaling-stroke`), so the dark appearance follows.
+- The 30 days of a check or a service are 30 `<span>` blocks in one element with `role="img"` and a label
+  ("Last 30 days: 2 days with an outage"), each with a `title` ("3 December: 4 minutes down") and a class for
+  green, yellow or red from PatternFly's status tokens. The colour is never the only carrier: the Uptime column
+  and the outage list say the same.
+- Nothing that came from outside is written into a chart: its points are numbers the panel formatted and its
+  texts fixed words.
+- "Download as CSV" (041) answers `text/csv; charset=utf-8` with `Content-Disposition: attachment;
+  filename="resource-history-<period>.csv"`: a first line of 12 fixed column names, then one line per point of
+  the chosen period, the moment as RFC 3339 and eleven numbers (the nine charts; memory and swap with their
+  totals), an empty field for a gap. There is no text field in it, so nothing a spreadsheet could take for a
+  formula.
+
+### Who may do what
+
+- An admin sees every page of this milestone and every account's figures, makes, changes, pauses and deletes
+  checks of the Admin level, pauses and deletes a user's check (it cannot change one: a user's check stays under
+  the user's rule), adds, changes, switches and deletes alert rules, acknowledges and mutes alerts, saves the
+  heartbeat, stops a process of any panel account, stops a query of a database user the panel made, sends on
+  and deletes queued mail, blocks and unblocks addresses (milestone 10's rules for a block by hand), and asks
+  for certificate renewals (milestone 8's brakes). Any admin may do each of these; alerts and rules belong to
+  the server, not to the admin who made them.
+- A reseller (or an admin at Reseller level) sees Usage by user with the users it created and nobody else. It
+  has no checks, no alerts and no processes page.
+- A user (every account at User level, also through "Sign in as", which Activity then names) sees the figures
+  and the processes of its own account, stops a process that runs as its own system user, and makes, changes,
+  pauses and deletes checks for its own finished domains. It sees no alert.
+- Nobody stops, through the panel, a process that is not a panel account's: not root's, not a service's. A
+  service is stopped on System / services info, by its unit.
+- A service is started by an admin there (milestone 10) and by the panel itself under Service uptime below;
+  nobody else.
+- The bell and its list are for admins. An account without Admin level has no bell.
+- The account, the owner of a check and the domain come from the session and the route, never from a form
+  field. A kept-out account sees nothing, as before; the checks of a domain that is served as suspended are not
+  run and its owner gets no mail about them.
+
+### Processes (042) and Resource usage (092)
+
+- 042 lists every process of the last read: PID, User (the system user's name, or its number when the name is
+  not 1 to 32 of a-z, 0-9, `_` and `-`), Command, Processor, Memory, Running for. Search is on the command
+  (milestone 2's search), "Every user" offers the users that occur, the sorts are "Most processor first", "Most
+  memory first" and "Longest running first", paging as every list. While its address carries
+  `follow=1`, which the panel's own links to the page set and "Stop reading again" takes away, the page is
+  loaded again every 5 seconds. So that this cannot close a confirm dialog under an admin's hand, it is done by
+  a few lines of the panel's own `panel.js`: a page marked for it is loaded again after 5 seconds unless a
+  dialog or a row menu is open. Without script the page stands still.
+- When the read counted more processes than it lists (more than 5000), a yellow line above the table says so
+  and names who runs the most: "The server runs 93310 processes. The 5000 that used the most processor time are
+  listed. shopco runs 88012 of them." The name of a panel account leads to its account page: suspending the
+  account ends all its processes (milestone 5's `end_account_processes`), which is the way to end a flood of
+  them; "Stop" ends one.
+- The command is the process's command line as the kernel has it, cut at 200 bytes, with every byte that is not
+  printable ASCII written `?`. It is whatever the account started, so it is shown through html/template like
+  every text. A command line can hold a password that somebody typed as an argument; an admin sees those of all
+  accounts, as root does with `ps`, and a user only its own.
+- 092 shows the same list for the session's account alone, taken from the same read by the account's uid, and
+  three charts of the last 24 hours from `account_minutes`: Processor time (the figure is today's sum, the
+  points are minutes of processor time per hour, "Peak 4 min an hour at 11:00"), Memory (now, and the highest),
+  PHP workers ("1 of 5 busy" is the workers now of 5 times the account's finished domains, milestone 3's five
+  per pool; the line under it is "Reached the limit: never" or "Reached the limit: 38 minutes today", see Web
+  server status).
+- Stop. The row menu of a panel account's process (042) and of every row of 092 has "Stop", behind a plain
+  confirm dialog that names the pid and the command. The form carries the pid and the start; the handler takes
+  the account from the row of the last read at Admin level and from the session at User level, and sends
+  `stop_process`. The process gets SIGTERM and, when it is still there 5 seconds later, SIGKILL. It is an
+  Activity entry "Stop process <pid> of <username>" with the one step. A process that is gone, or whose pid now
+  belongs to another process, answers `missing` and the page says "This process is no longer running."
+- What stopping means for a PHP worker: PHP-FPM starts another when the next request comes. For a cron job or a
+  deployment: that run ends. The panel does not keep an account from starting the same thing again.
+- A busy process (the constant under Names) is written to `events` once, with the look it began at, and its
+  row is closed at the look that finds the process gone or calmer. The counting lives in memory, so a restart
+  of the panel begins it anew.
+
+### Usage by account (044) and Usage by user (078)
+
+- 044, one row per finished account that has a system user: Account (to milestone 1's account page), Reseller
+  (its creator), Processor time and Disk writes over the chosen time (Today, Yesterday, Last 7 days, Last 30
+  days, from `account_days`), Memory now and Processes from the last look's row, Bandwidth as milestone 10
+  counts it for the running month ("the bandwidth their package counts", as the description says; it does not
+  follow the time choice). Filters: the time, "Every reseller" or one, and the sort (Most processor time first,
+  Most memory first, Most disk writes first, Most bandwidth first, By name).
+- 078, one row per user the reseller created: Bandwidth and Disk space with their limits as milestone 10
+  writes them, for "This month" or "Last month" (the choice changes Bandwidth alone), "Processor time today",
+  "Mail sent today", and State: "Suspended" for a kept-out user, "Near its limits" when bandwidth or disk space
+  is at or above milestone 10's 75 % mark, otherwise "Fine". Sorts: "Closest to its limits first" (the higher of
+  the two shares, a user without limits last), "Most processor time first", "Most mail first", "By name".
+- Both are reads of stored rows; neither asks the root service.
+
+### Disk usage (043)
+
+- File systems: milestone 10's rows with their use, and "Files" as the share of inodes in use, rounded up (a
+  file system that counts none shows a dash). "Grows a day" is the used bytes of today's row of
+  `file_system_days` less those of the row 7 days back, by 7; with fewer days, of the oldest row, by the days
+  between; with less than 2 days, or without growth, a dash. "Full in" is the bytes still free by that growth:
+  below 60 days "11 days" (a yellow label below 14), below 365 "About 6 months" (days by 30, rounded), otherwise
+  "More than a year"; a dash without growth.
+- Disk health: one row per disk for which `read_disk_health` answered a health word, from the last hourly read:
+  Disk, Model with its size, Health ("Good", or "Failing" in red), Temperature, Powered on (hours as years with
+  one decimal from 8760 hours on, as days below), Bad sectors. Without such a disk the heading and the table are
+  left out and the page says "This server's disks report no SMART figures.", as the drawing says of a virtual
+  server.
+- Largest accounts: the 20 accounts with the highest total of milestone 10's `disk_usage`: Files (home less
+  mail), Mail, Databases, Total, "Of its limit" as milestone 10 writes it, yellow from the 75 % mark.
+- Milestone 10's partition warning (Administrator settings' N %) stays as it is; the two disk rules below are
+  beside it.
+
+### Site checks (045, 046, 047, 093)
+
+- A check has an owner (the admin level, or one account and one of its domains), a name, a kind, what it asks,
+  how often, when it counts as down, and whether it is paused. Kinds at Admin level: Web page, Port, Ping, DNS
+  record. A user's check is always a Web page.
+- What each kind asks, and when a run fails:
+  - Web page: one GET for an address `http://` or `https://`, a host, an optional port (Admin level, a host
+    that is no site of this server) and a path. It sends `User-Agent: ServerPanel-Check`, no cookie and no
+    other header of its own, follows no redirect (a 301 is the answer), uses no proxy, reads at most 65536
+    bytes of headers and 1048576 bytes of the page, and checks a certificate against the system's authorities
+    and the host. It fails with: no answer within the seconds, a status other than the expected one, the text
+    missing from the bytes read, a certificate that is not valid.
+  - Port: one TCP connection to a host and a port from 1 to 65535, closed at once. It fails when the
+    connection is not made within the seconds.
+  - Ping: one ICMP echo to the host's first IPv4 address. It fails without an answer within the seconds.
+  - DNS record: one question to the server's own resolver (Go's resolver with `/etc/resolv.conf`) for a name
+    and a type of A, AAAA, CNAME, MX, NS or TXT. It fails without an answer within the seconds, and when
+    "Expected" (0 to 255 bytes, one line) is not empty and equals none of the answers as text (an address as
+    `netip` writes it, a name without its last dot, an MX as the name, a TXT joined). For A, AAAA and CNAME
+    that resolver answers as the server itself finds a name, `/etc/hosts` before DNS (tried with the project's
+    Go, `PreferGo` and a `Dial` that always fails: `localhost` still came back as 127.0.0.1 and as its own
+    CNAME, while its MX failed at the dial); MX, NS and TXT come from the resolvers alone. So such a check says
+    what this server would connect to, which for a name in its own `/etc/hosts` is not what DNS says.
+- The form (047) is drawn for a Web page. The other kinds, which the drawing names and does not draw, have
+  their own fields in place of "Address": Port has "Host" and "Port", Ping has "Host", DNS record has "Name",
+  "Type" and "Expected". "Expected status", "Page must contain" and the certificate tick are a Web page's
+  alone. The form opens for the kind its address names (`?kind=` of `web`, `port`, `ping` or `dns`; `web`
+  without it); choosing another in "Kind" loads the form for that kind, by the button beside the select where
+  there is no script. A check keeps its kind. "Watches" (045) and 046's description read
+  `https://shop.example.org/checkout`, "mail.example.com, port 25", "mail.example.com, ping" or "example.com,
+  MX record". A user's form has "Address" with the same rule, and its host must be a name of the route's
+  domain, without a port.
+- The reach rule: which addresses a check may touch. It is the whole of what a check can be used for.
+  1. A host is a hostname, never an address, and never the panel's own name. A user's host is one of the names
+     milestone 3 says its domain answers on (the domain, `www.`, a subdomain, a pointer), taken from the route's
+     domain; any other name refuses the form.
+  2. A Web page check whose host is a name a site of this server answers on never looks the name up. It
+     connects to the address the panel itself holds for that site (milestone 3), on port 80 for `http` and 443
+     for `https` and no other, and names the host in the request and in TLS. Every user's check is this case.
+     So a user's check reaches the user's own site through the web server's front door and nothing else, and
+     it says whether the site answers, not whether the world's DNS points at it.
+  3. Every other connection (Admin level only: a Web page elsewhere, a Port, a Ping) goes to an address that
+     is public by milestone 2's fixed lists, and is refused otherwise ("<host> points to an address that is not
+     public"). For Web page and Port the test is on the address actually dialled, in the dialer's
+     `ControlContext` after `Unmap`, as the webhook's is, so a name that points inward at first or later
+     reaches nothing. For Ping the panel looks the name up once, tests the address, and sends to that address.
+     Loopback, the private ranges, link-local and the rest of the lists are never reached, whatever a name says.
+  4. A DNS record check connects to nothing but the resolvers the server itself is set up with, and compares
+     the answer; it connects to no answer.
+  5. "Test now" runs the typed check once, without storing it, under the same rule.
+- What the rule leaves, said plainly: an admin's Port check may name a host that points at this server's own
+  public address, and then learns whether a port answers there from the server itself, where milestone 10's
+  firewall lets everything through. An admin can know that anyway. A user cannot make such a check. The
+  package `publicaddress` holds the lists for the webhook, the heartbeat and the checks alike.
+- Running. A runner in `panel-web` starts every check that is due (its "Every" has passed since its last
+  start), 20 at a time: the Admin level's first, then the users', the one longest due first. Users' checks hold
+  at most 10 of the 20 at a moment and one account's at most 2, so checks of slow pages that users made (5 per
+  domain, 30 seconds each) cannot keep the Admin level's from their turn. A check that is due again before its
+  turn came is not run twice; the runner writes to the server's log how many it skipped. "Test now" runs inside
+  its request and outside the 20, under the two numbers of Caps for the signed-in account, counted in memory;
+  past them the form answers "Wait a moment before testing again." Nothing of a check runs in the root service:
+  its unit has no network.
+- Ping needs no rights. `panel-web` opens a datagram ICMP socket (`socket(AF_INET, SOCK_DGRAM, IPPROTO_ICMP)`
+  through `syscall`, then `net.FilePacketConn`), which the kernel allows to groups inside
+  `net.ipv4.ping_group_range`; Ubuntu's package `linux-sysctl-defaults` sets that to every group (seen in its
+  `50-default.conf`). Tried with the project's Go on such a machine: an echo to 127.0.0.1 came back in 87
+  microseconds and one to 192.0.2.1 ran into its deadline. Where the socket is refused, saving a Ping check
+  answers "This server does not let the panel ping." and the other kinds work.
+- Up and down. A run's result is a row of `check_runs` (the milliseconds, or a failure). A check counts as down
+  when as many runs in a row failed as its own "Count it as down after" says (2 unless changed; the drawn
+  sentence of the rule "A check fails 2 times in a row" names that default), and as up again at the first run
+  that passes. Each time down is a row of `check_outages` from the moment it counted as down to the moment it
+  passed again, with what went wrong, which is one of fixed phrases with numbers of the panel's own: "No answer
+  within 10 seconds", "Status 502 instead of 200", "The page does not hold the text", "The certificate is not
+  valid", "The name was not found", "The connection was refused", "<host> points to an address that is not
+  public". No text a remote server sent is stored or shown.
+- What the pages show: Status "Up", "Down" or "Paused"; "Answer time" of the last run, or "Timed out", or the
+  failure; "Usually" the median of the last 24 hours' runs that passed; "Uptime" over the last 30 days, or since
+  the check was made, as one less the seconds in outages by the seconds of that time, with two decimals below
+  100 %; the 30 blocks by the constants under Names; the chart of 046 and 093 is the answer time of the last
+  24 hours with a gap where a run failed. 046's third card and 093's show the end of the certificate the last
+  `https` run was given ("12 days left") and, when the host is a domain of this server, milestone 8's line
+  ("Renews by itself", "Its renewal failed on 7 December"); a check without `https` shows "No certificate".
+- "Warn when the certificate has less than 14 days left": with the tick, an Admin-level check whose last run
+  saw such a certificate is one more subject of the Certificate rule below; a user's check sends its owner one
+  mail when it first sees it.
+- A user's check opens no alert and wakes no admin. With 093's tick (stored per account, on when first asked)
+  the owner gets one mail when a check goes down and one when it answers again, to the account's own address
+  through milestone 7's `mail.Send`, at most 6 for one check in a day. Admin-level checks are the subjects of
+  the rule "Site check fails".
+- 045 lists every check, the Admin level's first, with milestone 2's paging. 046's "Edit" opens the form,
+  "Pause" turns the pause around (a paused check is not run, counts as neither up nor down, and its open alert
+  closes), and a "Delete" in the form's foot removes the check with its runs and outages. 093's row menu has
+  Edit, Pause and Delete.
+- Every change is an Activity entry ("Add check <name>", "Delete check <name>" and so on) without steps.
+
+### Alerts, their rules and who hears (048, 049, 050, 051, 147, 037)
+
+- A rule has a name, what it watches, a comparison and a value, "for at least", a severity (Warning or
+  Critical), the channels it notifies through (Mail, Webhook, both or none), "Remind while open" (Never, Every
+  hour, Every 6 hours, Every day), "Also tell when it is over", and whether it is on. The schema step adds the
+  thirteen drawn rules with the drawn values and states; all of them remind every hour and tell when it is
+  over. A seeded rule is changed and switched like any other and cannot be deleted.
+
+| Rule | Opens an alert when | Severity | Notifies | State |
+| --- | --- | --- | --- | --- |
+| Load | Above the number of processors for 10 minutes | Warning | Mail | On |
+| Memory | Above 90% for 10 minutes | Warning | Mail | On |
+| Swap | Above 50% for 10 minutes ("More than half in use") | Warning | Mail | Off |
+| Disk full | A file system is above 90% | Critical | Mail and webhook | On |
+| Disk full soon | A file system is full within 14 days at the pace it grows | Warning | Mail | On |
+| Disk health | A disk reports bad sectors | Critical | Mail and webhook | On |
+| Service stops | A service is not running for 1 minute | Critical | Mail and webhook | On |
+| Site check fails | A check fails 2 times in a row | Critical | Mail and webhook | On |
+| Certificate | Less than 14 days left, or a renewal fails | Warning | Mail | On |
+| Mail queue | More than 500 messages for 15 minutes | Warning | Mail | On |
+| Failed sign-ins | More than 1000 in an hour | Warning | Mail | Off |
+| Backup | A backup fails, or the last one is older than 26 hours | Critical | Mail and webhook | On |
+| Updates | A security update has waited for more than 7 days | Warning | Mail | On |
+
+- The sentence of the second column is put together from the rule's fields with fixed words; the five rules
+  that only the seed has (Disk full soon, Disk health, Site check fails, Certificate, Updates) carry their drawn
+  sentence, and their form shows it as text with severity, channels, reminder and the switch to change. Their
+  numbers (14 days, 2 failures, 7 days) are the constants and the check's own setting, not fields.
+- What the form (051) can watch, with the comparison and the value each takes:
+  - Load (Above or Below; 0 to 1000, two decimals), Processor, Memory in use, Swap in use (Above or Below; a
+    whole per cent from 1 to 100): the server's minute rows.
+  - A file system (Above; 1 to 100 per cent): every file system of milestone 10's read is a subject of its own.
+  - The mail queue (Above; 0 to 1000000 messages). Failed sign-ins (Above; 1 to 1000000 in the last 3600
+    seconds, all services together).
+  - A service (the comparison "Is not running", no value): every watched unit is a subject.
+  - Backups (Above; 1 to 720 hours since the last complete nightly run of milestone 9; a failed run holds too).
+  - "For at least" is At once, or 1, 5, 10, 15, 30 or 60 minutes. A combination the list above does not have
+    refuses the form at its field. The value is typed as a number; the unit stands beside the field.
+- What only seeded rules watch: "Disk full soon" (a file system whose "Full in" is below 14 days), "Disk
+  health" (a disk whose health word is not good, or with bad sectors), "Site check fails" (an Admin-level check
+  that is down), "Certificate" (a certificate of milestone 8's tables, or one an Admin-level check with the tick
+  saw, with less than 14 days left, or a renewal whose last try failed), "Updates" (milestone 10's list has held
+  a security update without a break for more than 7 days; the moment it first did is one stored setting).
+- When an alert opens and closes. At every look, for every rule that is on and every subject, the condition
+  has one of three answers: it holds, it is gone, or it is not known. For the four server figures and the queue
+  it holds when every minute row of the "for at least" time passes the comparison and none is missing or
+  empty; it is gone when the newest minute row is there with its figure and fails the comparison; everything
+  else is not known. For the others it holds when the state is so at that look and has been at every look of
+  that time (counted in memory, so after a restart of the panel the time begins anew); it is gone when the look
+  read the state and it is not so; it is not known when the read behind it failed or answered `busy`. An alert
+  opens when the condition holds and the rule and subject have no open alert. It closes, as "Resolved", at the
+  first look that finds the condition gone, when its rule is switched off or its subject no longer exists. Not
+  known changes nothing: a look that was skipped, a restart of the panel or a figure that could not be read
+  neither opens nor closes an alert and sends no message. So a figure that swings around its value opens a new
+  alert no sooner than "for at least" after the last one closed.
+- An alert has a number, its rule, its subject, a title, the severity it opened with, start and end, and a
+  state: Open, Acknowledged or Resolved. The title is a fixed phrase with the subject: "Load above 4", "/var is
+  above 90%", "/var is full in 11 days", "proftpd is not running", "<check's name> is down", "Renewal failed for
+  <domain>", "The certificate of <domain> has 12 days left", "Mail queue above 500", "Backup failed", "The last
+  backup is 30 hours old", "Security updates have waited for 8 days", "/dev/sda reports bad sectors". A check's
+  name and a rule's name are the only typed texts in a title; they passed the one-line rule and are shown
+  through html/template.
+- "Acknowledge" (048 for the ticked rows, 049) marks an open alert with the admin and the moment; it gets no
+  more reminders and still closes by itself. "Mute for a day" (049) stops every notification of that alert,
+  the one that it is over included, for 86400 seconds. Both are Activity entries.
+- Who hears. When an alert opens, every finished admin that is not kept out is told through each channel for
+  which all three hold: the rule names the channel, the admin switched it on (037), and the admin ticked the
+  alert's severity ("Critical alerts", "Warning alerts"). When it closes, the same with the tick "An alert is
+  over" in place of the severity, and only for a rule that tells when it is over. A reminder goes out like the
+  opening, each time the rule's reminder time has passed since the last notification of that alert, while it
+  is open, not acknowledged and not muted.
+- What is sent: through the webhook milestone 2's POST, the title "<Severity>: <alert's title>" and one line
+  "<hostname>, since <moment>" with the address of 049; by mail the same as subject `[<hostname>] <title>` and
+  text, through `mail.Send` to the admin's own address. Both are put together from fixed phrases, the title
+  and the hostname. They go through `notify`'s queue, so a look never waits for a receiver.
+- The brake: two counts per admin and channel over the last 3600 seconds, kept in memory, each with its
+  constant under Names: one for the openings of critical alerts, one for everything else (the openings of
+  warnings, reminders, messages that an alert is over). So reminders and a rule that swings cannot use up what
+  the opening of a critical alert needs. What is over its count is not sent; the alert's own page says so in
+  one line and the server's log names the admin. A restart of the panel empties both counts, which lets more
+  through and holds nothing back.
+- Milestone 10's messages (a service that is down, a full partition, an account at a mark) and its notification
+  about security updates stay as they are: they are settings of 023 and a tick of 037 with their own meaning.
+  The two ticks of 037 below the alert ticks keep theirs.
+- 048 lists alerts, open ones first, then by start; filters for state and severity; "About" is the rule's kind
+  as one of Site check, Service, Certificate, Disk, Server, Backup, Mail, Sign-ins, Updates; "Lasted" has "so
+  far" while open.
+- 049 shows "What happened" from `alert_events`, each a fixed phrase and a moment: what the look saw, "the alert
+  opened", "Mail sent to <address>", "Webhook of <admin> called, answered 200" or "did not answer", "Acknowledged
+  by <admin>", "Muted for a day by <admin>", "the alert closed". Two lines are worked out when the page is shown
+  and not stored: "Still down after 14 checks" (the looks or runs since) and "Next reminder". An alert keeps at
+  most 200 events; after that only its closing is added.
+- "Seen around the same time" (049) lists, for the 600 seconds before and after the alert opened: other alerts
+  that opened or were open then, and the rows of `events`: "Process 48213 of shopco uses a whole core" (to
+  Processes with that user chosen), "PHP pool shop.example.org had all its 5 workers busy" and "38 requests of
+  api.shop.example.org were answered with an error" (both to Web server status). The look writes the second
+  kind when a pool is at its limit and the third when a site had 10 or more errors in the minute; rows that
+  follow each other within 120 seconds are one row with a beginning and an end.
+- The "Rule" card names the rule (to its form), its sentence, severity, channels and reminder as they are now.
+- The bell (147): for an admin, on every page, a button "Alerts, 3 open" that opens a list in the same native
+  way as the user menu: the heading "3 alerts are open" (or "No alert is open"), the five newest alerts that are
+  not resolved with severity and age, and "Show all alerts". The frame reads them with one query per page.
+- The heartbeat (050's card): an address by milestone 2's rule for a webhook address, and "Every" of Minute, 5
+  minutes or 15 minutes. While an address is stored, `panel-web` sends one GET with `User-Agent:
+  ServerPanel-Heartbeat` to it at that pace, under the webhook's own conditions (public addresses by the
+  dialled address, no redirect, no proxy, 10 seconds, 4 KiB of the answer read). The card shows "Last call 20
+  seconds ago, answered 200." or why none got through; that is kept in memory. An empty address stops the calls.
+  Saving is an Activity entry that does not name the address, since the address can be all that guards it. For
+  the same reason why a call failed is one of fixed phrases ("did not answer within 10 seconds", "the name was
+  not found", "the connection was refused", "the certificate is not valid", "points to an address that is not
+  public", "answered 503"), on the card and in the server's log alike: the error Go returns for a failed request
+  holds the whole address, and its text is never stored, shown or logged.
+- Notifications (037): the page stays as built; its helper line "Alert rules decides what becomes an alert."
+  is now a link.
+
+### Monitoring (040) and the admin home (005)
+
+- The banner: with an open critical alert it is the drawn red one, with open warnings only the same in yellow,
+  with none it is left out. It names up to three open alerts by their titles, critical ones first, then "and N
+  more", and leads to Alerts.
+- The three charts are Processor, Memory (as a share) and Traffic (requests a second: the look's requests by
+  60), over the chosen period.
+- "Everything watched": thirteen lines in the drawn order, each a link, a state and one sentence put together
+  from fixed phrases and figures. A line is "Trouble" with an open critical alert of its kind or its own red
+  condition, "Look at it" with an open warning of its kind or its own yellow condition, and "Fine" otherwise:
+
+| Line | Its own conditions (red, then yellow) | The sentence names |
+| --- | --- | --- |
+| Site checks | a check is down, a user's included; none | how many of the checks that are not paused answer, and the one longest down |
+| Service uptime | a watched unit does not run; none | how many run, and the one that stopped |
+| Certificates | one has run out; one has less than 14 days or a failed renewal | how many are fine, and the first to end |
+| Disk usage | a file system at 90 % or above, or a failing disk; one full within 14 days | the share in use of all, and the one soonest full |
+| Processes | none; a busy process | how many run, and the busy one's account and time |
+| Resource history | none; none | load on the processors, memory, swap |
+| Usage by account | none; none | the account with the most processor time today |
+| Web server status | none; a PHP pool was at its limit today | requests a second, and that pool with its minutes |
+| Database server status | none; connections at 90 % of the most allowed | connections, slow queries of the last hour |
+| Mail queue | none; a message has waited more than an hour | how many wait, how long the oldest |
+| Sign-in attempts | none; none | failed today, addresses blocked |
+| Backups | the last nightly run failed; no run is planned | milestone 9's last run |
+| Operating system updates | none; an update waits or a restart is needed | milestone 10's figures |
+
+- The last two lines lead to milestone 9's and milestone 10's pages.
+- 005: the group "Monitoring" with the fourteen drawn links, and the figure "Open alerts" (alerts that are not
+  resolved). "Updates" is milestone 10's.
+
+### Service uptime (052)
+
+- Watched: every unit of milestone 10's list that systemd has loaded and enabled, but `ssh` (its socket starts
+  it with the first connection, so "inactive" is its normal state). A watched unit runs while its state is
+  active, reloading or activating.
+- An outage is a row of `service_outages` from the look that first finds a watched unit not running to the look
+  that finds it running again. A unit that an admin stopped on System / services info (milestone 10's
+  `stopped_services`) has no outage, shows "Stopped" and "Off, stopped by hand", and is left alone.
+- The panel starts it. At the look that finds a watched unit not running, and at each later look while it is
+  still down, `services` sends milestone 10's `control_service` with `start`, unless it has started that unit 3
+  times within the last 3600 seconds (rows of `service_starts`). Each start is milestone 10's Activity entry
+  "Start <unit>", started by "Panel", with the unit's journal lines when it fails. After the third it leaves the
+  unit down; the next start is possible when the oldest of the three is an hour old.
+- Not right after a start. In the first 120 seconds after `panel-web` started (the constant under Names) the
+  look starts no unit and begins no outage, and the state of a unit that does not run is "not known" to the
+  rule "Service stops". When the server starts, the panel can be up before units that systemd is still about
+  to start; those are systemd's to start and no outage.
+- The alert: the rule "Service stops" holds for a unit that is not running at two looks in a row (its "for 1
+  minute"), so a unit that the panel's start brought back within the minute opens none, and one that falls
+  again after each start opens one at the second look.
+- Milestone 10's message to the admins about a unit that is down stays as it is.
+- The page: Status as milestone 10 words it; the 30 blocks, "Uptime" and "Last outage" from the outages as a
+  check's are from its own; "Restarts" the rows of `service_starts` of the 30 days.
+- Time in which the panel itself did not run is not seen and counts as up. Uptime is counted from the moment
+  this milestone's schema step ran (one stored setting), when that is less than 30 days ago.
+
+### Web server status (053)
+
+- The three charts: Requests (a second), Busy workers, "Answered with an error" (the look's errors by its
+  requests), over the chosen period. Requests and errors are the sums over the sites' logs, so the panel's own
+  pages and requests no site took are not in them.
+- Busy workers come from Apache's own status page, which milestone 3 switched off because Ubuntu's file opens
+  it to every request from the server itself, with the request lines of every site. It comes back in another
+  form: the install step loads the module without Ubuntu's file, with `ExtendedStatus Off`, on a listener of
+  its own at 127.0.0.1 port 81, under a path of 32 random hexadecimal digits that only root and `panel` can
+  read, and with no log. Tried on Apache 2.4.66: `?auto` answered `BusyWorkers: 1` and `IdleWorkers: 49` among
+  its lines; with the switch off neither that page nor the one for people held a request line, a site's name or
+  a visitor's address (a request `/?secret-of-a-visitor` to a site just before was not in it); any other path
+  on that listener answered 403; the same path asked of a site answered 404, as did `/server-status`; the
+  listener did not answer on the machine's own address. Port 81 is below 1024 so that no account's program can
+  take it first and keep Apache from starting.
+- "of 150": `panel-web` reads the line `MaxRequestWorkers <number>` of `/etc/apache2/mods-enabled/mpm_event.conf`
+  (seen as shipped: 150). Without the file or the line the figure stands alone.
+- Busiest sites: the 20 sites with the most requests today, from `site_days`: Site, Owner, "Requests today",
+  Errors as a share (red from 1 %), "Answer time" (today's microseconds by today's requests that had a time),
+  "Bandwidth today" (today's bytes). A subdomain counts with its domain.
+- Why `site_days` holds bytes beside milestone 10's `bandwidth_days`: milestone 10 writes a day's rows once,
+  after the day has ended, so today's figure can only come from the look, and its plan left "Bandwidth today"
+  to this milestone. The two count the same field of the same lines for the same day with the same function;
+  the look's figure is lower only by what it skipped past 16 MiB of one log in one look. It is shown as
+  "Bandwidth today" on this page and nowhere else. The limits, 044 and every figure of a day that has ended
+  are milestone 10's.
+- PHP pools: one row per finished domain whose pool has a process now or was at its limit today: the domain
+  and its account, PHP "8.5", Workers ("3 of 5": the processes of the last read whose command line is
+  `php-fpm: pool panel-<domain>`, of milestone 3's 5), "At its limit" (the looks of today at which the pool had
+  all 5, as minutes).
+- Why minutes and no count of times: PHP-FPM writes "server reached max_children setting" to its log once for
+  a pool and then no more until it is started again (tried on 8.5.4 with `pm = ondemand`: three rounds of
+  requests over the limit, minutes apart in effect, left one line). And its own status page is answered by a
+  worker of the pool, so asking every pool every minute would start a PHP process in each. With `ondemand` and
+  10 idle seconds the processes that exist are the ones busy now or a moment ago, which is what the look counts.
+
+### Database server status (054)
+
+- `read_database_status` runs milestone 6's client once with fixed statements (see The root service). The
+  charts: Connections ("14 of 151": `Threads_connected` of `max_connections`), Queries (the growth of
+  `Questions` by the seconds between two looks), Slow queries (the growth of `Slow_queries`; the figure is the
+  sum of the last 60 minutes, "2 this hour"). After a restart of the database server its counters begin at
+  zero; the look sees `Uptime` fall and counts from zero.
+- A slow query is one over MariaDB's `long_query_time`, which the install step sets to 2 in a file of its own.
+  Tried on MariaDB 11.8.6: as shipped the value is 10 and the slow log is off; with the file it is 2 after a
+  restart; a query of 3 seconds raised `Slow_queries` by one while the slow log was off.
+- Running now: the statements that run at the moment the page is shown, read for the page and kept nowhere:
+  ID, User, Database, For (seconds), and the first 200 bytes of the query. The query is text an account's
+  program wrote and can hold what its visitors typed; it is shown through html/template, to admins only, and
+  is written to no table, no Activity entry and no log.
+- "Stop" in a row's menu sends `stop_database_query` with the ID after a plain confirm dialog. It ends the
+  statement, not the connection, and only for a user by milestone 6's name rule, so never for MariaDB's own
+  threads or root's. It is an Activity entry "Stop query <id> of <database user>".
+- Largest databases: the 20 largest of the names that pass milestone 6's rule, with Owner (the account before
+  the first `_`, when it exists), Size and Tables, from the same operation asked with `sizes`, kept for 60
+  seconds.
+- Without MariaDB (milestone 6's "not installed") the page says so and the look stores empty figures.
+
+### Mail queue (055) and the daily limit
+
+- The four cards: Waiting (Exim's own count, with the age of the oldest listed), Frozen (the listed ones marked
+  frozen; "Given up on, kept for 7 days" is milestone 7's `timeout_frozen_after`), "Sent today" and "Bounced
+  today" (below), with the busiest hour of today from the minute rows.
+- The list: up to 2000 messages as `read_mail_queue` answers them: Message, From ("Mail system" for the empty
+  sender), To (the first recipient and "and N more"), Size, Waiting, Why. Search looks in sender and
+  recipients. Sender and recipients are what the sending side typed; they are cut at 256 bytes, cleaned of
+  everything but printable ASCII, and shown through html/template.
+- Why is one of: "Frozen: the bounce has nowhere to go", "Frozen", "Their server does not answer", "Their
+  server asks to try later", "Waiting for the next try", "Not tried yet", "Not delivered yet", chosen by the
+  root service from the last lines of the message's own log by fixed words (see `read_mail_queue`). No text of
+  a remote server is shown.
+- "Send now" sends `send_queued_mail` and "Delete selected" `remove_queued_mail` for the ticked messages, each
+  as an Activity entry ("Send on 3 queued messages", "Delete 3 queued messages"); delete asks through a plain
+  confirm dialog. A delete removes the message for good and tells nobody.
+- What an account sent: an arrival line of Exim's log that names a mailbox that signed in or a script's uid
+  (milestone 10's reading of the line, which this plan does not change) counts for that account with the
+  number of its recipients (the addresses after `for`). It is added to the account's `mail_sent` of the day and
+  the message's number is kept with the account in `mail_arrivals`. A line `**` (Exim gave an address up) with
+  a number kept there adds one to that account's `mail_bounced`; so a bounce is the account's whose message it
+  was, whatever the envelope says. Mail from outside, and the panel's own, counts for nobody.
+- "Most mail sent today": the 20 accounts with the highest `mail_sent` of today, with Bounced and "Of its
+  daily limit" ("912 of 1000", yellow from 750, red "1000 of 1000, held until midnight").
+- The limit acts. At each look, the accounts whose `mail_sent` of today is at or above 1000 are the held
+  accounts; when that list changed, and when `panel-web` starts, it sends the whole list with
+  `write_mail_holds`. Exim then refuses mail from a held account's mailboxes and scripts with "This account has
+  sent its mail for today." (three statements added to milestone 7's file, below). The first look of a new day
+  finds nobody at the limit and sends the empty list. The account gets one message from "The server"
+  (milestone 10's kind), "Your account has sent 1000 mails today. Sending starts again at midnight."
+- Tried on Exim 4.99.1 with the three statements and milestone 7's `SIGNED_IN_USER`: with `uid1500` in the
+  file, `sendmail` of uid 1500 exited 1 and its `sendmail -bs` got "550 This account has sent its mail for
+  today." at RCPT; another account still sent; a mailbox of a held account that had signed in got the same 550
+  and one of another account "250 Accepted"; with the file empty everybody sent.
+- The limit is as exact as the look: an account passes it by what it sends until the next look sees it, and
+  that is bounded by milestone 7's 200 recipients an hour for each mailbox and each script uid. An admin's
+  account is limited like any other; the panel's own mail and the system's are not (uids below 1000).
+
+### Sign-in attempts (056)
+
+- Milestone 10's `sign_in_failures` gets three more services and a name. The services are `panel`, `ftp`
+  (both milestone 10's), `ssh`, `mailboxes` (IMAP and POP3) and `smtp` (signing in to send). The look stores
+  each failure the reads answer and blocks an address by milestone 10's rule for FTP, now for all five: the
+  number of Administrator settings within 600 seconds on one service, for 3600 seconds, while the firewall is
+  on. So the brake milestone 7 left open for mail passwords exists from here on.
+- The count is per service; the block is of the address and for everything, as every block of milestone 10 is
+  (a blocked address reaches nothing on the server). A block after failed sign-ins, for all five services, is
+  never made for a loopback address or for an address the server carries (the list milestone 10 refuses a
+  block by hand with): that is where a site of this server comes from when it signs in to the server's own
+  mail with a wrong password, and since the firewall lets `lo` through before it looks at the blocks, the row
+  would only stand in the list. Such failures are stored and counted, and the address shows "Watched". An
+  address in a private range is blocked like any other.
+- "Tried as". A failure carries the name that was typed only when the name passes the rule under Names in the
+  root service and is, at that moment, a username, an FTP account or a mailbox of this server, which
+  `panel-web` asks the packages that know. Every other name is stored as empty and shown as "and names that do
+  not exist". A password typed into the name field by mistake is therefore not kept, and no text of an attacker
+  reaches the table.
+- The cards: "Failed today" with "A usual day has about N" (the median of the whole days in the table; left out
+  with fewer than 7), "Blocked now" (milestone 10's rows made after failed sign-ins), "Signed in today" (the
+  rows of `panel_sign_ins`, which `signin` writes through a function `cmd` hands it: a moment, the account,
+  whether the second step was asked; "9 people, 4 of them with two-step sign-in").
+- "By service": failures of today, different addresses, and addresses blocked now for that service.
+- The read of the mailboxes' lines also answers the sign-ins that succeeded. `panel-web` writes the moment of
+  the newest to the mailbox's row, which is 113's column "Last sign-in"; a name that is no mailbox is dropped.
+- "Addresses with the most failures": the 50 addresses with the most failures of today, per service: Address,
+  Service, "Tried as" (up to three kept names), Failures, "Last tried", and "Blocked until 14:00" or "Watched".
+  "Block" blocks the ticked addresses for 3600 seconds and "Unblock" lets them go; both are milestone 10's two
+  functions with all their refusals (the requester's own address, the server's, the firewall off).
+
+### Certificates (057)
+
+- The list milestone 8 described for this page, read through one function of `certificates`: every served
+  certificate of a domain and the two of the panel, the first to end on top. State is "Expired", "Renewal
+  failed" (the last try failed), "Renews today" (Let's Encrypt, 30 days or less left, no try in the last 24
+  hours: the hourly look takes it next) or "Valid". Search on the name, a filter on the state, paging.
+- "Renew selected" starts milestone 8's own job for each ticked Let's Encrypt certificate, one after the
+  other in the background as milestone 9's long jobs run, with milestone 8's brakes; a refusal by a brake is
+  that domain's Activity entry and stops the others not. A ticked certificate that somebody pasted refuses the
+  whole request: "example.nl has a pasted certificate. Its owner replaces it on SSL certificates."
+
+### The root service
+
+Its request form, "a panel account", its way of running programs (an argument list, the empty environment with
+`LANG=C` and the fixed `PATH`, a time limit), the copy that works as an account, the conversation of several
+lines, the units it starts with `systemctl`, and the error codes are those of milestones 3 to 10. Every field is
+checked again with the functions of `monitorrules` and of the earlier rule packages before anything is touched.
+
+How it grows:
+
+- What of a request reaches a command line: a message's number (as a whole argument of `exim4 -Mrm` after its
+  rule, and as the instance of a unit's name), a query's ID as digits inside a fixed statement on the client's
+  standard input, and a moment as digits (`--since=@<digits>`). Nothing else. No value of a request becomes a
+  path but a message's number, as the one path element of the message's log, after its rule.
+- What reaches a file the root service writes: usernames after their rule and uids it looked up itself (the
+  `held` file). Nothing else.
+- What it reads from outside (process command lines, log lines, the queue's senders and recipients, a disk's
+  model) is text of strangers: it is cut, cleaned to printable ASCII where it is passed on, and never used to
+  decide where to read or what to run.
+- The six reads below hold the one-operation lock only while their fields are checked. One of each kind runs
+  at a moment; a second is answered `busy`.
+- "Installed" for each service is the earlier milestone's meaning; a read of a service that is not installed
+  answers `unreachable`.
+
+The operations it adds, each with its fields:
+
+- `read_processes` (no fields). No program. For every entry of `/proc` whose name is digits: the real uid (the first
+  number of the line `Uid:` of `status`; seen: `Uid:` and four times `1000`, tabs between), `stat` (the name between
+  the first `(` and the last `)`, then the state, the parent of field 4, the ticks of fields 14 and 15, the start of
+  field 22, the resident pages of field 24), `cmdline` (its NUL bytes as spaces; an empty one, which a kernel thread
+  has, leaves the process out), and `io` (`write_bytes`; 0 when it cannot be read). A process that ends while it is
+  read is left out.
+  - All are counted, 5000 are listed. The read first goes over the whole of `/proc` with `status` and `stat`
+    alone, without a cap on the number and for at most 10 seconds (about 30 microseconds a process, measured on
+    this machine: 100000 processes in about 3 seconds), and counts the processes of each real uid. When it found
+    more than 5000, the 5000 with the most ticks go on to `cmdline` and `io` and the others stay counted: `/proc`
+    lists by pid, so a cut by place would drop the newest, which are the ones a flood of processes is made of.
+    The kernel's threads are in root's count.
+  - A process whose parent is the root service itself is left out before anything is counted, and
+    `stop_process` answers `missing` for one. It is the copy at work for an account (a backup, a restore, a file
+    operation); it is the panel's work and not the account's, and nobody means to end it from a list. The
+    account can still end it with a signal of its own, which milestone 5 counts on.
+  - Answers as a conversation: how many processes it counted and whether the 10 seconds ended the count; the
+    count per real uid for at most 2000 uids, those with the most first; then lines of at most 200 processes,
+    5000 at most: pid, start, uid, the user's name when it has one by the rule of 042, whether it is a panel
+    account, ticks, resident bytes, written bytes, the command cut and cleaned as 042 says.
+  - The real uid is the one that counts everywhere in this plan: it is the uid the kernel compares when a signal
+    is sent, so every process shown as an account's is one that account's copy may signal. A server's process
+    that only acts for an account (an FTP session, whose real uid stays root) is the server's.
+- `stop_process` (`username`, `pid`, `start`). Checks: a panel account; the two numbers by their rule; the
+  process's real uid is the account's, its start is `start` and its parent is not the root service (`missing`
+  otherwise). Then the
+  account-work copy, as the account: it takes the process with `os.FindProcess`, reads the start once more through
+  `/proc`, sends SIGTERM, looks every 200 milliseconds for up to 5 seconds whether the process is gone, and sends
+  SIGKILL when it is not. The signal is sent as the account, so the kernel itself refuses it for any process
+  that is not the account's; the root unit has no `CAP_KILL` and gets none. A signal the kernel refuses
+  answers `failed` ("This process could not be stopped."). Between the last look at the start and the signal a
+  pid could in theory pass to another process; the kernel would take the signal only if that one were the
+  account's own as well.
+- `read_database_status` (`sizes`, true or false). Milestone 6's client with these statements and no variable
+  part; names and the query come back as hexadecimal digits, as milestone 6's picture does:
+
+```
+SHOW GLOBAL STATUS WHERE Variable_name IN ('Threads_connected', 'Questions', 'Slow_queries', 'Uptime');
+SHOW GLOBAL VARIABLES WHERE Variable_name IN ('max_connections', 'long_query_time');
+SELECT 'query', ID, HEX(USER), HEX(COALESCE(DB, '')), TIME, HEX(LEFT(COALESCE(INFO, ''), 200))
+  FROM information_schema.PROCESSLIST WHERE COMMAND <> 'Sleep' AND ID <> CONNECTION_ID();
+SELECT 'size', HEX(s.SCHEMA_NAME), COUNT(t.TABLE_NAME), COALESCE(SUM(t.DATA_LENGTH + t.INDEX_LENGTH), 0)
+  FROM information_schema.SCHEMATA s LEFT JOIN information_schema.TABLES t ON t.TABLE_SCHEMA = s.SCHEMA_NAME
+  GROUP BY s.SCHEMA_NAME;
+```
+
+The last one only with `sizes`. A line that is not one of the six names with a number, or `query` or `size` with
+fields of digits and 0-9 and A-F, fails the operation. Answers the six figures, at most 200 queries and at most 2000
+sizes. Tried: the answers as written here, tabs between the fields (`Slow_queries 1`, `query 9 73686F70...
+73686F70... 2 53454C45...`, `size 73686F70636F5F73686F70 1 16384`).
+- `stop_database_query` (`id`, a whole number from 1 to 9223372036854775807). Runs the `query` statement
+  above; the ID must be among its rows with a user that passes milestone 6's name rule (`missing` otherwise).
+  Then `KILL QUERY <id>;` (tried: the statement ended with "Query execution was interrupted" and its
+  connection stayed; an ID that is not there exits 1 with "Unknown thread id").
+- `read_mail_queue` (no fields). Runs `/usr/sbin/exim4 -bpc` and `/usr/sbin/exim4 -bp` (20 seconds each;
+  4194304 bytes read at most). A message is a line of an age (digits and `m`, `h` or `d`), a size (digits, an
+  optional decimal and `K` or `M`), a number by its rule, a sender between `<` and `>` and optionally
+  `*** frozen ***`, then one indented line per recipient, then an empty line (seen: ` 0m   288
+  1xbrX5-0000000010w-0Xh5 <alice@panel.test>` and ` 0m  1.5K 1xbrX5-0000000011L-0lHE <> *** frozen ***`). For
+  each listed message it reads the last 4096 bytes of `/var/spool/exim4/msglog/<number>` (a regular file, no
+  link followed) and answers one code: `frozen_bounce` (frozen, and the log holds `*** Frozen (delivery error
+  message)`), `frozen`, `no_answer` (the last line with ` defer (` holds `Connection refused`, `Connection timed
+  out`, `Network is unreachable` or `No route to host`; seen: `anna@example.org R=out T=remote_smtp defer (111):
+  Connection refused`), `try_later` (it holds `SMTP error from remote mail server`), `waiting` (`retry time not
+  reached`), `not_tried` (no such line), `other`. Answers as a conversation: the count, then at most 2000
+  messages with at most 5 recipients each and their number.
+- `read_mail_log` (`inode`, `offset`, whole numbers from 0). Reads `/var/log/exim4/mainlog`, or first the rest of
+  `mainlog.1` when that file has the inode, from the offset, whole lines, 4194304 bytes at most; with inode 0 it
+  reads nothing and answers the file's end, and with an inode neither file has, or an offset past the file's end, it
+  reads `mainlog` from its start. Answers the new inode and offset, whether more is left, and three lists of at most
+  5000 each: arrivals of accounts (the message's number, the key milestone 10's reading gives the line, the number
+  of fields after the last `for`, 1000 at most), bounces (the number of a line whose field after the number is `**`;
+  seen: `1xbrX5-00000000118-0eD0 ** nobody@panel.test : Unrouteable address`), and failed sign-ins: a line that
+  holds ` authenticator failed for ` and after it `: 535 Incorrect authentication data`; its address stands between
+  the last `[` and the `]` directly before that colon; its name is what stands between ` (set_id=` after the colon
+  and the `)` that ends the line, kept only by the rule under Names (seen: `plain authenticator failed for H=(x)
+  [127.0.0.1]: 535 Incorrect authentication data (set_id=info@example.com)`, and with a typed name `x] A=y
+  (set_id=z) [9.9.9.9` the address still read 127.0.0.1, because what a client types comes after the colon; the
+  greeting name before it cannot hold a space or a colon, Exim refuses such a greeting: seen).
+- `send_queued_mail` (`ids`, 1 to 20, none twice). Checks: each by its rule, and each among the numbers `exim4 -bp`
+  lists at that moment (`missing` otherwise, and nothing is started). Runs `/usr/bin/systemctl start --no-block
+  server-panel-mail-send@<id>.service` for each. The delivery runs in that unit and not in the root service, whose
+  unit has no network: a try from there would fail and count against the receiver.
+- `remove_queued_mail` (`ids`, the same). The same checks. Runs `/usr/sbin/exim4 -Mrm` with the ids as
+  arguments (seen: "Message <id> has been removed", exit 0).
+- `write_mail_holds` (`usernames`, at most 10000, none twice). Checks: each a panel account. Writes
+  `/etc/exim4/server-panel/held` as milestone 7 writes its lookup files, with two lines per account, `<username>:
+  held` and `uid<uid>: held`, the uid from the system. No reload: Exim reads the file at each message (tried).
+- `read_sign_ins` (`service`, `ssh` or `mailboxes`; `since`, microseconds since 1970 as a whole number).
+  Runs `/usr/bin/journalctl --unit=<ssh.service or dovecot.service> --since=@<the seconds of since>
+  --output=json --output-fields=MESSAGE --no-pager --quiet --grep=<pattern>` (20 seconds, 4194304 bytes read at
+  most), the pattern one fixed argument per service. Each line of the answer is one JSON object; the message is
+  its `MESSAGE` when that is a string of at most 1000 bytes (anything else is skipped) and the moment its
+  `__REALTIME_TIMESTAMP`, microseconds as digits (tried with systemd 259 on this machine's journal: both fields
+  come as written here, and a pattern that begins with `^` matches from the message's first byte). Lines not
+  later than `since` are dropped. Answers at most 2000 failures, oldest first, each a moment, an address, a
+  number of tries and a name or none, whether there were more, and for `mailboxes` at most 2000 sign-ins that
+  succeeded, each a moment and a name. An address is one `netip.ParseAddr` takes; a line whose address it does
+  not take is skipped.
+  - `ssh`, pattern `^(Failed password for |Connection closed by |Disconnected from )`. A failure is a message
+    that ends in ` from <address> port <digits> ssh2` and begins `Failed password for `, the name between that
+    (and `invalid user `, when it follows) and the last ` from `; or one that begins `Connection closed by` or
+    `Disconnected from`, then ` authenticating user ` or ` invalid user `, and ends in ` <address> port <digits>
+    [preauth]`, unless a `Failed password` line of the same answer has the same address and port. Both are read
+    from the line's end, because the name is typed (seen on OpenSSH 10.2: `Failed password for invalid user no
+    such from 9.9.9.9 port 1 from 127.0.0.1 port 48422 ssh2` and `Connection closed by authenticating user
+    bobby 127.0.0.1 port 48424 [preauth]`, the second for a key that was refused).
+  - `mailboxes`, pattern `(auth failed, |logged in: user=)`. A failure is a message that holds `imap-login: ` or
+    `pop3-login: ` and `(auth failed, <digits> attempts in ` before its first `user=<`; the tries are the digits
+    (100 at most); the address stands between the last `, rip=` and the next `,`; the name between the first
+    `user=<` and the last `>, method=` (seen on Dovecot 2.4.2: `imap-login: Info: Login aborted: Logged out (auth
+    failed, 2 attempts in 10 secs) (auth_failed): user=<no such, rip=9.9.9.9, x>, method=PLAIN, rip=127.0.0.1,
+    lip=127.0.0.1, secured, session=<oaYWmFNisqJ/AAAB>`: the typed name comes before the server's own fields). A
+    sign-in that succeeded is a message that holds `imap-login: ` or `pop3-login: ` and whose text before its first
+    `user=<` ends in `Logged in: ` (what stands before the first `user=<` is the server's own, so a typed name
+    cannot make a failure read as a sign-in), the name up to the last `>, method=`, kept only by the rule under
+    Names (seen: `imap-login: Info: Logged in: user=<bobby>, method=PLAIN, rip=127.0.0.1, lip=127.0.0.1, mpid=2763,
+    secured, session=<uNON0VNiNsV/AAAB>`). A name that signed in passed Dovecot's own lookup, so it is a mailbox's;
+    `panel-web` still looks it up and drops one it does not know.
+- `read_disk_health` (no fields). Lists the names in `/sys/block` that are `sd` and one or two of a-z, or
+  `nvme`, one or two digits, `n` and one or two digits; 16 at most. For each: `/usr/bin/systemctl start
+  server-panel-smart@<name>.service` (30 seconds), then reads `/var/lib/server-panel-smart/<name>.json` (a
+  regular file, 1048576 bytes at most) as JSON. Answers per disk: the model (100 bytes, cleaned), the size, the
+  health word (`smart_status.passed`; a file without it leaves the disk out), the temperature, the hours
+  powered on, and the bad sectors (the raw value of the ATA attribute with id 5, or NVMe's `media_errors`).
+- Changed operations: `read_ftp_sign_in_failures` also answers the name, which is what stands between the first
+  `): USER ` and the last ` (Login failed): ` or `: no such user found from `, kept only by the rule under
+  Names. `read_file_systems` adds `itotal,iused` to `df`'s `--output` (seen with GNU df 9.7: the columns
+  "Inodes" and "IUsed"). `write_default_sites` puts one line before its first site, `LogFormat "%h %l %u %t
+  \"%r\" %>s %O \"%{Referer}i\" \"%{User-Agent}i\" %D" panel`, and `write_site` names `panel` where it named
+  `combined`. `write_mail_server` makes an empty `held` when there is none (a lookup in a file that is not there
+  would put every message off) and its template gains the statements below. `delete_user` takes the account's
+  two lines out of `held`.
+
+The statements added to milestone 7's Exim file, each directly before the `ratelimit` statement of the same
+sender (the first of `acl_check_rcpt`, its statement for signed-in senders, the one of `acl_check_not_smtp`):
+
+```
+  deny condition = ${if and{{eq{$sender_host_address}{}}{>={$originator_uid}{1000}}}}
+       condition = ${lookup{uid$originator_uid}lsearch{PANEL/held}{yes}{no}}
+       message = This account has sent its mail for today.
+  deny authenticated = *
+       condition = ${lookup{SIGNED_IN_USER}lsearch{PANEL/held}{yes}{no}}
+       message = This account has sent its mail for today.
+  deny condition = ${lookup{uid$originator_uid}lsearch{PANEL/held}{yes}{no}}
+       message = This account has sent its mail for today.
+```
+
+The units:
+
+- `server-panel-smart@.service`, new: `Type=oneshot`, `StandardOutput=truncate:/var/lib/server-panel-smart/%i.json`,
+  `StandardError=null`, `ProtectSystem=strict`, `ReadWritePaths=/var/lib/server-panel-smart`, `ProtectHome=yes`,
+  `PrivateNetwork=yes`, and `ExecStart=-/usr/sbin/smartctl --json=c --info --health --attributes /dev/%i`. The
+  `-` is there because `smartctl`'s exit status is a set of bits that is not 0 for a disk with a past error
+  (its man page: bit 3 "SMART status check returned DISK FAILING", bits 4 to 7 for attributes and logs); what
+  it found is in the JSON. Why a unit: the root unit has `PrivateDevices=yes` and keeps it.
+- `server-panel-mail-send@.service`, new: `Type=oneshot`, `ExecStart=/usr/sbin/exim4 -M %i`, no sandbox (it is
+  Exim delivering, as its own queue runner does).
+- `panel-root.service` and `panel-web.service` need no new line, by what milestones 3 to 10 tried under them;
+  stage 1 runs every program of this plan from the real units, and reads `/proc/stat`, `/proc/diskstats` and
+  `/sys/block` as `panel` under the web unit (milestone 10 took `ProcSubset=pid` away for `/proc/loadavg` and
+  the like; these are files of the same kind).
+
+### The install step
+
+`deploy/install-monitoring.sh`, run once as root after milestone 10's; the try-out image runs it too.
+
+- `apt-get install --yes --no-install-recommends smartmontools` (in 26.04's archive: 7.5-2), then `systemctl
+  disable --now smartmontools.service`: the package brings the daemon `smartd` and enables it; the panel wants
+  the reader `smartctl` only, and no monitoring software is to run. `linux-sysctl-defaults` is on a server
+  already (priority important); the script does not touch sysctl.
+- Makes `/var/lib/server-panel-smart` (root, 0700). Writes the two unit files and runs `systemctl daemon-reload`.
+- Writes `/etc/server-panel/web-status-path` with `/` and 32 hexadecimal digits from `/dev/urandom`, unless it
+  is there, and `/etc/apache2/conf-available/server-panel-status.conf` (0600), then `a2enconf
+  server-panel-status`:
+
+```
+LoadModule status_module /usr/lib/apache2/modules/mod_status.so
+ExtendedStatus Off
+Listen 127.0.0.1:81
+<VirtualHost 127.0.0.1:81>
+    ServerName status.invalid
+    CustomLog /dev/null common
+    <Location "/">
+        Require all denied
+    </Location>
+    <Location "<path>">
+        SetHandler server-status
+        Require local
+    </Location>
+</VirtualHost>
+```
+
+- Writes `/etc/mysql/mariadb.conf.d/90-server-panel.cnf` with the two lines `[mariadbd]` and `long_query_time =
+  2`, and restarts MariaDB when it is installed.
+- `apache2ctl configtest`, then `systemctl reload-or-restart apache2.service`, then `systemctl restart
+  panel-root.service panel-web.service`. The start-up runs write the sites with the new log format, the mail
+  file with its three statements and the empty `held`.
+- The README says: the status listener answers on 127.0.0.1 only and holds numbers of workers, no request; the
+  heartbeat needs a service outside that Chris or the admin chooses; and how to see whether the panel may ping
+  (`sysctl net.ipv4.ping_group_range`).
+
+### Code
+
+- New packages: `internal/monitorrules` (the rules under Names as pure functions: a process's two numbers, a
+  message's number, a kept sign-in name, the fields of a check and of a rule, the periods, the constants);
+  `internal/publicaddress` (milestone 2's fixed lists and its test of a dialled address, moved out of `notify`
+  unchanged, which uses it from here on); `internal/charts` (points to the numbers of an SVG, the 30 blocks, the
+  CSV); `internal/figures` (the look, the server's, the accounts', the sites' and the file systems' rows, the
+  log positions, the events, the hour rows, what is thrown away); `internal/processes` (the read kept 5 seconds,
+  the stop, the busy process); `internal/checks` (checks, the reach rule, the runner, runs and outages, the
+  user's mail); `internal/alerts` (rules, the seed, when an alert opens and closes, its events, who hears, the
+  brake, the bell's list, the heartbeat); `internal/mailqueue` (the queue, its two actions, what accounts sent,
+  the holds).
+- Grown: `internal/logparse` (pure functions from text to values: the first line of `/proc/stat`, a line of
+  `/proc/diskstats`, a process's `stat`, the last field of a site's log line, Apache's `?auto` answer, the database
+  client's answer, a queue listing, a message log's code, a bounce and a failed sign-in of Exim's log, a message of
+  the SSH server and of Dovecot, `smartctl`'s JSON, `df`'s two inode columns); `internal/rootapi` and
+  `internal/rootservice` (the operations); `internal/services` (outages, the starts by the panel);
+  `internal/firewall` (five services, the kept name, `panel_sign_ins`, the figures of 056); `internal/certificates`
+  (the one list of 057, "Renew selected"); `internal/mail` (a mailbox's last sign-in); `internal/signin` (tells
+  `cmd`'s function about a sign-in that succeeded); `internal/notify` (an alert's two forms through the existing
+  queue); `internal/settings` (`heartbeat_address`, `heartbeat_every`, `monitoring_since`, `security_update_since`);
+  `internal/web` (the pages, the bell in the frame, the home links and figures, the classes in `panel.css`, the
+  reload of a marked page in `panel.js`; the charts need no script); `cmd/panel-web` (wiring, the looks, the runner,
+  the heartbeat); `deploy/` (the script, the two units, the try-out image).
+- Dependencies point one way. `web` uses the feature packages. `alerts` knows no other feature: for each thing
+  a rule can watch, `cmd` hands it one function that answers the subjects and whether the condition holds for
+  each, so it imports neither `figures` nor `checks` nor `services`. `figures`, `checks`, `mailqueue` and
+  `processes` reach accounts, domains, a site's address and names, mail and messages through functions `cmd`
+  hands them. `checks` uses `publicaddress`; `rootservice` uses `rootapi`, `monitorrules`, `logparse` and the
+  earlier rule packages; `monitorrules`, `logparse`, `charts` and `publicaddress` use nothing of the panel.
+  Each feature package reaches the root service through an interface of its own. The clock, `/proc`, `/sys`,
+  the resolver, the dialer and the ICMP socket come in from `cmd`, so every rule above tests without a network.
+- Database, schema number 11, one transaction from 10. Figures are whole numbers: a share in hundredths of a
+  per cent, load in hundredths, time in milliseconds or microseconds as named. Tables, the figure tables
+  `WITHOUT ROWID` on their keys:
+  - `server_minutes` (moment; processor, disk wait, load, memory used, memory in all, swap used, swap in all,
+    disk bytes read, disk bytes written, network bytes received, network bytes sent, requests, errors, answer
+    microseconds, requests with a time, busy workers, idle workers, database connections, queries, slow queries,
+    mail waiting, mail frozen, mail sent, mail bounced, processes: the 25 figures) and `server_hours` (moment;
+    the average and the highest of each).
+  - `account_minutes` (username, moment, processor milliseconds, memory, processes, bytes written, PHP workers);
+    `account_days` (username, day, processor milliseconds, highest memory, bytes written, mail sent, mail
+    bounced); `site_days` (domain, day, requests, errors, bytes, answer microseconds, requests with a time,
+    minutes at the limit); `file_system_days` (mount point, day, used, size, inodes used, inodes);
+    `disk_health` (disk, model, size, good, temperature, hours, bad sectors, read).
+  - `log_positions` (log, inode, position: a site's log by its path, Exim's log, and for the two journal reads
+    the moment of the last line taken); `mail_arrivals` (message, username, moment); `events` (number, kind,
+    subject, username, value, began, ended).
+  - `checks` (number with AUTOINCREMENT, username and domain or neither, name, kind, scheme, host, port, path,
+    record type, expected answer, expected status, page text, seconds, every, failures for down, the
+    certificate tick, paused, made; and what the runner keeps: last start, failures in a row, down since, last
+    milliseconds, last failure, the certificate's end); `check_runs` (check, moment, milliseconds, failure);
+    `check_outages` (check, began, ended, the reason's code and its two numbers); `check_mail_off` (username).
+  - `alert_rules` (number, the seed's key or none, name, watch, comparison, value, minutes, severity, mail,
+    webhook, remind seconds, tell when over, on); `alerts` (number, rule, subject, title, severity, began,
+    ended, acknowledged by and at, muted until, last notified; a unique index on rule and subject where ended
+    is empty, so two looks cannot open the same alert twice; the subject is never NULL, and a rule without a
+    subject of its own, such as Load or Backup, stores the empty text, because SQLite's unique index takes two
+    NULLs for different: tried with SQLite 3.46.1, two open rows with a NULL subject went in and the second
+    with the empty text was refused); `alert_events` (alert, moment, kind, text).
+  - `service_outages` (unit, began, ended); `service_starts` (unit, moment); `panel_sign_ins` (moment, username,
+    second step).
+  - Changed: `sign_in_failures` gains `name` (empty unless kept) and `tries` (1, or the number a Dovecot line
+    names): one line of a log is one row. Every count of failures is the sum of `tries` where milestone 10
+    counted rows: the number that blocks, 056's figures, the rule "Failed sign-ins" and milestone 10's reason
+    "212 failed FTP sign-ins today". Milestone 10's cap of rows stands and is now a cap of 100000 lines, which
+    one address with Dovecot's lines of 100 tries can no longer fill a hundred times as fast. `mailboxes` gains
+    `last sign-in`.
+  - Rows of an account go with the account (ON DELETE CASCADE on `accounts (username)`), a domain's with the
+    domain, a check's with the check. An alert keeps its title when its rule's subject is gone.
+
+### Tests
+
+- Table tests for every rule in `monitorrules`, with the values that matter where each ends up: a pid of 0, 1,
+  4194305, `12 34`, `-5`, `1e3`; a start beyond 63 bits; a message's number in the old form, with `/`, `..`, a
+  space, a newline, 6-11-5; a sign-in name with a space, `<`, a newline, 65 bytes, and the names of the hostile
+  lines below; a check's host that is `127.0.0.1`, `[::1]`, `localhost`, `2130706433`, `0x7f.1`, the panel's own
+  name, a name with `_` or a trailing dot; a path with a space, `#`, a newline, CR LF and a second request line,
+  2001 bytes; a status of 99 and 600; every "Every" and "for at least" outside its list; a rule's watch with a
+  comparison it does not have.
+- `logparse`, each function against lines taken from the real programs (golden files under `testdata`) and
+  against the hostile ones tried for this plan: the SSH line with a user name `no such from 9.9.9.9 port 1`,
+  the Dovecot line with a user name `no such, rip=9.9.9.9, x`, Exim's line with `set_id=x] A=y (set_id=z)
+  [9.9.9.9`, an access-log line whose browser name is `x" 200 5 "a" "b" 999`; each must give the server's own
+  address and figure, never the typed one. A `stat` whose process name is `a) R 1 (b`; a queue listing with a
+  sender of 300 bytes and one with control bytes; `smartctl`'s JSON without `smart_status`, with a model of 500
+  bytes, cut off in the middle.
+- The reach rule, with a resolver and a dialer `cmd`'s tests hand in: a host that resolves to 127.0.0.1,
+  10.0.0.5, 169.254.169.254, `::1`, `::ffff:127.0.0.1`, the server's own public address, a public address
+  first and a private one at the second look-up (the dialled address is what counts), several addresses of
+  which one is private; a web server that answers 302 to `http://127.0.0.1/` (not followed, the run sees 302);
+  a user's check for another account's domain, for a name that is no site, with a port, with a host field in the
+  form; a user's check that is dialled to the site's stored address although the name resolves elsewhere; Ping
+  with a refused socket; a DNS check whose answer is a private address (compared, never dialled); "Test now"
+  under each of these.
+- The runner with a clock: due checks, 20 at a time, a check still running when it is due again, the skipped
+  count, a paused check, a suspended domain; down after exactly the set number of failures and up at the first
+  pass; the outage's two ends; uptime with and without outages; the 30 blocks at 299 and 300 seconds; a user's
+  mail at down and up and the sixth and seventh of a day; no alert from a user's check.
+- `charts`: golden SVG for a full series, an empty one, one with gaps, one point, all zero, a value at the
+  floor; no number outside the view box; the label's sentence; the CSV's lines for each period with a gap.
+- `figures` with a `/proc` and `/sys` of files: the first look (no growth yet), a counter that fell, a missing
+  file (empty figures, the look goes on), a disk and its device-mapper name (counted once); the log reader over
+  a rotation (the rest of `.1`, then the new file), a log that shrank, a log of more than 16 MiB, a line cut in
+  the middle at the file's end (kept for the next look); the hour row from 60 and from 7 minute rows; what the
+  count at 00:10 throws away at each age.
+- `processes`: processor share between two reads, a process that started after the first, a pid given out
+  again (another start), no read before; the busy process at 9 and at 10 looks; the 5 seconds of a kept read;
+  the sums per account; the PHP workers by the command's beginning, with a process an account named `php-fpm:
+  pool panel-other.example` itself (it counts for the account that runs it and for no pool but that account's
+  own domains).
+- `alerts` with a clock and handed-in conditions: opens after exactly "for at least", not with a missing
+  minute row, not twice (the index), closes at the first look without the condition, when the rule is switched
+  off and when the subject goes; each seeded rule's condition from rows; acknowledge and mute; reminders at
+  each pace; who hears, as a table of rule channel, admin channel, severity tick and "over" tick; a kept-out
+  admin hears nothing; the brake at 20 and 21; the 200th event; an alert's title with a check's name that holds
+  `<script>` (escaped on every page and in the bell).
+- `services`: a unit down at one look and back at the next (no alert), down at two (the alert), the third and
+  the fourth start within an hour, the start after the hour, a unit stopped by hand, `ssh` left out, a unit that
+  is not installed.
+- `mailqueue`: what an account sent from arrival lines, a bounce of a kept number and of an unknown one, the
+  list at 999, 1000 and 1001, the same list not sent twice, the empty list on a new day and at start; the
+  phrases of Why from each code.
+- `firewall`: a failure of each of the five services, the block at the number of Administrator settings on one
+  service and not across two, a name that is a mailbox (kept), an unknown one and a password-like one (not
+  kept), N tries of one Dovecot line; the median of 6 and of 7 days.
+- The root service, each operation against a `/proc` tree, a spool and logs of files and programs that record
+  their arguments: every field outside its rule answers `invalid` and starts nothing; `stop_process` for a pid
+  of another account, of root, with another start, for an account that is no panel account; `stop_database_query`
+  for an ID that is not listed and for one of user `root`; `send_queued_mail` and `remove_queued_mail` with an
+  id that is not in the queue (nothing runs for the others either); `write_mail_holds` with a name that is no
+  panel account; the argument lists and the statements as golden files; the `held` file's bytes; an answer of
+  5001 processes, 2001 messages, 17 disks; a second read of one kind (`busy`).
+- Added after the critic, by its numbers:
+  - 1: five page reads between two looks (the look's processor time is the whole minute's, and the busy
+    process still counts its 10 looks); a look that comes while a page's read runs (it waits and takes that
+    answer; no `busy`, no empty figure).
+  - 2: a `/proc` of 6000 processes of which 5500 are one account's with the highest pids and the fewest ticks
+    (the count per uid is whole, the 5000 listed are those with the most ticks, 042 names the account); a count
+    that the 10 seconds end.
+  - 3: an open alert through a missing minute row, an empty figure, a skipped look, a read that answers `busy`
+    and a restart of the panel (it stays open and nothing is sent), then a row that fails the comparison (it
+    closes).
+  - 4: two looks opening the alert of a rule without a subject (one row).
+  - 5: 20 reminders in an hour, then the opening of a critical alert (sent) and of a warning (not sent); the
+    21st critical opening.
+  - 6: failures of each of the five services from 127.0.0.1, `::1` and an address the server carries (stored
+    and counted, no block); the same number from another address (blocked for everything).
+  - 7: users' checks at 10 of the 20 and one account's at 2, each holding 30 seconds, while an Admin-level
+    check starts on time; a second "Test now" while one runs and the eleventh within 600 seconds.
+  - 8: the root service's own child with an account's uid (not in the read, not counted, `missing` at
+    `stop_process`).
+  - 9: the "Address" rule as a table: `https://x@shop.example.org/`, `https://shop.example.org@127.0.0.1/`,
+    `https://shop.example.org\@evil.example/`, `https://[::1]/`, `https://127.0.0.1/`, `https://2130706433/`,
+    a port of `0`, `65536`, `80:81` and `08080x`, `HTTPS://`, `//shop.example.org/`, `https:/shop.example.org`,
+    `https://shop.example.org?x`, a path with `#` and with `\`, a tab, 2049 bytes (each refused); for every
+    accepted address `net/url` finds the same host and port; a Port, a Ping and a DNS form with a Web page's
+    fields in the request (refused).
+  - 10 and 11: the look's reader on the two request lines tried above and on one with a doubled backslash
+    before a quote (the server's status and bytes); a line stamped 23:59:59 read by the look at 00:00 (it
+    counts for the day before); the look's bytes of a day against `read_bandwidth`'s for the same log (equal).
+  - 12: a heartbeat that fails in each way (the card and the log hold a fixed phrase, and no byte of the
+    address's path).
+  - 14: a unit that is `inactive` at the looks of the first 120 seconds after the start (no start, no outage,
+    no alert) and still at the next (started, an outage).
+  - 15: the panel down over the end of two hours (both hour rows written at the start, from the minutes
+    there are).
+  - 16: a Dovecot line of 100 tries (one row, 100 toward the block and the figures); 100000 rows of one try
+    and one more (the oldest goes).
+- Handlers, through `httptest`: every route of this plan at each level and without a session; a reseller asking 078
+  sees its own users and no figure of another's; a user's 092 holds no process of another uid, and its stop with
+  another account's pid is refused before the root service is asked; a user's check routes for a domain of another
+  account; an admin's edit of a user's check (refused), pause and delete (done); "Sign in as" named in Activity;
+  every POST from a foreign origin (milestone 1's refusal); `period`, `sort` and the filters with values outside
+  their lists; the bell present for an admin and absent for the others; 037's ticks; the notices; each page against
+  its drawing's texts, with the differences this plan names.
+- In the try-out container, by hand and recorded in "As built": a load made with `stress`-like shell loops
+  showing in 040 and 041; a PHP site with a slow page reaching its pool's limit; a stopped `proftpd` started
+  again three times and then left; a check of each kind going down and up; a check for a name that points at
+  127.0.0.1 and at the container's own address; an account sending past 1000; wrong passwords on SSH, IMAP and
+  SMTP ending in a block; a webhook and a mail for an alert that opens and one that closes; the heartbeat
+  against a listener outside the container.
+
+### Build order
+
+Each stage ends with `tools/go vet ./...` and `tools/go test -race ./...` passing: (1) the install script, the
+two units and the try-out image, and in it by hand, from the real `panel-root` and `panel-web` under their real
+units, every program and every read of this plan, with what the plan leaves to this stage (listed at the end of
+"Checked for this plan"); (2) `monitorrules`, `logparse`, `charts`, `publicaddress`; (3) the root service's
+operations with their golden files; (4) `figures` with the look, 040's charts, 041 and the CSV; (5) `processes`
+with 042, 092, the accounts' rows, 044 and 078; (6) the sites' rows with the log format, the status listener, 053
+and 054; (7) 043 with the disks; (8) `services` with 052 and the starts; (9) `mailqueue` with 055 and the daily
+limit; (10) the three new sign-in readers, the blocks, 056 and 113's column; (11) `checks` with 045 to 047 and
+093; (12) `alerts` with 048 to 051, the bell, 037, the heartbeat, 040's lines and 005; (13) 057; (14) the run in
+the container.
+
+### Rules of earlier milestones that change
+
+- Milestone 2: the bell, left to this milestone, is built, for admins. 037's three alert ticks act. The fixed
+  lists of addresses live in `publicaddress`; the webhook's behaviour does not change. The Activity phrases and
+  the notices of this plan join its tables. Its API gets nothing of this milestone.
+- Milestone 3: "the status module stays disabled" becomes: Ubuntu's `status.conf` stays disabled and no site
+  can show a status page; the module is loaded for one listener on 127.0.0.1 port 81 under a secret path, with
+  `ExtendedStatus Off`. A site's log gets one more field at its end; milestone 10's reader of those lines takes
+  its values from the front and is not touched, which stage 1 confirms against its parser. Port 81 is bound to
+  loopback only, so milestone 10's firewall needs no rule for it.
+- Milestone 7: its Exim file gains three statements and the lookup file `held`; an account is limited to 1000
+  recipients a day beside the 200 an hour of each sender. The brake on wrong mail passwords it left open is
+  milestone 10's block, fed by the two new readers. 113 gets its column "Last sign-in": the moment of the
+  mailbox's last sign-in that Dovecot logged ("Today 12:31", "3 December", "Never").
+- Milestone 8: 057 is built as it described; "Renew selected" is its job, started from one more place.
+- Milestone 9: the Backup rule reads `backup_runs`; nothing of it changes.
+- Milestone 10: `sign_in_failures` holds five services and a name, and `read_ftp_sign_in_failures` answers the
+  typed name under the rule of Names; a row has `tries` and every count of failures adds them up; the block
+  after failed sign-ins holds for all five and, FTP's included, is not made for a loopback address or one the
+  server carries; "a restart by the panel when one goes down" is built; `read_file_systems` answers inodes; the look
+  every 60 seconds, the hourly look and the count at 00:10 do this plan's work after their own, and a failure in
+  one part is logged and does not stop the next. Its messages and its settings stay as they are.
+
+### Choices where the drawings are silent
+
+All of these are Claude's, each the simplest thing found that makes the drawn page true; Chris can overrule any.
+
+- Where figures come from: `panel-web` reads `/proc`, the sites' logs and Apache's worker count itself; the root
+  service reads only what needs root (all processes, the queue, the mail log, the journal, MariaDB, the disks).
+- A process is an account's by its real uid. Processor time per account is sampled once a minute from the process
+  list, not accounted by the kernel, and so is low for short work.
+- Kept per minute for 7 days and per hour for 400 days holds for the server's figures; accounts and checks keep
+  their minutes for 24 hours and days for 400.
+- Charts start at zero with a floor for the top value; five periods with fixed point lengths; gaps where nothing
+  was measured.
+- Stop: only processes of panel accounts, SIGTERM then SIGKILL after 5 seconds, by a copy running as the account.
+  Admins stop any account's, users their own, resellers none.
+- Checks run from this server only. A user's check is a web page of its own site, dialled to the site's stored
+  address; an admin's other checks reach public addresses only. 100 admin checks, 5 per domain, 20 at a time.
+  "Test now" stores nothing. A user's check mails the account's own address and opens no alert.
+- A check's failure is shown as one of seven fixed phrases; no text of the asked server is kept.
+- Alerts belong to the server and are for admins; a seeded rule cannot be deleted; an alert closes at the first
+  look that sees its cause gone, and a look that could not see leaves it as it is; "Mute for a day" also
+  silences the message that it is over; 20 notifications an hour per admin and channel, and 20 more for the
+  openings of critical alerts.
+- The Load rule is seeded with the number of processors where the drawing says 4.
+- "Seen around the same time" means 10 minutes before and after, from other alerts and three kinds of event.
+- The panel starts a stopped unit at the look that sees it, up to 3 times in an hour, never `ssh` and never one
+  stopped by hand; "Restarted by panel" is a label, not a switch.
+- Apache's busy workers come from its status module on a loopback listener behind a secret path; request
+  figures come from the sites' logs with one more field.
+- A PHP pool's row counts its processes and the minutes it had all five; "times" and "slow requests" are not
+  counted.
+- A slow query is counted by MariaDB's own counter with `long_query_time = 2`; "Running now" is read for the
+  page and kept nowhere; only a panel database user's query can be stopped.
+- The 1000 mails a day are recipients, counted from Exim's log each minute and enforced by a lookup file Exim
+  reads; a bounce belongs to the account whose message it was.
+- Sign-in failures of SSH, mailboxes and sending are counted and blocked like FTP's; a typed name is kept only
+  when it is a name of this server; "Signed in today" is the panel's sign-ins; "A usual day" is a median.
+- "Grows a day" is the change over the last 7 days; "Full in" follows from it; Disk health is shown only for
+  disks that answer.
+- 044's time choice applies to processor time and disk writes; 078's month choice to bandwidth; "Near its
+  limits" is milestone 10's 75 % mark.
+- The bell shows the five newest alerts that are not resolved; the heartbeat is a GET under the webhook's
+  address rule.
+- 113's "Last sign-in", which milestone 7 gave to this milestone, is read from Dovecot's own line.
+
+### Left out
+
+Every drawn element of round 6 that is not built, with its reason, then the limits of what is built.
+
+- 042, the row menu on a process that is no panel account's. Stopping a process of the system from a web page
+  is the one thing here that could take the server down, and it would need the root service to signal as root.
+  A service is stopped by its unit on System / services info.
+- 049, "38 lines in the web server error log". `panel-web` cannot read Apache's error logs and a count of lines
+  says little; the errors the sites answered with, from their access logs, stand in its place.
+- 052, the rows `php8.4-fpm` and `php8.2-fpm`: milestone 3 installs one PHP, 8.5. And "Restarted by panel" as a
+  switch per service: the drawing shows a state, and the state already has a source (stopped by hand or not).
+- 053, the column "Slow requests today": PHP-FPM counts them only with its slow log on, which writes a trace of
+  the script for every slow request; milestone 3's pools do not set it. And "Reached its limit" as a number of
+  times: PHP-FPM logs it once per start (tried), so the minutes at the limit are shown.
+- 054, the column "Slow queries today" per database: MariaDB counts slow queries for the whole server; per
+  database needs its slow log, which holds the query texts of every account in a file. See Needs Chris.
+- 056, names in "Tried as" that are no account of this server: they are what attackers and mistyping people
+  send, passwords among them; they are counted, not kept.
+- 093, the text field for the mail address: milestone 7's rule is that the panel mails only addresses stored
+  for an account, so that it cannot be made to send mail to strangers.
+- 046 and 093 as drawn show no place the check runs from, and there is one: this server. A check says whether
+  the site answers from here. Whether the outside world reaches it (its DNS, its route) is what the heartbeat's
+  outside service and an admin's check of another kind can tell, not this.
+- Limits of what is built: work of processes that live shorter than a minute is counted low or not at all
+  (kernel accounting per account would need a cgroup per account, which milestone 3's one PHP-FPM service does
+  not give); memory per account counts shared pages more than once; requests no site took and the panel's own
+  are in no figure; time in which the panel did not run looks like time in which all was well, on every uptime
+  figure; the daily mail limit is as exact as a minute; a flood of processes is counted and named with its
+  account, not listed whole, and ended by suspending the account, not on Processes; people behind one shared
+  address share its block, so one device that keeps trying a wrong mail password shuts that address out of
+  everything, SSH and the panel included, for the hour; under failed sign-ins from very many addresses
+  milestone 10's 100000 rows hold less than 30 days, and "A usual day" is then left out; a DNS record check of
+  type A, AAAA or CNAME reads `/etc/hosts` before DNS; Ping is IPv4; a check does not follow redirects, sends
+  no header or body of its own and cannot sign in anywhere; one rule covers all checks (no rule per check) and
+  no rule watches a single account; alerts go to admins by mail and webhook only (no SMS, no chat product by
+  name); resellers and users get no alerts and no bell; nothing of this milestone is in the API; charts have
+  no hover, no zoom and no second line for comparison; only 041 has a CSV.
+
+### Needs Chris
+
+Nothing in this plan needs a Go dependency or a program from outside Ubuntu 26.04's archive. Three things are
+Chris's to rule on, and the plan stands without them:
+
+- smartmontools (7.5-2, in main). The task allowed it and the plan uses `smartctl` as a reader once an hour,
+  with the package's daemon `smartd` switched off. If Chris would rather not have the package, Disk health on
+  043 and the rule "Disk health" go, and nothing else changes. If Chris would rather have `smartd` run (it runs
+  self-tests and mails root), that is one line less in the install step.
+- The two slow logs. "Slow requests today" (053) needs PHP-FPM's `slowlog` and `request_slowlog_timeout` in
+  every pool; "Slow queries today" per database (054) needs MariaDB's `slow_query_log`. Both are settings of
+  installed programs, not new software, but both write what visitors' requests and accounts' queries contained
+  into files on the server. Claude left them off.
+- The heartbeat's receiver. The panel only calls an address; the service that notices a missing call (a
+  dead-man's switch such as a self-hosted Uptime Kuma or Healthchecks on another machine) is outside this
+  server by its nature and is Chris's or the admin's to choose.
+
+### Checked for this plan (2026-12-11)
+
+In six throw-away containers from `docker.io/library/ubuntu:26.04`, all removed afterwards, and by reading on
+this machine (Ubuntu 26.04, kernel 7.0, systemd 259); nothing was installed here. Versions: Exim 4.99.1-1ubuntu1.7,
+Dovecot 1:2.4.2+dfsg1-3ubuntu2.1, OpenSSH 1:10.2p1-2ubuntu3.8, smartmontools 7.5-2, Apache 2.4.66-2ubuntu2.10,
+PHP-FPM 8.5.4-0ubuntu1.8, MariaDB 1:11.8.6-5ubuntu0.1, GNU coreutils 9.7, Go 1.27.5.
+
+- Exim: `-bpc` prints the count; `-bp`'s lines and the frozen mark as quoted under `read_mail_queue`; a
+  message's number has the form 6-11-4; the log lines for an arrival of a local user (`<= alice@panel.test
+  U=alice P=local S=288 for anna@example.org carla@example.org`), a deferral (`== ... defer (111): Connection
+  refused`), a given-up address (`**`) and the per-message log under `/var/spool/exim4/msglog` with its `***
+  Frozen (delivery error message)`; `-M` exits 0, `-Mrm` prints "Message <id> has been removed" and an unknown
+  number exits 1. The three `held` statements as written above, with a lookup file read at each message, for a
+  script's uid, for `sendmail -bs`, for a signed-in mailbox of a held and of another account. The failed
+  sign-in line, in `mainlog` and `rejectlog` alike, with a hostile typed name; a greeting with a space or a
+  colon is refused by Exim before it can sign in.
+- Dovecot 2.4.2 with `log_path` to a file: the line of failed sign-ins is written when the connection ends,
+  once, with the number of tries and the last name tried, the client's text before the server's own `rip=`; the
+  line of a sign-in that succeeded.
+- OpenSSH 10.2 with `-E`: the lines for a wrong password, an unknown user, a refused key (only "Connection
+  closed by authenticating user ... [preauth]") and a right password; a user name with spaces stands in the
+  line as typed, before the server's own ` from <address> port <n>`.
+- smartmontools: `smartctl --scan --json` and `--json=c --info --health --attributes` exist and answer JSON
+  with `exit_status` also where no disk is; the man page's bits of the exit status; the package ships
+  `smartmontools.service` running `smartd`, with `ConditionVirtualization=no`. systemd's `StandardOutput=truncate:`
+  is in `systemd.exec(5)` here.
+- Ping: `linux-sysctl-defaults` sets `net.ipv4.ping_group_range = 0 2147483647`; a program of the standard
+  library alone (a datagram ICMP socket through `syscall`, `net.FilePacketConn`) got its echo from 127.0.0.1
+  and ran into its deadline for 192.0.2.1. `os.FindProcess` and signal 0 for a pid that exists and one that
+  does not.
+- Apache: the log format with `%D` last, and a browser name with quotes written as `\"`; `MaxRequestWorkers
+  150` in `mods-available/mpm_event.conf`; the status listener as written under The install step, with what it
+  answered and refused.
+- PHP-FPM: a worker's command line is `php-fpm: pool <pool's name>`; with `pm = ondemand` and a limit of 1,
+  three requests of 3 seconds took 3, 6 and 9 seconds, and the line about `max_children` was written once.
+- MariaDB: the statements of `read_database_status` and their answers; `max_connections` 151 and
+  `long_query_time` 10 as shipped; the file with `long_query_time = 2` holds after a restart; `Slow_queries`
+  counts with the slow log off; `KILL QUERY` ends the statement and an unknown ID exits 1.
+- This machine: the first line of `/proc/stat` has ten figures; `/proc/diskstats`, `/sys/block` (only real disks
+  have `device`), `/proc/<pid>/stat`, `status` and `io`, `getconf CLK_TCK` 100; `df --output=...,itotal,iused`;
+  `journalctl --output=json --output-fields=MESSAGE --grep=` with its two fields, an anchored pattern and the man
+  page's rule that an all-lowercase pattern ignores case; `systemctl start --no-block`.
+- The cost of the tables, as written under "What the stored figures cost".
+- Not checked, and stage 1's to do before anything is built on it: `smartctl`'s JSON for a real disk (no
+  machine with one was at hand: the names `smart_status.passed`, `model_name`, `user_capacity`, `temperature`,
+  `power_on_time`, `ata_smart_attributes` and `nvme_smart_health_information_log.media_errors` are in the
+  program, their places in the answer were not seen); the SSH server's and Dovecot's lines as the journal
+  carries them under their units, and that `--unit=dovecot.service` holds the login processes' lines; Exim's
+  message-log words for an answer "try later" and for "retry time not reached"; the real uid of a PHP-FPM
+  worker and of a Dovecot process; Ping, `/proc/stat`, `/proc/diskstats` and `/sys/block` as `panel` under
+  `panel-web.service`; every process's `status`, `stat`, `cmdline` and `io` as root under `panel-root.service`;
+  the two template units started from that unit; a signal sent by the account-work copy; the `held` statements
+  inside milestone 7's whole file; the status listener beside milestone 3's and 8's site files; milestone 10's
+  log reader on a line with the new last field.
+
+### Changed after the critic (2026-12-10)
+
+One critic went over this plan. Each of its sixteen findings was checked on 2026-12-11 against the plan, the
+drawings' sources (`site_checks.py` for 047), the earlier plans and the code, and those about a program by
+trying: Apache 2.4.66 in a throw-away container from `docker.io/library/ubuntu:26.04` (removed), SQLite 3.46.1
+through Python, the project's Go 1.27.5 for the resolver, and `/proc` of this machine for what a read costs.
+What was tried stands where the plan changed. Nothing here changes a decision of Chris's.
+
+Changed:
+
+- 1, page reads between looks: confirmed. The look and the pages each compare with their own earlier answer,
+  so the accounts' processor time and the busy process count whole minutes; `processes` asks one read at a
+  time, so the look does not meet `busy` through a page.
+- 2, a flood of processes: confirmed by the plans' text (no order for the cut; no plan limits how many
+  processes an account's cron jobs and scripts start). `read_processes` counts every process per uid, lists the
+  5000 with the most ticks, and
+  042 names who runs the most. The account's number of processes is the count. Not built: a button that ends
+  all of an account's processes; suspending the account does that already.
+- 3, a missing row closes alerts: confirmed. A condition holds, is gone or is not known; only "gone" closes.
+- 4, two NULL subjects: confirmed by trying. The subject is never NULL.
+- 5, the brake and severity: confirmed. The openings of critical alerts have a count of their own; that a
+  restart empties the counts is written down.
+- 6, blocks of own addresses: in part. The firewall lets `lo` through before the blocks (milestone 10's
+  file), so such a block cuts nothing, but its row would stand: the block after failed sign-ins skips
+  loopback and carried addresses. The count is per service, the block for everything. The shared address is
+  listed as a limit.
+- 7, users' checks before admins': confirmed. Admin-level checks first, users' at most 10 of the 20, one
+  account's at most 2; "Test now" one at a moment and 10 in 600 seconds per account.
+- 8, stopping the root service's copy: in part. Milestone 5 already counts on the account ending that copy
+  itself, so no new harm; but it is not the account's work and not meant to be stopped from a list, so
+  children of the root service are left out of the read and refused by `stop_process`.
+- 9, 047's "Address": confirmed. The rule that takes it apart is under Names, the fields of the other kinds
+  under Site checks, and the route has `?kind=`.
+- 10, the same lines read twice: in part. One function reads a web visit for both, and the look counts a line
+  for the day of its own moment, so the two figures agree.
+- 11, a forged request line: tried, Apache writes a `"` of the request as `\"`; the lines seen are quoted and
+  are tests. With 10's one function the status and the bytes are read by milestone 10's quote rule.
+- 12, the heartbeat's address in errors: confirmed for Go's error text. Fixed phrases on the card and in the
+  log.
+- 13, `/etc/hosts` in DNS checks: confirmed by trying. The plan now says for which types it holds, and lists
+  it as a limit.
+- 14, no grace after a start: taken as reasoned. 120 seconds without starts, outages and the service alert.
+- 15, hour rows: missed hours are made up from the minutes that are kept; the lag of up to 59 minutes is
+  stated.
+- 16, the cap of sign-in rows: confirmed. One row per line with `tries`; counts add them up.
+- Tests: a point for each but 13.
+
+Turned down:
+
+- 6, skipping private ranges: a neighbour in a private network guesses passwords like anybody, and milestone
+  10's blocks make no such exception.
+- 10, one stored byte count: milestone 10 writes a day's `bandwidth_days` once, after the day ended, and its
+  plan left "Bandwidth today" to this milestone. `site_days` keeps its bytes, shown as "Bandwidth today" on
+  053 alone.
+- 13, a resolver of the panel's own: the fix the critic names (`PreferGo` with an own `Dial`) still answers
+  from `/etc/hosts` (tried). Asking the resolvers alone needs code that reads DNS messages: a new dependency
+  (`golang.org/x/net/dns/dnsmessage`), or a hand-written reader of answers from strangers, for a check only
+  admins make.
+- 5, keeping the counts over a restart: a table for a brake that a restart can only loosen.
 
 ## Open
 
