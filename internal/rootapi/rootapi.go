@@ -53,6 +53,9 @@ const (
 	RemoveErrorPage       Operation = "remove_error_page"
 	ListFolders           Operation = "list_folders"
 	WriteLogRotation      Operation = "write_log_rotation"
+	WriteZones            Operation = "write_zones"
+	RemoveZones           Operation = "remove_zones"
+	ReloadNameServer      Operation = "reload_name_server"
 )
 
 // Request is one line of JSON from the web part. Fields holds the fields of that one operation

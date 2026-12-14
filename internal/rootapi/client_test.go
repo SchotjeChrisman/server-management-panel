@@ -131,6 +131,19 @@ func TestClientSendsOneRequestLine(t *testing.T) {
 			changing(func(client Client) ([]string, error) { return client.WriteLogRotation(ctx, LogRotationFields{Keep: 3}) }),
 			`{"keep":3}`,
 		},
+		{
+			WriteZones,
+			changing(func(client Client) ([]string, error) {
+				return client.WriteZones(ctx, ZonesFields{
+					Username: "alice1", Domain: "example.org", Pointers: []string{"example.net"}, Serial: 1765400000,
+					Records: []ZoneRecord{{Name: "", Type: "MX", Value: "mail.example.org", Priority: 10}},
+				})
+			}),
+			`{"username":"alice1","domain":"example.org","pointers":["example.net"],"serial":1765400000,` +
+				`"records":[{"name":"","type":"MX","value":"mail.example.org","priority":10}]}`,
+		},
+		{RemoveZones, changing(func(client Client) ([]string, error) { return client.RemoveZones(ctx, inDomain) }), inDomainJSON},
+		{ReloadNameServer, changing(func(client Client) ([]string, error) { return client.ReloadNameServer(ctx) }), `{}`},
 		{ReadErrorPages, func(client Client) error { _, err := client.ReadErrorPages(ctx, inDomain); return err }, inDomainJSON},
 		{ReadErrorPage, func(client Client) error { _, err := client.ReadErrorPage(ctx, page); return err }, pageJSON},
 		{

@@ -116,3 +116,22 @@ func (client Client) ListFolders(ctx context.Context, fields FolderFields) (Fold
 func (client Client) WriteLogRotation(ctx context.Context, fields LogRotationFields) ([]string, error) {
 	return client.change(ctx, WriteLogRotation, fields)
 }
+
+// WriteZones writes the zone files of a domain and its pointers and removes those of pointers that
+// are gone. They take effect with ReloadNameServer.
+func (client Client) WriteZones(ctx context.Context, fields ZonesFields) ([]string, error) {
+	return client.change(ctx, WriteZones, fields)
+}
+
+// RemoveZones removes the zone files of a domain and its pointers. It takes effect with
+// ReloadNameServer.
+func (client Client) RemoveZones(ctx context.Context, fields DomainFields) ([]string, error) {
+	return client.change(ctx, RemoveZones, fields)
+}
+
+// ReloadNameServer lists the zones anew, tests the name server's configuration with every zone
+// loaded and reloads the name server. When the test fails every file written since the last
+// reload is put back and the error is a refusal.
+func (client Client) ReloadNameServer(ctx context.Context) ([]string, error) {
+	return client.change(ctx, ReloadNameServer, NoFields{})
+}

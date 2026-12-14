@@ -8,8 +8,8 @@ type UserFields struct {
 	Username string `json:"username"`
 }
 
-// DomainFields are the fields of make_site_folders, remove_site_folders, remove_site and
-// read_error_pages: a domain and the account it belongs to.
+// DomainFields are the fields of make_site_folders, remove_site_folders, remove_site,
+// read_error_pages and remove_zones: a domain and the account it belongs to.
 type DomainFields struct {
 	Username string `json:"username"`
 	Domain   string `json:"domain"`
@@ -141,5 +141,25 @@ type LogRotationFields struct {
 	Keep int `json:"keep"`
 }
 
-// NoFields are the fields of reload_php and reload_web_server.
+// ZonesFields are the fields of write_zones: every record of a domain, which the zone of the
+// domain and the zone of each of its pointers hold under their own name.
+type ZonesFields struct {
+	Username string       `json:"username"`
+	Domain   string       `json:"domain"`
+	Pointers []string     `json:"pointers"`
+	Serial   int64        `json:"serial"`
+	Records  []ZoneRecord `json:"records"`
+}
+
+// ZoneRecord is a record as package dnsrules keeps it: Name is the part before the zone's name,
+// "" for the zone itself; Value is the address, the target without its period or the text;
+// Priority is that of an MX record and 0 for every other type.
+type ZoneRecord struct {
+	Name     string `json:"name"`
+	Type     string `json:"type"`
+	Value    string `json:"value"`
+	Priority int    `json:"priority"`
+}
+
+// NoFields are the fields of reload_php, reload_web_server and reload_name_server.
 type NoFields struct{}

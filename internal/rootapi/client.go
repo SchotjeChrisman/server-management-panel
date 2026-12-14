@@ -60,7 +60,7 @@ func read[Result any](ctx context.Context, client Client, operation Operation, f
 
 // ask returns the root service's answer, also beside a *RefusedError: a refusal has output too.
 func (client Client) ask(ctx context.Context, operation Operation, fields any) (Answer, error) {
-	rawFields, err := json.Marshal(fields)
+	line, err := requestLine(operation, fields)
 	if err != nil {
 		return Answer{}, err
 	}
@@ -76,7 +76,7 @@ func (client Client) ask(ctx context.Context, operation Operation, fields any) (
 	stopWatching := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stopWatching()
 
-	answer, err := exchange(conn, Request{Operation: operation, Fields: rawFields})
+	answer, err := exchange(conn, line)
 	if err != nil && ctx.Err() != nil {
 		return Answer{}, ctx.Err()
 	}
@@ -96,16 +96,32 @@ func (client Client) wait() time.Duration {
 	return AnswerWait
 }
 
-// exchange sends the request as one line and reads the one line the root service answers with.
-func exchange(conn net.Conn, request Request) (Answer, error) {
-	var answer Answer
-	line, err := json.Marshal(request)
+// RequestBytes is how many bytes the request for an operation with these fields is on the
+// socket, its newline included, which is what MaxRequestBytes bounds.
+func RequestBytes(operation Operation, fields any) (int, error) {
+	line, err := requestLine(operation, fields)
+	return len(line), err
+}
+
+// requestLine is the request as it is sent: one line of JSON with its newline.
+func requestLine(operation Operation, fields any) ([]byte, error) {
+	rawFields, err := json.Marshal(fields)
 	if err != nil {
-		return answer, err
+		return nil, err
 	}
+	line, err := json.Marshal(Request{Operation: operation, Fields: rawFields})
+	if err != nil {
+		return nil, err
+	}
+	return append(line, '\n'), nil
+}
+
+// exchange sends the request line and reads the one line the root service answers with.
+func exchange(conn net.Conn, line []byte) (Answer, error) {
+	var answer Answer
 	// A root service that refuses the caller answers and closes without reading the request.
 	// The write then fails, but the answer is still there to read and says why.
-	_, writeErr := conn.Write(append(line, '\n'))
+	_, writeErr := conn.Write(line)
 	answerLine, err := bufio.NewReader(io.LimitReader(conn, MaxAnswerBytes)).ReadBytes('\n')
 	if err != nil {
 		return answer, errors.Join(writeErr, err)
