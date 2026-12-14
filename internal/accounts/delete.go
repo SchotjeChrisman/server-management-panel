@@ -13,15 +13,8 @@ func (service *Service) Delete(ctx context.Context, actor Account, level Level, 
 	service.changes.Lock()
 	defer service.changes.Unlock()
 
-	targets, err := service.targets(ctx, actor, level, ActionDelete, usernames)
+	plan, err := service.deletable(ctx, actor, level, usernames)
 	if err != nil {
-		return err
-	}
-	plan, err := service.deletionPlan(ctx, targets)
-	if err != nil {
-		return err
-	}
-	if err := service.checkAdminRemainsWithout(ctx, plan); err != nil {
 		return err
 	}
 	for _, account := range plan {
@@ -30,6 +23,29 @@ func (service *Service) Delete(ctx context.Context, actor Account, level Level, 
 		}
 	}
 	return nil
+}
+
+// ToDelete returns every account that Delete would remove for these ticked rows, the users of a
+// reseller before the reseller, after the checks of Delete and without changing anything. The
+// list asks its question about them before it deletes.
+func (service *Service) ToDelete(ctx context.Context, actor Account, level Level, usernames []string) ([]Account, error) {
+	return service.deletable(ctx, actor, level, usernames)
+}
+
+// deletable returns the accounts to delete for these names, in order, or why none is deleted.
+func (service *Service) deletable(ctx context.Context, actor Account, level Level, usernames []string) ([]Account, error) {
+	targets, err := service.targets(ctx, actor, level, ActionDelete, usernames)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := service.deletionPlan(ctx, targets)
+	if err != nil {
+		return nil, err
+	}
+	if err := service.checkAdminRemainsWithout(ctx, plan); err != nil {
+		return nil, err
+	}
+	return plan, nil
 }
 
 // deletionPlan returns every account to delete in order: the users of a reseller before the reseller.
@@ -115,10 +131,11 @@ func (service *Service) ClearNotFinished(ctx context.Context) (cleared []string,
 	return cleared, nil
 }
 
-// deleteOne ends the account's sessions, marks the account not finished, asks the root service to
-// remove the system user and removes the row after it. Each step can be repeated when a later one
-// failed. The mark comes first so that a panel that stops before the row is gone clears the account
-// away at its next start, instead of keeping an account without a system user.
+// deleteOne ends the account's sessions, marks the account not finished, has the rest of the panel
+// let go of it, asks the root service to remove the system user and removes the row after it. Each
+// step can be repeated when a later one failed. The mark comes first so that a panel that stops
+// before the row is gone clears the account away at its next start, instead of keeping an account
+// without a system user.
 func (service *Service) deleteOne(ctx context.Context, account Account) error {
 	if err := service.store.endSessions(ctx, account.Username, service.now()); err != nil {
 		return err
@@ -126,17 +143,34 @@ func (service *Service) deleteOne(ctx context.Context, account Account) error {
 	if err := service.store.markNotFinished(ctx, account.Username); err != nil {
 		return err
 	}
+	if service.beforeDelete != nil {
+		if err := service.beforeDelete(ctx, account.Username); err != nil {
+			// The system user is untouched, so the account is what it was again and keeps its
+			// sign-in, whatever of its sites and addresses is gone by now.
+			err = fmt.Errorf("let go of what the account %s has: %w", account.Username, err)
+			return errors.Join(err, service.putMarkBack(ctx, account))
+		}
+	}
 	waiting, stopWaiting := forRootService(ctx)
 	defer stopWaiting()
 	if err := service.systemUsers.DeleteUser(waiting, account.Username); err != nil {
 		err = fmt.Errorf("delete the system user %s: %w", account.Username, err)
 		// A refusal leaves the system user as it was, so the account is what it was again. Without
 		// an answer nobody knows, and the mark stays until the delete is repeated or the panel starts.
-		if isRefusal(err) && !account.NotFinished {
-			return errors.Join(err, service.store.markFinished(context.WithoutCancel(ctx), account.Username))
+		if isRefusal(err) {
+			return errors.Join(err, service.putMarkBack(ctx, account))
 		}
 		return err
 	}
 	// The system user is gone, so the row goes too even when the browser has gone away meanwhile.
 	return service.store.deleteAccount(context.WithoutCancel(ctx), account.Username)
+}
+
+// putMarkBack clears the not finished mark of an account whose delete stopped before its system
+// user was touched, unless the account had the mark before the delete began.
+func (service *Service) putMarkBack(ctx context.Context, account Account) error {
+	if account.NotFinished {
+		return nil
+	}
+	return service.store.markFinished(context.WithoutCancel(ctx), account.Username)
 }

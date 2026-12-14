@@ -72,8 +72,8 @@ func TestUpgradeSchemaFromAMilestoneOneFile(t *testing.T) {
 	if err := UpgradeSchema(ctx, database, sessionsAnew, settingsTable); err != nil {
 		t.Fatal(err)
 	}
-	if version := userVersion(t, database); version != SchemaVersion {
-		t.Errorf("the file reads version %d, want %d", version, SchemaVersion)
+	if version := userVersion(t, database); version != milestoneTwoVersion {
+		t.Errorf("the file reads version %d, want %d", version, milestoneTwoVersion)
 	}
 	if count := countRows(t, database, "sessions"); count != 0 {
 		t.Errorf("%d sessions of milestone 1 are left", count)
@@ -119,8 +119,8 @@ func TestUpgradeSchemaBrokenOffLeavesTheFileAsItWas(t *testing.T) {
 	if err := UpgradeSchema(ctx, database, sessionsAnew, settingsTable); err != nil {
 		t.Fatal(err)
 	}
-	if version := userVersion(t, database); version != SchemaVersion {
-		t.Errorf("the file reads version %d, want %d", version, SchemaVersion)
+	if version := userVersion(t, database); version != milestoneTwoVersion {
+		t.Errorf("the file reads version %d, want %d", version, milestoneTwoVersion)
 	}
 	if count := countRows(t, database, "sessions"); count != 0 || !hasTable(t, database, "settings") {
 		t.Errorf("the second try left %d old sessions, and has the new table: %v", count, hasTable(t, database, "settings"))
@@ -139,7 +139,53 @@ func TestUpgradeSchemaOfANewFile(t *testing.T) {
 	if err := UpgradeSchema(context.Background(), database, sessionsAnew, settingsTable); err != nil {
 		t.Fatal(err)
 	}
-	if version := userVersion(t, database); version != SchemaVersion || !hasTable(t, database, "sessions") || !hasTable(t, database, "settings") {
+	if version := userVersion(t, database); version != milestoneTwoVersion || !hasTable(t, database, "sessions") || !hasTable(t, database, "settings") {
 		t.Errorf("a new file reads version %d and lacks a table", version)
+	}
+}
+
+// The step of a later milestone runs on a file of the milestone before it, once.
+func TestUpgradeSchemaToTheNextMilestone(t *testing.T) {
+	ctx := context.Background()
+	database, _ := newMilestoneOneFile(t)
+	const domainsTable = "CREATE TABLE domains (name TEXT PRIMARY KEY) STRICT; INSERT INTO domains VALUES ('example.com');"
+
+	if err := UpgradeSchema(ctx, database, sessionsAnew, settingsTable); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpgradeSchemaTo(ctx, database, SchemaVersion, domainsTable); err != nil {
+		t.Fatal(err)
+	}
+	if version := userVersion(t, database); version != SchemaVersion || countRows(t, database, "domains") != 1 {
+		t.Fatalf("the file reads version %d, want %d and the new table", version, SchemaVersion)
+	}
+
+	// At the next start both steps find their work done: the first would empty a table, the
+	// second would fail on the table that is there.
+	if _, err := database.Exec("INSERT INTO sessions (token_hash, kept) VALUES ('another hash', 1)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpgradeSchema(ctx, database, sessionsAnew, settingsTable); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpgradeSchemaTo(ctx, database, SchemaVersion, domainsTable); err != nil {
+		t.Fatalf("the step on a file that is up to date: %v", err)
+	}
+	if version := userVersion(t, database); version != SchemaVersion || countRows(t, database, "sessions") != 1 {
+		t.Errorf("a second start changed the file: version %d, %d sessions", version, countRows(t, database, "sessions"))
+	}
+}
+
+func TestUpgradeSchemaToBrokenOffLeavesTheFileAsItWas(t *testing.T) {
+	ctx := context.Background()
+	database, _ := newMilestoneOneFile(t)
+	if err := UpgradeSchema(ctx, database, sessionsAnew, settingsTable); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpgradeSchemaTo(ctx, database, SchemaVersion, "CREATE TABLE domains (name TEXT PRIMARY KEY) STRICT;", brokenStatement); err == nil {
+		t.Fatal("a step with a broken statement reported no error")
+	}
+	if version := userVersion(t, database); version != milestoneTwoVersion || hasTable(t, database, "domains") {
+		t.Errorf("the file reads version %d after a step that broke off, and has its table: %v", version, hasTable(t, database, "domains"))
 	}
 }

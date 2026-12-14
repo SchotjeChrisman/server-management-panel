@@ -93,6 +93,12 @@ func (store *Store) accountsCreatedBy(ctx context.Context, creator string) ([]Ac
 	return store.accountsWhere(ctx, "creator = ? AND username <> creator", creator)
 }
 
+// UsersOf returns the users an account created: the accounts that are kept out with it while
+// it is suspended, and whose domains count against its limits.
+func (store *Store) UsersOf(ctx context.Context, creator string) ([]Account, error) {
+	return store.accountsWhere(ctx, "creator = ? AND role = ?", creator, string(RoleUser))
+}
+
 // accountsHeldBy returns the accounts that keep this one from being deleted on its own:
 // the ones it created and the ones that name one of its packages.
 func (store *Store) accountsHeldBy(ctx context.Context, username string) ([]Account, error) {
@@ -215,6 +221,10 @@ func (store *Store) setSuspended(ctx context.Context, username string, suspended
 
 func (store *Store) setPasswordHash(ctx context.Context, username, hash string, moment time.Time) error {
 	return store.changeAccount(ctx, username, "password_hash = ?, "+endSessions, hash, moment.UnixNano())
+}
+
+func (store *Store) setEmail(ctx context.Context, username, email string) error {
+	return store.changeAccount(ctx, username, "email = ?", email)
 }
 
 func (store *Store) setLimits(ctx context.Context, username string, limits Limits, packageOwner, packageName string) error {

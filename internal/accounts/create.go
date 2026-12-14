@@ -55,21 +55,9 @@ func (service *Service) create(ctx context.Context, actor Account, level Level, 
 	service.changes.Lock()
 	defer service.changes.Unlock()
 
-	if !MayCreate(actor, level, role) {
-		return Account{}, ErrNotAllowed
-	}
-	if err := service.checkNewAccount(ctx, form); err != nil {
+	account, err := service.checkedNewAccount(ctx, actor, level, role, form)
+	if err != nil {
 		return Account{}, err
-	}
-	account := service.newAccount(form, role, actor.Username)
-	if role == RoleAdmin {
-		account.Limits = UnlimitedLimits()
-	} else {
-		pkg, err := service.packageToGive(ctx, actor, role, form.PackageName)
-		if err != nil {
-			return Account{}, err
-		}
-		account.Limits, account.PackageOwner, account.PackageName = pkg.Limits, pkg.Owner, pkg.Name
 	}
 	hash, err := passwords.Hash(form.Password)
 	if err != nil {
@@ -82,13 +70,44 @@ func (service *Service) create(ctx context.Context, actor Account, level Level, 
 	return service.finish(ctx, account)
 }
 
+// CheckNew says whether a create form for an account of this role would be taken as it stands,
+// and returns the limits the new account would get. Nothing is created. The create forms that
+// also make a domain check the domain and the address against these limits before anything is
+// made.
+func (service *Service) CheckNew(ctx context.Context, actor Account, level Level, role Role, form NewAccount) (Limits, error) {
+	account, err := service.checkedNewAccount(ctx, actor, level, role, form)
+	return account.Limits, err
+}
+
+// checkedNewAccount runs every check of a create form and returns the account it describes,
+// marked not finished and still without its password hash.
+func (service *Service) checkedNewAccount(ctx context.Context, actor Account, level Level, role Role, form NewAccount) (Account, error) {
+	if !MayCreate(actor, level, role) {
+		return Account{}, ErrNotAllowed
+	}
+	if err := service.checkNewAccount(ctx, form); err != nil {
+		return Account{}, err
+	}
+	account := service.newAccount(form, role, actor.Username)
+	if role == RoleAdmin {
+		account.Limits = UnlimitedLimits()
+		return account, nil
+	}
+	pkg, err := service.packageToGive(ctx, actor, role, form.PackageName)
+	if err != nil {
+		return Account{}, err
+	}
+	account.Limits, account.PackageOwner, account.PackageName = pkg.Limits, pkg.Owner, pkg.Name
+	return account, nil
+}
+
 // checkNewAccount checks the fields every create form has.
 func (service *Service) checkNewAccount(ctx context.Context, form NewAccount) error {
 	if err := service.checkUsername(form.Username); err != nil {
 		return &FieldError{Field: FieldUsername, Message: err.Error()}
 	}
-	if !IsEmailAddress(form.Email) {
-		return &FieldError{Field: FieldEmail, Message: "Give an e-mail address, such as name@example.com."}
+	if err := checkEmail(form.Email); err != nil {
+		return err
 	}
 	if err := passwords.Check(form.Password); err != nil {
 		return &FieldError{Field: FieldPassword, Message: err.Error()}
@@ -115,6 +134,14 @@ func (service *Service) newAccount(form NewAccount, role Role, creator string) A
 		// A session of an earlier account of the same name began before this moment and so does not count.
 		SessionsCountFrom: service.now(),
 	}
+}
+
+// checkEmail refuses, at its field, what is no e-mail address.
+func checkEmail(text string) error {
+	if !IsEmailAddress(text) {
+		return &FieldError{Field: FieldEmail, Message: "Give an e-mail address, such as name@example.com."}
+	}
+	return nil
 }
 
 // maxEmailLength is the longest address mail servers take (RFC 5321).

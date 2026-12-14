@@ -44,10 +44,12 @@ func (service *Service) turnSuspension(ctx context.Context, targets []Account) e
 	if err := service.checkAdminRemainsAfterTurning(ctx, targets); err != nil {
 		return err
 	}
+	var turned []string
 	for _, target := range targets {
 		if err := service.store.setSuspended(ctx, target.Username, !target.Suspended, service.now()); err != nil {
 			return err
 		}
+		turned = append(turned, target.Username)
 		if target.Suspended {
 			continue
 		}
@@ -57,7 +59,7 @@ func (service *Service) turnSuspension(ctx context.Context, targets []Account) e
 			return err
 		}
 	}
-	return nil
+	return service.follow(ctx, turned...)
 }
 
 func (service *Service) checkAdminRemainsAfterTurning(ctx context.Context, turned []Account) error {
@@ -109,6 +111,18 @@ func (service *Service) ChangeOwnPassword(ctx context.Context, actor Account, cu
 	return service.storePassword(ctx, account.Username, password)
 }
 
+// SetOwnEmail handles the E-mail field of Statistics / logs of User level: the account gives
+// itself another e-mail address.
+func (service *Service) SetOwnEmail(ctx context.Context, actor Account, email string) error {
+	service.changes.Lock()
+	defer service.changes.Unlock()
+
+	if err := checkEmail(email); err != nil {
+		return err
+	}
+	return service.store.setEmail(ctx, actor.Username, email)
+}
+
 // SetPasswordOnServer is for the command `panel-web set-password <username>`, run on the server itself.
 // There is no actor: whoever can run that command can already read and write the database.
 func (service *Service) SetPasswordOnServer(ctx context.Context, username, password string) error {
@@ -153,7 +167,10 @@ func (service *Service) GivePackage(ctx context.Context, actor Account, level Le
 	if err != nil {
 		return err
 	}
-	return service.store.setLimits(ctx, username, pkg.Limits, pkg.Owner, pkg.Name)
+	if err := service.store.setLimits(ctx, username, pkg.Limits, pkg.Owner, pkg.Name); err != nil {
+		return err
+	}
+	return service.follow(ctx, username)
 }
 
 // SetLimits handles the Manually change settings form of a Modify page.
@@ -170,5 +187,8 @@ func (service *Service) SetLimits(ctx context.Context, actor Account, level Leve
 	if err != nil {
 		return err
 	}
-	return service.store.setLimits(ctx, username, limits, "", "")
+	if err := service.store.setLimits(ctx, username, limits, "", ""); err != nil {
+		return err
+	}
+	return service.follow(ctx, username)
 }

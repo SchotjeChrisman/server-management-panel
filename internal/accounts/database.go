@@ -27,30 +27,40 @@ func OpenDatabase(path string) (*sql.DB, error) {
 	return database, nil
 }
 
-// Schema holds the tables of this package that came after milestone 1, for UpgradeSchema. The
+// Schema holds the tables of this package that came with milestone 2, for UpgradeSchema. The
 // accounts and the packages have their tables from NewStore.
 const Schema = commentsSchema + preferencesSchema
 
 // SchemaVersion is the number of the milestone that last changed the tables. The file keeps it in
 // SQLite's user_version. Milestone 1 never set it, so its file reads 0 and there is no 1.
-const SchemaVersion = 2
+const SchemaVersion = 3
 
-// UpgradeSchema brings a database file that is below SchemaVersion, a new one included, up to it:
-// it runs the table statements the packages hand it and writes the number, in one transaction.
-// A program that stops halfway leaves the file as it was and does the step again at its next
-// start. A file that is up to date is not touched.
+// milestoneTwoVersion is the first number a file was given. Its step also takes a file of
+// milestone 1, which has none.
+const milestoneTwoVersion = 2
+
+// UpgradeSchema is the step of milestone 2: it brings a database file of milestone 1, a new one
+// included, up to it. The steps of the milestones after it follow with UpgradeSchemaTo, in order.
 func UpgradeSchema(ctx context.Context, database *sql.DB, tableStatements ...string) error {
+	return UpgradeSchemaTo(ctx, database, milestoneTwoVersion, tableStatements...)
+}
+
+// UpgradeSchemaTo is the step of one milestone: it brings a database file that is below that
+// milestone's number up to it. It runs the table statements the packages hand it and writes the
+// number, in one transaction. A program that stops halfway leaves the file as it was and does the
+// step again at its next start. A file that is at the number or above it is not touched.
+func UpgradeSchemaTo(ctx context.Context, database *sql.DB, version int, tableStatements ...string) error {
 	transaction, err := database.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("bring the database up to date: %w", err)
 	}
 	defer transaction.Rollback()
 
-	var version int
-	if err := transaction.QueryRowContext(ctx, "PRAGMA user_version").Scan(&version); err != nil {
+	var versionOfFile int
+	if err := transaction.QueryRowContext(ctx, "PRAGMA user_version").Scan(&versionOfFile); err != nil {
 		return fmt.Errorf("read the version of the database: %w", err)
 	}
-	if version >= SchemaVersion {
+	if versionOfFile >= version {
 		return nil
 	}
 	for _, statement := range tableStatements {
@@ -58,8 +68,8 @@ func UpgradeSchema(ctx context.Context, database *sql.DB, tableStatements ...str
 			return fmt.Errorf("bring the database up to date: %w", err)
 		}
 	}
-	// A PRAGMA takes no placeholder; the number is a constant of this file.
-	if _, err := transaction.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
+	// A PRAGMA takes no placeholder; the number is a constant of the program.
+	if _, err := transaction.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", version)); err != nil {
 		return fmt.Errorf("write the version of the database: %w", err)
 	}
 	if err := transaction.Commit(); err != nil {

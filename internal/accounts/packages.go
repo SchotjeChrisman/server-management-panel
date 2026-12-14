@@ -74,7 +74,18 @@ func (service *Service) EditPackage(ctx context.Context, actor Account, kind Pac
 	if err != nil {
 		return err
 	}
-	return service.store.setPackageLimits(ctx, pkg, limits)
+	naming, err := service.store.accountsNamingPackage(ctx, pkg)
+	if err != nil {
+		return err
+	}
+	if err := service.store.setPackageLimits(ctx, pkg, limits); err != nil {
+		return err
+	}
+	usernames := make([]string, len(naming))
+	for position, account := range naming {
+		usernames[position] = account.Username
+	}
+	return service.follow(ctx, usernames...)
 }
 
 // DeletePackages handles the delete button of a packages page: names are the ticked rows.

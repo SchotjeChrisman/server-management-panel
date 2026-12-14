@@ -3,6 +3,7 @@ package accounts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -44,6 +45,10 @@ type Service struct {
 	systemUsers   SystemUsers
 	checkUsername func(name string) error
 	now           func() time.Time
+	// beforeDelete is what CallBeforeDelete was given; nil: nothing.
+	beforeDelete func(ctx context.Context, username string) error
+	// afterChange is what CallAfterChange was given; nil: nothing.
+	afterChange func(ctx context.Context, username string) error
 
 	// changes is held by every method that changes something, so two requests cannot race each other.
 	changes sync.Mutex
@@ -53,6 +58,46 @@ type Service struct {
 // its error text is shown next to the username field. now is the clock.
 func NewService(store *Store, systemUsers SystemUsers, checkUsername func(name string) error, now func() time.Time) *Service {
 	return &Service{store: store, systemUsers: systemUsers, checkUsername: checkUsername, now: now}
+}
+
+// CallBeforeDelete has the service call a function before it removes an account's system user and
+// row. The program hands it what lets go of everything else of the panel that names the account,
+// such as its IP addresses: those packages read the accounts, so the accounts cannot call them by
+// name. It is set once, before the service is used. When the function fails the delete stops there
+// and can be repeated.
+func (service *Service) CallBeforeDelete(letGo func(ctx context.Context, username string) error) {
+	service.beforeDelete = letGo
+}
+
+// CallAfterChange has the service call a function for each account whose suspended mark or
+// limits it has just changed. The program hands it what brings the server in step with the
+// account, such as writing its sites again; those packages read the accounts, so the accounts
+// cannot call them by name. It is set once, before the service is used.
+func (service *Service) CallAfterChange(follow func(ctx context.Context, username string) error) {
+	service.afterChange = follow
+}
+
+// ErrChangeNotFollowed means a change of an account is stored, but the server could not be
+// brought in step with it: a suspended account is kept out of the panel while its sites still
+// answer. The next change of the account or the next start of the panel brings them in step.
+var ErrChangeNotFollowed = errors.New("the change is stored, but the server does not follow it yet")
+
+// follow tells the rest of the panel that these accounts have a new suspended mark or new
+// limits. Every account is told of, also after one failed: the rows are written by now.
+func (service *Service) follow(ctx context.Context, usernames ...string) error {
+	if service.afterChange == nil {
+		return nil
+	}
+	var failures []error
+	for _, username := range usernames {
+		if err := service.afterChange(ctx, username); err != nil {
+			failures = append(failures, fmt.Errorf("bring the server in step with the account %s: %w", username, err))
+		}
+	}
+	if len(failures) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%w: %w", ErrChangeNotFollowed, errors.Join(failures...))
 }
 
 // Accounts lists the accounts of one role that the actor sees at this level:

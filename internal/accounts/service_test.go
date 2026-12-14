@@ -504,6 +504,59 @@ func TestDeleteAResellerDeletesItsUsersFirst(t *testing.T) {
 	}
 }
 
+// Rule: before an account's system user and row go, the rest of the panel lets go of it: users
+// before their reseller, and each before the root service is asked. When that fails the account
+// stays, and the same request again finishes the job.
+func TestDeleteLetsTheRestOfThePanelGoFirst(t *testing.T) {
+	ctx := context.Background()
+	service, store, systemUsers := newPopulatedService(t)
+	failFor := "bob"
+	var steps []string
+	service.CallBeforeDelete(func(ctx context.Context, username string) error {
+		steps = append(steps, "let go of "+username)
+		if username == failFor {
+			return errors.New("the addresses cannot be freed")
+		}
+		return nil
+	})
+	systemUsers.duringDelete = func(username string) { steps = append(steps, "delete "+username) }
+
+	if err := service.Delete(ctx, boss, LevelAdmin, []string{"hostco"}); err == nil {
+		t.Fatal("the delete went on although the rest of the panel did not let go")
+	}
+	if want := []string{"let go of alice", "delete alice", "let go of bob"}; !slices.Equal(steps, want) {
+		t.Errorf("the steps were %v, want %v", steps, want)
+	}
+	if !exists(t, store, "bob") || !exists(t, store, "hostco") {
+		t.Error("an account that was not let go of lost its row")
+	}
+
+	failFor, steps = "", nil
+	if err := service.Delete(ctx, boss, LevelAdmin, []string{"hostco"}); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"let go of bob", "delete bob", "let go of hostco", "delete hostco"}; !slices.Equal(steps, want) {
+		t.Errorf("the steps of the repeated delete were %v, want %v", steps, want)
+	}
+}
+
+// An account that was not finished when the panel stopped is let go of like a deleted one.
+func TestClearNotFinishedLetsTheRestOfThePanelGo(t *testing.T) {
+	service, store, _ := newPopulatedService(t)
+	put(t, store, Account{Username: "erin", Role: RoleUser, Creator: "hostco", NotFinished: true})
+	var letGo []string
+	service.CallBeforeDelete(func(ctx context.Context, username string) error {
+		letGo = append(letGo, username)
+		return nil
+	})
+	if _, err := service.ClearNotFinished(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(letGo, []string{"erin"}) {
+		t.Errorf("let go of %v, want erin", letGo)
+	}
+}
+
 func TestDeleteWhenTheRootServiceFailsHalfway(t *testing.T) {
 	ctx := context.Background()
 	service, store, systemUsers := newPopulatedService(t)
@@ -811,6 +864,34 @@ func TestChangeOwnPassword(t *testing.T) {
 	}
 	if !changed.SessionsCountFrom.Equal(testNow) {
 		t.Error("the sessions of the account were not ended")
+	}
+}
+
+// Rule: the own e-mail address follows the rule of a new account's, and saving changes that
+// account alone.
+func TestSetOwnEmail(t *testing.T) {
+	ctx := context.Background()
+	service, store, _ := newPopulatedService(t)
+	before := get(t, store, "alice")
+
+	for _, refused := range []string{"", "alice", "Alice <alice@example.com>", "alice@example.com\nBcc: x@example.com", strings.Repeat("a", 250) + "@example.com"} {
+		wantFieldError(t, service.SetOwnEmail(ctx, alice, refused), FieldEmail)
+	}
+	if get(t, store, "alice") != before {
+		t.Error("a refused address changed the account")
+	}
+
+	hostcoBefore := get(t, store, "hostco")
+	if err := service.SetOwnEmail(ctx, alice, "new@example.org"); err != nil {
+		t.Fatal(err)
+	}
+	want := before
+	want.Email = "new@example.org"
+	if changed := get(t, store, "alice"); changed != want {
+		t.Errorf("the account is %+v, want only its e-mail address changed", changed)
+	}
+	if get(t, store, "hostco") != hostcoBefore {
+		t.Error("the address of another account changed")
 	}
 }
 
