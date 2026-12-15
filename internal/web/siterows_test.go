@@ -366,7 +366,7 @@ func TestUserHomeWorksOnTheChosenDomain(t *testing.T) {
 	withoutDomain := panel.visitorAs("alice").get("/user").Body.String()
 	wantNone(t, withoutDomain, "Subdomains</a>", "Statistics / logs", "PHP settings", `<select name="domain"`, "the pages below work on the chosen domain")
 	// What is about the server and no domain is there for an account without one.
-	wantInOrder(t, withoutDomain, "Signed in as alice", `<h2 class="pf-v6-c-card__title-text">Advanced tools</h2>`,
+	wantInOrder(t, withoutDomain, "Signed in as alice", `<h2 class="pf-v6-c-card__title-text">Developer</h2>`,
 		`<a href="/user/perl-modules">Installed Perl modules</a>`, `<div class="pf-v6-c-description-list__text">0 of Unlimited</div>`)
 
 	alice := panel.aliceWithDomains("alice.example.org", "shop.example.org")
@@ -379,19 +379,21 @@ func TestUserHomeWorksOnTheChosenDomain(t *testing.T) {
 		`<option value="alice.example.org" selected>alice.example.org</option>`, `<option value="shop.example.org">shop.example.org</option>`,
 		`<button class="pf-v6-c-button pf-m-secondary" type="submit">`, "Choose",
 		"Signed in as alice · package Standard · the pages below work on the chosen domain",
-		`<h2 class="pf-v6-c-card__title-text">Your account</h2>`,
-		`<a href="/user/domains">Domain setup</a>`, `<a href="/user/domains/alice.example.org/statistics">Statistics / logs</a>`,
-		`<a href="/user/domains/alice.example.org/subdomains">Subdomains</a>`, `<a href="/user/password">`,
-		`<h2 class="pf-v6-c-card__title-text">Advanced tools</h2>`,
-		`<a href="/user/domains/alice.example.org/mime-types">Mime types</a>`, `<a href="/user/domains/alice.example.org/handlers">Apache handlers</a>`,
+		`<h2 class="pf-v6-c-card__title-text">Sites</h2>`,
+		`<a href="/user/domains">Domain setup</a>`, `<a href="/user/domains/alice.example.org/subdomains">Subdomains</a>`,
 		`<a href="/user/domains/alice.example.org/redirects">Site redirection</a>`, `<a href="/user/domains/alice.example.org/pointers">Domain pointers</a>`,
-		`<a href="/user/perl-modules">Installed Perl modules</a>`, `<a href="/user/domains/alice.example.org/php">PHP settings</a>`,
+		`<h2 class="pf-v6-c-card__title-text">Developer</h2>`,
+		`<a href="/user/domains/alice.example.org/php">PHP settings</a>`,
+		`<a href="/user/domains/alice.example.org/mime-types">Mime types</a>`, `<a href="/user/domains/alice.example.org/handlers">Apache handlers</a>`,
+		`<a href="/user/perl-modules">Installed Perl modules</a>`,
+		`<h2 class="pf-v6-c-card__title-text">Account</h2>`,
+		`<a href="/user/domains/alice.example.org/statistics">Statistics / logs</a>`, `<a href="/user/password">`,
 		`<span class="pf-v6-c-description-list__text">Subdomains</span>`, `<div class="pf-v6-c-description-list__text">2 of Unlimited</div>`,
 	)
 	wantInOrder(t, alice.get("/user?domain=shop.example.org").Body.String(),
 		`<option value="alice.example.org">alice.example.org</option>`, `<option value="shop.example.org" selected>shop.example.org</option>`,
-		`<a href="/user/domains/shop.example.org/statistics">Statistics / logs</a>`,
 		`<a href="/user/domains/shop.example.org/subdomains">Subdomains</a>`, `<a href="/user/domains/shop.example.org/pointers">Domain pointers</a>`,
+		`<a href="/user/domains/shop.example.org/statistics">Statistics / logs</a>`,
 	)
 
 	wantInOrder(t, alice.get("/user/domains?sort=subdomains&desc=1").Body.String(),

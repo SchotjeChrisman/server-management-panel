@@ -118,3 +118,14 @@ if (document.querySelector('[data-follow]')) {
     window.location.replace(address);
   }, followSeconds * 1000);
 }
+
+// Below PatternFly's xl width the sidebar is out of sight; the button in the top bar slides it in
+// and out.
+document.addEventListener('click', (event) => {
+  const toggle = event.target.closest('[data-sidebar-toggle]');
+  if (!toggle) {
+    return;
+  }
+  const isExpanded = document.getElementById(toggle.getAttribute('aria-controls')).classList.toggle('pf-m-expanded');
+  toggle.setAttribute('aria-expanded', String(isExpanded));
+});

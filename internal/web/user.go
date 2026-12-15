@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 
 	"serverpanel/internal/accounts"
@@ -51,66 +52,75 @@ func (site *site) addUserRoutes(mux *http.ServeMux) {
 // domainRowsPages are the pages that list rows of the chosen domain.
 var domainRowsPages = []rowsPage{subdomainsPage, pointersPage, redirectsPage, mimeTypesPage, handlersPage, cronJobsPage, dnsRecordsPage, mxRecordsPage}
 
-// userHomeGroups is what the home page of User level leads to, in the groups drawn. The pages
-// that work on a domain are there for an account that has one, each for the chosen domain; the
-// zone pages only where the account has DNS control over it. The Message system of a reseller
-// or an admin is at its own level.
-func (site *site) userHomeGroups(actor accounts.Account, chosen sites.Domain) []LinkGroup {
+// userGroups are the pages of User level, in the groups of the sidebar and the home page. The
+// pages that work on a domain are there for an account that has one, each for the chosen domain;
+// the zone pages only where the account has DNS control over it. The Message system of a reseller
+// or an admin is at its own level. A group left without pages is left out.
+func (site *site) userGroups(actor accounts.Account, chosen sites.Domain) []LinkGroup {
 	domain := chosen.Name
-	isZoneOpen := domain != "" && hasDNSControl(actor, chosen)
-	own := []Link{domainSetupPage}
-	if domain != "" {
-		own = append(own, statisticsPage.link(domain))
+	hasDomain := domain != ""
+	isZoneOpen := hasDomain && hasDNSControl(actor, chosen)
+	isFinished := hasDomain && !chosen.NotFinished
+
+	sitePages := []Link{domainSetupPage}
+	if hasDomain {
+		sitePages = append(sitePages, subdomainsPage.link(domain))
 	}
-	own = append(own, Link{Name: fileManagerTitle, Path: folderPath(siteFolder(domain))}, ftpAccountsLink(chosen))
-	if domain != "" {
-		own = append(own, subdomainsPage.link(domain))
-	}
-	own = append(own, databasesPage)
 	if isZoneOpen {
-		own = append(own, dnsRecordsPage.link(domain))
+		sitePages = append(sitePages, dnsRecordsPage.link(domain))
 	}
-	own = append(own, backupsLink)
-	if domain != "" {
-		own = append(own,
+	if hasDomain && actor.Limits.SSL {
+		sitePages = append(sitePages, Link{Name: sslTitle, Path: sslPath(domain)})
+	}
+	if hasDomain {
+		sitePages = append(sitePages, redirectsPage.link(domain), pointersPage.link(domain),
 			Link{Name: errorPagesTitle, Path: errorPagesPath(domain)},
 			Link{Name: protectedDirectoriesTitle, Path: protectedDirectoriesPath(domain)})
 	}
-	own = append(own, Link{Name: "Password and sign-in", Path: passwordPath})
-	// An admin has its tokens in Settings at Admin level.
-	if highestLevel(actor) != accounts.LevelAdmin {
-		own = append(own, userTokensPage)
+	if isFinished {
+		sitePages = append(sitePages, siteMonitoringPage.link(domain))
 	}
-	if highestLevel(actor) == accounts.LevelUser {
-		own = append(own, site.userMessages().list())
-	}
-	own = append(own, resourceUsagePage)
-	if domain != "" && !chosen.NotFinished {
-		own = append(own, siteMonitoringPage.link(domain))
-	}
-	advanced := []Link{perlModulesPage, userServicesPage}
-	if domain != "" {
-		advanced = []Link{
-			cronJobsPage.link(domain), mimeTypesPage.link(domain), handlersPage.link(domain), redirectsPage.link(domain), pointersPage.link(domain),
-			perlModulesPage, userServicesPage, {Name: phpSettingsTitle, Path: phpSettingsPath(domain)}, {Name: deploymentsTitle, Path: deploymentsPath(domain)},
-		}
-		if actor.Limits.SSL {
-			advanced = append(advanced, Link{Name: sslTitle, Path: sslPath(domain)})
-		}
-	}
+
 	var email []Link
-	if domain != "" && !chosen.NotFinished {
+	if isFinished {
 		email = append(email, mailAccountsPage.link(domain), catchAllPage.link(domain), forwardersPage.link(domain),
 			autorespondersPage.link(domain), vacationsPage.link(domain), spamFiltersPage.link(domain))
 	}
 	if isZoneOpen {
 		email = append(email, mxRecordsPage.link(domain))
 	}
-	groups := []LinkGroup{{Title: "Your account", Links: own}}
-	if len(email) > 0 {
-		groups = append(groups, LinkGroup{Title: "E-mail", Links: email})
+
+	files := []Link{{Name: fileManagerTitle, Path: folderPath(siteFolder(domain))}, ftpAccountsLink(chosen), databasesPage, backupsLink}
+
+	var developer []Link
+	if hasDomain {
+		developer = append(developer, Link{Name: deploymentsTitle, Path: deploymentsPath(domain)}, cronJobsPage.link(domain),
+			Link{Name: phpSettingsTitle, Path: phpSettingsPath(domain)}, mimeTypesPage.link(domain), handlersPage.link(domain))
 	}
-	return append(groups, LinkGroup{Title: "Advanced tools", Links: advanced})
+	developer = append(developer, perlModulesPage, userServicesPage)
+
+	var account []Link
+	if hasDomain {
+		account = append(account, statisticsPage.link(domain))
+	}
+	account = append(account, resourceUsagePage)
+	if highestLevel(actor) == accounts.LevelUser {
+		account = append(account, site.userMessages().list())
+	}
+	account = append(account, Link{Name: "Password and sign-in", Path: passwordPath})
+	// An admin has its tokens in Settings at Admin level.
+	if highestLevel(actor) != accounts.LevelAdmin {
+		account = append(account, userTokensPage)
+	}
+
+	groups := []LinkGroup{
+		{Title: "Sites", Icon: "globe", Links: sitePages},
+		{Title: "E-mail", Icon: "envelope", Links: email},
+		{Title: "Files and data", Icon: "folder", Links: files},
+		{Title: "Developer", Icon: "code", Links: developer},
+		{Title: "Account", Icon: "user", Links: account},
+	}
+	return slices.DeleteFunc(groups, func(group LinkGroup) bool { return len(group.Links) == 0 })
 }
 
 // ftpAccountsLink leads to the chosen domain's FTP accounts or, for an account without a finished
@@ -171,7 +181,7 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 		Description: description,
 		Choice:      domainChoice(own, domain),
 		Content: Home{
-			Groups:     site.userHomeGroups(actor, domainNamed(own, domain)),
+			Groups:     site.userGroups(actor, domainNamed(own, domain)),
 			PanelTitle: "Your account",
 			Figures: []Detail{
 				usageFigure("Disk space", used.Disk, limits.DiskSpaceMB),

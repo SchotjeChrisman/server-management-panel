@@ -97,7 +97,7 @@ func TestRestorePageAsDrawn(t *testing.T) {
 		"Databases", `name="databases" checked`, "All user databases",
 		"Parts that are not in this backup are not listed.",
 		"Restore selected items", `href="/user/backups"`, "Cancel")
-	wantNone(t, body, "Website data", "Domains directory", "Subdomain lists", "FTP accounts", "FTP settings", "passwords")
+	wantNone(t, contentOf(t, body), "Website data", "Domains directory", "Subdomain lists", "FTP accounts", "FTP settings", "passwords")
 }
 
 // "Restore selected items" starts the restore in the background and goes back to 111 with its

@@ -1,24 +1,75 @@
 /* What PatternFly does not give. Everything else is PatternFly's own. */
 
 :root {
-  /* How far the page column, 1126px wide and centred, stands from the window's edge. */
-  --panel-page-edge: max(var(--pf-t--global--spacer--inset--page-chrome), (100% - 70.375rem) / 2);
+  /* How far the content stands from the window's right edge, where menus and messages hang. */
+  --panel-page-edge: var(--pf-t--global--spacer--inset--page-chrome);
+  /* The drawings round corners half as much as PatternFly: cards 8px, controls 4px, the rest in
+     step. Pills stay pills. */
+  --pf-t--global--border--radius--small: var(--pf-t--global--border--radius--100);
+  --pf-t--global--border--radius--medium: 0.5rem;
+  --pf-t--global--border--radius--large: 0.75rem;
   /* The drawings underline no link. PatternFly's underline stays for the link under the
      mouse or with focus. */
   --pf-t--global--text-decoration--link--line--default: var(--pf-t--global--text-decoration--line--100);
 }
 
-/* The drawings put the top bar and the page in one centred column, 1126px
-   wide. PatternFly keeps its own inset around both, so the column is that
-   much wider. */
-.panel-page {
-  padding-inline: max(0px, (100% - 70.375rem) / 2 - var(--pf-t--global--spacer--inset--page-chrome));
+/* The button that slides the sidebar in is for windows too narrow to show it beside the page,
+   below PatternFly's xl width. */
+@media (min-width: 75rem) {
+  .panel-sidebar-toggle {
+    display: none;
+  }
 }
 
-/* PatternFly makes the name's column as wide as a side menu, to line the two
-   up. This panel has no side menu, so the levels follow the name directly. */
-.panel-page > .pf-v6-c-masthead {
-  --pf-v6-c-masthead--m-display-inline--GridTemplateColumns: max-content 1fr;
+/* The level switch on top of the sidebar: the round mark with the account's initials, then its
+   name over the level of the page. */
+.panel-level-switch-text {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  text-align: start;
+}
+
+.panel-level-switch-name {
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+.panel-level-switch-level {
+  font-size: var(--pf-t--global--font--size--body--sm);
+  color: var(--pf-t--global--text--color--subtle);
+}
+
+.panel-initials {
+  display: inline-grid;
+  place-items: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border-radius: var(--pf-t--global--border--radius--pill);
+  background-color: var(--pf-t--global--background--color--secondary--default);
+  color: var(--pf-t--global--text--color--subtle);
+  font-size: var(--pf-t--global--font--size--body--sm);
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+/* A group of the sidebar opens and closes as a native disclosure, so it needs no script: it is
+   drawn as PatternFly's expandable item, its chevron turned while it is open. */
+.panel-nav-group > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.panel-nav-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.panel-nav-group[open] > summary .pf-v6-c-nav__toggle-icon {
+  transform: rotate(var(--pf-v6-c-nav__item--m-expanded__toggle-icon--Rotate));
+}
+
+/* The mark in front of the panel's name. */
+.panel-brand-mark {
+  margin-inline-end: var(--pf-t--global--spacer--sm);
+  color: var(--pf-t--global--color--brand--default);
 }
 
 /* The name of the panel, in the top bar and above the card of a bare page. */

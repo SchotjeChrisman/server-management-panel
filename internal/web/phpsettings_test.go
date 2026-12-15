@@ -102,8 +102,9 @@ func TestPHPSettingsPage(t *testing.T) {
 		did("Save PHP settings of alice.example.org", "alice", "alice"), did("Reset PHP settings of alice.example.org", "alice", "alice"))
 
 	wantInOrder(t, alice.get("/user").Body.String(),
-		`<h2 class="pf-v6-c-card__title-text">Advanced tools</h2>`,
+		`<h2 class="pf-v6-c-card__title-text">Sites</h2>`,
 		`<a href="/user/domains/alice.example.org/pointers">Domain pointers</a>`,
+		`<h2 class="pf-v6-c-card__title-text">Developer</h2>`,
 		`<a href="`+phpPage+`">PHP settings</a>`,
 	)
 }

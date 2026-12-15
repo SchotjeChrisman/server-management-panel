@@ -413,8 +413,9 @@ type Home struct {
 	Figures    []Detail
 }
 
-// LinkGroup is one titled group of links on a home page.
+// LinkGroup is one titled group of the pages of a level, in the sidebar and on a home page.
 type LinkGroup struct {
 	Title string
+	Icon  string // the Font Awesome icon in front of the title in the sidebar, such as "globe"
 	Links []Link
 }

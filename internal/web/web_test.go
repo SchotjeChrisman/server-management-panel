@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"serverpanel/internal/sites"
 	"strings"
 	"testing"
 )
@@ -55,6 +56,17 @@ func wantAll(t *testing.T, html string, wanted ...string) {
 			t.Errorf("missing %q in:\n%s", piece, html)
 		}
 	}
+}
+
+// contentOf is a page from its main element on: without the top bar and the sidebar, which list
+// the pages of the level on every page.
+func contentOf(t *testing.T, html string) string {
+	t.Helper()
+	_, content, isFound := strings.Cut(html, "<main ")
+	if !isFound {
+		t.Fatalf("no main element in:\n%s", html)
+	}
+	return content
 }
 
 func wantNone(t *testing.T, html string, unwanted ...string) {
@@ -161,6 +173,7 @@ func TestFrameTopBar(t *testing.T) {
 	html := renderFrame(t, Page{
 		Title:    "Admin level",
 		Username: "chris",
+		Initials: "CH",
 		Levels:   []Link{AdminLevel, ResellerLevel, UserLevel},
 		Level:    ResellerLevel,
 		Content:  "the content",
@@ -168,27 +181,71 @@ func TestFrameTopBar(t *testing.T) {
 	wantAll(t, html,
 		"<title>Admin level - Server Panel</title>",
 		">Server Panel</a>",
-		`<a href="/admin" class="pf-v6-c-nav__link">`,
-		`<a href="/reseller" class="pf-v6-c-nav__link pf-m-current" aria-current="page">`,
-		`<a href="/user" class="pf-v6-c-nav__link">`,
+		// The level switch names the account and the level, and its menu holds the levels.
+		`<button class="pf-v6-c-menu-toggle pf-m-full-width panel-level-switch" type="button" popovertarget="level-menu">`,
+		`<span class="panel-initials" aria-hidden="true">CH</span>`,
+		`<span class="panel-level-switch-name">chris</span>`,
+		`<span class="panel-level-switch-level">Reseller level</span>`,
+		`<a class="pf-v6-c-menu__item" href="/admin">`,
+		`<a class="pf-v6-c-menu__item pf-m-selected" href="/reseller" aria-current="page">`,
+		`<a class="pf-v6-c-menu__item" href="/user">`,
 		`<span class="pf-v6-c-menu-toggle__text">chris</span>`,
 		`<form id="sign-out" method="post" action="/sign-out"></form>`,
 		`type="submit" form="sign-out"`,
 		`<h1 class="pf-v6-c-title pf-m-2xl" id="page-title">Admin level</h1>`,
 		`<p id="content">the content</p>`,
-		// On a narrow window the top bar stacks and wraps, which keeps the levels in sight.
 		`<header class="pf-v6-c-masthead">`,
-		`<div class="pf-v6-c-toolbar__content-section pf-m-wrap">`,
+		// Below PatternFly's xl width the sidebar is out of sight, behind a button.
+		`aria-controls="sidebar" data-sidebar-toggle>`, `<div class="pf-v6-c-page__sidebar panel-sidebar" id="sidebar">`,
 	)
-	if marked := strings.Count(html, "pf-m-current"); marked != 1 {
-		t.Errorf("%d levels marked as current, want 1", marked)
+	if marked := strings.Count(html, "pf-m-selected"); marked != 1 {
+		t.Errorf("%d levels marked as the page's, want 1", marked)
 	}
 }
 
 func TestFrameShowsOnlyTheLevelsGiven(t *testing.T) {
-	html := renderFrame(t, Page{Levels: []Link{UserLevel}, Level: UserLevel})
-	wantAll(t, html, `href="/user"`)
-	wantNone(t, html, `href="/admin"`, `href="/reseller"`)
+	html := renderFrame(t, Page{Username: "alice", Levels: []Link{UserLevel}, Level: UserLevel})
+	wantAll(t, html, `<span class="panel-level-switch-level">User level</span>`)
+	// One level has nothing to switch to.
+	wantNone(t, html, `href="/admin"`, `href="/reseller"`, `popovertarget="level-menu"`)
+}
+
+// The sidebar: the dashboard, then each group with its icon, the page shown marked and its group
+// the one drawn open.
+func TestFrameSidebar(t *testing.T) {
+	groups := []LinkGroup{
+		{Title: "Accounts", Icon: "users", Links: []Link{{Name: "List / modify resellers", Path: "/admin/resellers"}, {Name: markup, Path: "/admin/" + markup}}},
+		{Title: "Server", Icon: "server", Links: []Link{{Name: "IP manager", Path: "/admin/ips"}}},
+	}
+	html := renderFrame(t, Page{Level: AdminLevel, Sidebar: sidebarOf(AdminLevel, groups, "/admin/resellers/hostco")})
+	wantInOrder(t, html,
+		`<nav class="pf-v6-c-nav" aria-label="Pages of Admin level">`,
+		`<a class="pf-v6-c-nav__link" href="/admin">`, `<span class="pf-v6-c-nav__link-text">Dashboard</span>`,
+		`<details class="panel-nav-group" open>`, `<i class="fas fa-users" aria-hidden="true"></i>`, `<span class="pf-v6-c-nav__link-text">Accounts</span>`,
+		`<a class="pf-v6-c-nav__link pf-m-current" href="/admin/resellers" aria-current="page">`, markupEscaped,
+		`<details class="panel-nav-group">`, `<i class="fas fa-server" aria-hidden="true"></i>`, `<a class="pf-v6-c-nav__link" href="/admin/ips">`,
+	)
+	wantNone(t, html, markup)
+}
+
+func TestSidebarMarksThePageItBelongsTo(t *testing.T) {
+	groups := []LinkGroup{{Links: []Link{
+		{Path: "/user/domains"}, {Path: "/user/domains/a.example/subdomains"}, {Path: "/user/files?path=domains"},
+	}}}
+	for path, want := range map[string]string{
+		"/user":                                   "/user",
+		"/user/domains":                           "/user/domains",
+		"/user/domains/create":                    "/user/domains",
+		"/user/domains/a.example/subdomains":      "/user/domains/a.example/subdomains",
+		"/user/domains/a.example/subdomains/blog": "/user/domains/a.example/subdomains",
+		"/user/files":                             "/user/files",
+		"/user/domainsx":                          "",
+		"/user/password":                          "",
+	} {
+		if got := currentPath(UserLevel, groups, path); got != want {
+			t.Errorf("the page at %s belongs to %q, want %q", path, got, want)
+		}
+	}
 }
 
 func TestFrameOptionalParts(t *testing.T) {
@@ -561,5 +618,28 @@ func TestStaticFilesDoNotListFolders(t *testing.T) {
 		if strings.Contains(string(body), "<a href") {
 			t.Errorf("GET %s lists files: %s", path, body)
 		}
+	}
+}
+
+// The sidebar's pages of a domain are for the domain the address names, by its path or its query,
+// when it is the account's own; else for the account's first domain.
+func TestSidebarDomainIsOneOfTheAccountsOwn(t *testing.T) {
+	own := []sites.Domain{{Name: "a.example"}, {Name: "b.example"}}
+	for _, test := range []struct {
+		asked []string
+		want  string
+	}{
+		{[]string{"b.example", ""}, "b.example"},
+		{[]string{"", "b.example"}, "b.example"},
+		{[]string{"other.example", "b.example"}, "b.example"},
+		{[]string{"other.example", ""}, "a.example"},
+		{[]string{"", ""}, "a.example"},
+	} {
+		if got := domainForGroups(own, test.asked).Name; got != test.want {
+			t.Errorf("asked %q: the sidebar works on %q, want %q", test.asked, got, test.want)
+		}
+	}
+	if got := domainForGroups(nil, []string{"a.example"}).Name; got != "" {
+		t.Errorf("an account without domains: the sidebar works on %q, want none", got)
 	}
 }

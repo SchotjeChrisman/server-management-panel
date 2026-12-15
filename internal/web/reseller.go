@@ -72,6 +72,15 @@ func (site *site) resellerMessageLinks(actor accounts.Account) []Link {
 	return []Link{messageAllUsersPage, contactAdminPage, site.resellerMessages().list(), site.resellerSupport().list()}
 }
 
+// resellerGroups are the pages of Reseller level, in the groups of the sidebar and the home page.
+func (site *site) resellerGroups(actor accounts.Account) []LinkGroup {
+	return []LinkGroup{
+		{Title: "Accounts", Icon: "users", Links: []Link{createUserPage, usersPage, userPackagesPage, userPasswordsPage}},
+		{Title: "Your reseller account", Icon: "id-card", Links: []Link{resellerStatisticsPage, usageByUserPage, ipAssignmentPage, nameServersPage, resellerServicesPage}},
+		{Title: "Messages", Icon: "envelope", Links: site.resellerMessageLinks(actor)},
+	}
+}
+
 func (site *site) resellerHome(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	users, err := site.accounts.Accounts(r.Context(), actor, accounts.LevelReseller, accounts.RoleUser)
 	if err != nil {
@@ -99,11 +108,7 @@ func (site *site) resellerHome(w http.ResponseWriter, r *http.Request, actor acc
 		Title:       ResellerLevel.Name,
 		Description: signedInAs(actor),
 		Content: Home{
-			Groups: []LinkGroup{
-				{Title: "Accounts", Links: []Link{createUserPage, usersPage, userPackagesPage, userPasswordsPage}},
-				{Title: "Your reseller account", Links: []Link{resellerStatisticsPage, usageByUserPage, ipAssignmentPage, nameServersPage, resellerServicesPage}},
-				{Title: "Messages", Links: site.resellerMessageLinks(actor)},
-			},
+			Groups:     site.resellerGroups(actor),
 			PanelTitle: "Your reseller account",
 			Figures: []Detail{
 				usageFigure("Bandwidth", used.Bandwidth, actor.Limits.BandwidthMB),

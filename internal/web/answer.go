@@ -38,6 +38,7 @@ func showInFrame(w http.ResponseWriter, r *http.Request, status int, actor accou
 		return
 	}
 	page.Waiting = waitingText(waiting)
+	page.WaitingCount = waiting
 	if page.Bell, err = bellFor(r); err != nil {
 		fail(w, err)
 		return
@@ -49,6 +50,13 @@ func showInFrame(w http.ResponseWriter, r *http.Request, status int, actor accou
 	for _, held := range accounts.Levels(actor.Role) {
 		page.Levels = append(page.Levels, levelLink(held))
 	}
+	groups, err := groupsFor(r, level)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	page.Sidebar = sidebarOf(page.Level, groups, r.URL.Path)
+	page.Initials = initialsOf(actor.Username)
 	page.PrefersDark = prefersDark(r)
 	page.ReturnPath = returnPath(r)
 	if page.Message.Title == "" {

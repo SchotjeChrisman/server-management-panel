@@ -65,7 +65,7 @@ func TestAccountLists(t *testing.T) {
 			`<button class="pf-v6-c-button pf-m-danger pf-m-secondary" type="submit" form="ticked-rows" formaction="`+test.path+`/delete">`,
 			`<form id="ticked-rows" method="post">`, `<span class="pf-v6-c-table__text">Status</span>`,
 		)
-		wantNone(t, html, test.absent...)
+		wantNone(t, contentOf(t, html), test.absent...)
 		// The question is only asked in answer to Delete.
 		wantNone(t, html, "<dialog")
 	}

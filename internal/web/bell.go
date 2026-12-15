@@ -20,6 +20,7 @@ type bellRead func() (*AlertsBell, error)
 // AlertsBell is what the bell's button and list show: how many alerts are open and the newest.
 type AlertsBell struct {
 	Label   string // "Alerts, 3 open"
+	Count   int    // how many are open, on the bell's badge
 	Heading string // "3 alerts are open"
 	Items   []BellItem
 	Path    string
@@ -58,7 +59,7 @@ func bellFor(r *http.Request) (*AlertsBell, error) {
 
 func alertsBellOf(bell alerts.Bell, now time.Time) *AlertsBell {
 	shown := &AlertsBell{
-		Label: "Alerts, " + strconv.Itoa(bell.OpenCount) + " open", Heading: openAlertsText(bell.OpenCount), Path: alertsPage.Path,
+		Label: "Alerts, " + strconv.Itoa(bell.OpenCount) + " open", Count: bell.OpenCount, Heading: openAlertsText(bell.OpenCount), Path: alertsPage.Path,
 	}
 	for _, alert := range bell.Newest {
 		shown.Items = append(shown.Items, BellItem{

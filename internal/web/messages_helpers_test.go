@@ -41,8 +41,7 @@ func (panel *testPanel) waiting(username string) int {
 
 // waitingLink is how the top bar writes its count, as a link to a Message system.
 func waitingLink(messageSystem, text string) string {
-	return `<a class="pf-v6-c-button pf-m-link" href="` + messageSystem + `">
-                  <span class="pf-v6-c-button__text">` + text + `</span>`
+	return `<a class="pf-v6-c-button pf-m-plain" href="` + messageSystem + `" aria-label="` + text + `" title="` + text + `">`
 }
 
 // formErrorMark is how a form writes an error that is under none of its fields.

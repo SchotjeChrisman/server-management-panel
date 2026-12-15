@@ -25,12 +25,15 @@ type Page struct {
 	TitleLabel  Status // a label beside the title, such as Open on a ticket; empty: none
 	Description string // one line under the title; empty: none
 
-	Username string // the signed-in account, shown on the user menu
+	Username string // the signed-in account, shown on the level switch and the user menu
+	Initials string // of Username, in the round mark of the level switch
 	// ActingFor is who works in the session when somebody signed in as the account, shown
 	// beside the username as "hostco (by chris)"; empty: the account itself.
 	ActingFor string
-	Levels    []Link // the levels that account has, highest first
-	Level     Link   // the level this page belongs to, marked in the top bar
+	Levels    []Link // the levels that account has, highest first, in the level switch's menu
+	Level     Link   // the level this page belongs to, named on the level switch
+	// Sidebar is the level's dashboard and pages, under the level switch.
+	Sidebar Sidebar
 	// PrefersDark says that the account chose the dark appearance.
 	PrefersDark bool
 	// ReturnPath is where the user menu's Appearance entry comes back to: this page.
@@ -39,6 +42,7 @@ type Page struct {
 	// waiting", and MessagesPath is the account's Message system, where it leads. No
 	// MessagesPath: the top bar shows no count.
 	Waiting      string
+	WaitingCount int
 	MessagesPath string
 	// Bell is an admin's bell with the open alerts; nil: the account has none.
 	Bell *AlertsBell

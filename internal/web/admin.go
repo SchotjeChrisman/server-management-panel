@@ -102,6 +102,36 @@ func (site *site) addAdminRoutes(mux *http.ServeMux) {
 	site.addCertificatesRoutes(mux)
 }
 
+// adminGroups are the pages of Admin level, in the groups of the sidebar and the home page.
+func (site *site) adminGroups() []LinkGroup {
+	return []LinkGroup{
+		{
+			Title: "Accounts", Icon: "users",
+			Links: []Link{adminsPage, createResellerPage, resellersPage, resellerPackagesPage, allUsersPage, editPasswordsPage},
+		},
+		{
+			Title: "Server", Icon: "server",
+			Links: []Link{ipManagerPage, dnsAdministrationPage, adminServicesPage, usagePage, adminSettingsPage, panelUpdatesPage},
+		},
+		{
+			Title: "Server care", Icon: "shield-alt",
+			Links: []Link{firewallPage, updatesPage, sshKeysPage, phpVersionsPage, backupsPage, serverLogsPage},
+		},
+		{
+			Title: "Monitoring", Icon: "chart-line",
+			Links: []Link{
+				monitoringPage, alertsPage, alertRulesPage, siteChecksPage, serviceUptimePage, resourceHistoryPage, processesPage,
+				diskUsagePage, usageByAccountPage, webServerPage, databaseServerPage, mailQueuePage, signInAttemptsPage,
+				certificatesPage,
+			},
+		},
+		{
+			Title: "Activity and automation", Icon: "history",
+			Links: []Link{activityPage, site.adminMessages().list(), site.adminSupport().list(), notificationsPage, tokensPage, backupStoragePage, sourceControlPage},
+		},
+	}
+}
+
 func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	resellers, err := site.accounts.Accounts(r.Context(), actor, accounts.LevelAdmin, accounts.RoleReseller)
 	if err != nil {
@@ -152,32 +182,7 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 		Description: signedInAs(actor),
 		Posts:       []Link{{Name: "Reboot", Path: restartPath}},
 		Content: Home{
-			Groups: []LinkGroup{
-				{
-					Title: "Accounts",
-					Links: []Link{adminsPage, createResellerPage, resellersPage, resellerPackagesPage, allUsersPage, editPasswordsPage},
-				},
-				{
-					Title: "Server",
-					Links: []Link{ipManagerPage, dnsAdministrationPage, adminServicesPage, usagePage, adminSettingsPage, panelUpdatesPage},
-				},
-				{
-					Title: "Server care",
-					Links: []Link{firewallPage, updatesPage, sshKeysPage, phpVersionsPage, backupsPage, serverLogsPage},
-				},
-				{
-					Title: "Monitoring",
-					Links: []Link{
-						monitoringPage, alertsPage, alertRulesPage, siteChecksPage, serviceUptimePage, resourceHistoryPage, processesPage,
-						diskUsagePage, usageByAccountPage, webServerPage, databaseServerPage, mailQueuePage, signInAttemptsPage,
-						certificatesPage,
-					},
-				},
-				{
-					Title: "Activity and automation",
-					Links: []Link{activityPage, site.adminMessages().list(), site.adminSupport().list(), notificationsPage, tokensPage, backupStoragePage, sourceControlPage},
-				},
-			},
+			Groups:     site.adminGroups(),
 			PanelTitle: "This server",
 			Figures:    figures,
 		},

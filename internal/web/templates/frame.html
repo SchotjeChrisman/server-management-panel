@@ -6,7 +6,7 @@
   {{template "head"}}
 </head>
 <body>
-<div class="pf-v6-c-page pf-m-no-sidebar panel-page">
+<div class="pf-v6-c-page panel-page">
   <div class="pf-v6-c-skip-to-content">
     <a class="pf-v6-c-button pf-m-primary" href="#main">
       <span class="pf-v6-c-button__text">Skip to content</span>
@@ -14,32 +14,25 @@
   </div>
   <header class="pf-v6-c-masthead">
     <div class="pf-v6-c-masthead__main">
+      <span class="pf-v6-c-masthead__toggle panel-sidebar-toggle">
+        <button class="pf-v6-c-button pf-m-plain" type="button" aria-label="Pages" aria-expanded="false" aria-controls="sidebar" data-sidebar-toggle>
+          <span class="pf-v6-c-button__icon"><i class="fas fa-bars" aria-hidden="true"></i></span>
+        </button>
+      </span>
       <div class="pf-v6-c-masthead__brand">
-        <a class="panel-brand" href="/">Server Panel</a>
+        <a class="panel-brand" href="/"><i class="fas fa-server panel-brand-mark" aria-hidden="true"></i>Server Panel</a>
       </div>
     </div>
     <div class="pf-v6-c-masthead__content">
       <div class="pf-v6-c-toolbar pf-m-static">
         <div class="pf-v6-c-toolbar__content">
-          <div class="pf-v6-c-toolbar__content-section pf-m-wrap">
-            <div class="pf-v6-c-toolbar__item">
-              <nav class="pf-v6-c-nav pf-m-horizontal" aria-label="Levels">
-                <ul class="pf-v6-c-nav__list" role="list">
-                  {{range .Levels}}
-                  <li class="pf-v6-c-nav__item">
-                    <a href="{{.Path}}" class="pf-v6-c-nav__link{{if eq .Path $.Level.Path}} pf-m-current{{end}}"{{if eq .Path $.Level.Path}} aria-current="page"{{end}}>
-                      <span class="pf-v6-c-nav__link-text">{{.Name}}</span>
-                    </a>
-                  </li>
-                  {{end}}
-                </ul>
-              </nav>
-            </div>
+          <div class="pf-v6-c-toolbar__content-section">
             <div class="pf-v6-c-toolbar__group pf-m-align-end">
               {{if .MessagesPath}}
               <div class="pf-v6-c-toolbar__item">
-                <a class="pf-v6-c-button pf-m-link" href="{{.MessagesPath}}">
-                  <span class="pf-v6-c-button__text">{{.Waiting}}</span>
+                <a class="pf-v6-c-button pf-m-plain" href="{{.MessagesPath}}" aria-label="{{.Waiting}}" title="{{.Waiting}}">
+                  <span class="pf-v6-c-button__icon"><i class="fas fa-comment" aria-hidden="true"></i></span>
+                  {{if .WaitingCount}}<span class="pf-v6-c-button__count"><span class="pf-v6-c-badge pf-m-unread">{{.WaitingCount}}</span></span>{{end}}
                 </a>
               </div>
               {{end}}
@@ -47,6 +40,7 @@
               <div class="pf-v6-c-toolbar__item">
                 <button class="pf-v6-c-button pf-m-plain" type="button" popovertarget="alerts-menu" aria-label="{{.Label}}">
                   <span class="pf-v6-c-button__icon"><i class="fas fa-bell" aria-hidden="true"></i></span>
+                  {{if .Count}}<span class="pf-v6-c-button__count"><span class="pf-v6-c-badge pf-m-unread">{{.Count}}</span></span>{{end}}
                 </button>
                 <div class="pf-v6-c-menu panel-alerts-menu" id="alerts-menu" popover aria-label="Open alerts">
                   <div class="pf-v6-c-menu__content">
@@ -122,6 +116,71 @@
       </div>
     </div>
   </header>
+  <div class="pf-v6-c-page__sidebar panel-sidebar" id="sidebar">
+    <div class="pf-v6-c-page__sidebar-body">
+      {{if gt (len .Levels) 1}}
+      <button class="pf-v6-c-menu-toggle pf-m-full-width panel-level-switch" type="button" popovertarget="level-menu">
+        {{template "level-switch-face" .}}
+        <span class="pf-v6-c-menu-toggle__controls">
+          <span class="pf-v6-c-menu-toggle__toggle-icon">{{template "icon-caret-down"}}</span>
+        </span>
+      </button>
+      <div class="pf-v6-c-menu panel-menu" id="level-menu" popover aria-label="Levels">
+        <div class="pf-v6-c-menu__content">
+          <ul class="pf-v6-c-menu__list" role="list">
+            {{range .Levels}}
+            <li class="pf-v6-c-menu__list-item">
+              <a class="pf-v6-c-menu__item{{if eq .Path $.Level.Path}} pf-m-selected{{end}}" href="{{.Path}}"{{if eq .Path $.Level.Path}} aria-current="page"{{end}}>
+                <span class="pf-v6-c-menu__item-main">
+                  <span class="pf-v6-c-menu__item-text">{{.Name}}</span>
+                </span>
+              </a>
+            </li>
+            {{end}}
+          </ul>
+        </div>
+      </div>
+      {{else}}
+      <div class="pf-v6-c-menu-toggle pf-m-full-width panel-level-switch">{{template "level-switch-face" .}}</div>
+      {{end}}
+    </div>
+    <div class="pf-v6-c-page__sidebar-body pf-m-fill">
+      <nav class="pf-v6-c-nav" aria-label="Pages of {{.Level.Name}}">
+        <ul class="pf-v6-c-nav__list" role="list">
+          {{with .Sidebar.Dashboard}}
+          <li class="pf-v6-c-nav__item">
+            <a class="pf-v6-c-nav__link{{if .IsCurrent}} pf-m-current{{end}}" href="{{.Path}}"{{if .IsCurrent}} aria-current="page"{{end}}>
+              <span class="pf-v6-c-nav__link-icon"><i class="fas fa-home" aria-hidden="true"></i></span>
+              <span class="pf-v6-c-nav__link-text">{{.Name}}</span>
+            </a>
+          </li>
+          {{end}}
+          {{range .Sidebar.Groups}}
+          <li class="pf-v6-c-nav__item pf-m-expandable">
+            <details class="panel-nav-group"{{if .IsOpen}} open{{end}}>
+              <summary class="pf-v6-c-nav__link">
+                <span class="pf-v6-c-nav__link-icon"><i class="fas fa-{{.Icon}}" aria-hidden="true"></i></span>
+                <span class="pf-v6-c-nav__link-text">{{.Title}}</span>
+                <span class="pf-v6-c-nav__toggle"><span class="pf-v6-c-nav__toggle-icon"><i class="fas fa-angle-down" aria-hidden="true"></i></span></span>
+              </summary>
+              <section class="pf-v6-c-nav__subnav" aria-label="{{.Title}}">
+                <ul class="pf-v6-c-nav__list" role="list">
+                  {{range .Links}}
+                  <li class="pf-v6-c-nav__item">
+                    <a class="pf-v6-c-nav__link{{if .IsCurrent}} pf-m-current{{end}}" href="{{.Path}}"{{if .IsCurrent}} aria-current="page"{{end}}>
+                      <span class="pf-v6-c-nav__link-text">{{.Name}}</span>
+                    </a>
+                  </li>
+                  {{end}}
+                </ul>
+              </section>
+            </details>
+          </li>
+          {{end}}
+        </ul>
+      </nav>
+    </div>
+  </div>
   <div class="pf-v6-c-page__main-container pf-m-fill" tabindex="-1">
     <main class="pf-v6-c-page__main" tabindex="-1" id="main">
       {{if .Breadcrumb}}
@@ -212,6 +271,14 @@
 </body>
 </html>
 {{end}}
+
+{{/* "level-switch-face" takes a Page: the round mark with the account's initials, its name and the
+     level of the page. */}}
+{{define "level-switch-face"}}<span class="pf-v6-c-menu-toggle__icon"><span class="panel-initials" aria-hidden="true">{{.Initials}}</span></span>
+        <span class="pf-v6-c-menu-toggle__text panel-level-switch-text">
+          <span class="panel-level-switch-name">{{.Username}}{{if .ActingFor}} (by {{.ActingFor}}){{end}}</span>
+          <span class="panel-level-switch-level">{{.Level.Name}}</span>
+        </span>{{end}}
 
 {{define "head"}}
   <meta charset="utf-8">

@@ -1837,7 +1837,7 @@ func TestHomePages(t *testing.T) {
 	boss := panel.addBoss()
 	hostco := panel.addHostco(boss)
 	panel.addAlice(hostco)
-	const adminLink, resellerLink, userLink = `href="/admin" class`, `href="/reseller" class`, `href="/user" class`
+	const adminLink, resellerLink, userLink = `href="/admin"`, `href="/reseller"`, `href="/user"`
 
 	asBoss := panel.newVisitor()
 	asBoss.signIn("boss")
