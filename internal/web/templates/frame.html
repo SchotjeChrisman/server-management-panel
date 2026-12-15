@@ -20,13 +20,23 @@
         </button>
       </span>
       <div class="pf-v6-c-masthead__brand">
-        <a class="panel-brand" href="/"><i class="fas fa-server panel-brand-mark" aria-hidden="true"></i>Server Panel</a>
+        <a class="panel-brand" href="/" aria-label="Server Panel"><i class="fas fa-server panel-brand-mark" aria-hidden="true"></i><span class="panel-brand-name">Server Panel</span></a>
       </div>
     </div>
     <div class="pf-v6-c-masthead__content">
       <div class="pf-v6-c-toolbar pf-m-static">
         <div class="pf-v6-c-toolbar__content">
           <div class="pf-v6-c-toolbar__content-section">
+            <div class="pf-v6-c-toolbar__item panel-top-search">
+              <form class="pf-v6-c-text-input-group" method="get" action="/search" role="search">
+                <div class="pf-v6-c-text-input-group__main pf-m-icon">
+                  <span class="pf-v6-c-text-input-group__text">
+                    <span class="pf-v6-c-text-input-group__icon">{{template "icon-search"}}</span>
+                    <input class="pf-v6-c-text-input-group__text-input" type="search" name="q" value="{{.Searched}}" maxlength="64" placeholder="Search pages, accounts and domains" aria-label="Search pages, accounts and domains" aria-keyshortcuts="/" data-search-shortcut>
+                  </span>
+                </div>
+              </form>
+            </div>
             <div class="pf-v6-c-toolbar__group pf-m-align-end">
               {{if .MessagesPath}}
               <div class="pf-v6-c-toolbar__item">
@@ -167,9 +177,7 @@
                 <ul class="pf-v6-c-nav__list" role="list">
                   {{range .Links}}
                   <li class="pf-v6-c-nav__item">
-                    <a class="pf-v6-c-nav__link{{if .IsCurrent}} pf-m-current{{end}}" href="{{.Path}}"{{if .IsCurrent}} aria-current="page"{{end}}>
-                      <span class="pf-v6-c-nav__link-text">{{.Name}}</span>
-                    </a>
+                    <a class="pf-v6-c-nav__link{{if .IsCurrent}} pf-m-current{{end}}" href="{{.Path}}"{{if .IsCurrent}} aria-current="page"{{end}}><span class="pf-v6-c-nav__link-text">{{.Name}}</span></a>
                   </li>
                   {{end}}
                 </ul>

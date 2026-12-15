@@ -167,6 +167,7 @@ func NewHandler(parts Parts) http.Handler {
 	site.addAdminRoutes(pages)
 	site.addResellerRoutes(pages)
 	site.addUserRoutes(pages)
+	site.addSearchRoutes(pages)
 	// The API reads its own bodies, as JSON under caps of its own, so it is kept from the form reader.
 	everything := http.NewServeMux()
 	everything.Handle(apiPath, parts.API)

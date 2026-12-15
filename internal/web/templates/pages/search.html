@@ -1,0 +1,39 @@
+{{/* The search of the top bar. Takes a Page whose Content is a SearchResults. */}}
+{{template "frame" .}}
+{{define "content"}}{{with .Content}}
+{{if not .Query}}
+<p class="panel-description">Type part of the name of a page, an account or a domain in the search box above.</p>
+{{else if not .Sections}}
+<div class="pf-v6-c-empty-state pf-m-sm">
+  <div class="pf-v6-c-empty-state__content">
+    <div class="pf-v6-c-empty-state__header">
+      <div class="pf-v6-c-empty-state__icon">{{template "icon-search"}}</div>
+      <div class="pf-v6-c-empty-state__title"><h2 class="pf-v6-c-empty-state__title-text">Nothing found</h2></div>
+    </div>
+    <div class="pf-v6-c-empty-state__body">No page, account or domain has “{{.Query}}” in its name.</div>
+  </div>
+</div>
+{{else}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  {{range .Sections}}
+  <div class="pf-v6-l-stack__item">
+    {{template "card-start" .Title}}
+    <ul class="pf-v6-c-data-list pf-m-compact" role="list" aria-label="{{.Title}}">
+      {{range .Found}}
+      <li class="pf-v6-c-data-list__item">
+        <div class="pf-v6-c-data-list__item-row">
+          <div class="pf-v6-c-data-list__item-content">
+            <div class="pf-v6-c-data-list__cell"><a href="{{.Path}}">{{.Name}}</a></div>
+            <div class="pf-v6-c-data-list__cell panel-description">{{.Where}}</div>
+          </div>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+    {{if .Left}}<p class="pf-v6-c-content--p panel-description panel-below">{{.Left}} more not shown. Type more of the name to narrow the search.</p>{{end}}
+    {{template "card-end"}}
+  </div>
+  {{end}}
+</div>
+{{end}}
+{{end}}{{end}}

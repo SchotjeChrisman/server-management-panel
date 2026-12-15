@@ -180,7 +180,7 @@ func TestFrameTopBar(t *testing.T) {
 	})
 	wantAll(t, html,
 		"<title>Admin level - Server Panel</title>",
-		">Server Panel</a>",
+		`<span class="panel-brand-name">Server Panel</span></a>`,
 		// The level switch names the account and the level, and its menu holds the levels.
 		`<button class="pf-v6-c-menu-toggle pf-m-full-width panel-level-switch" type="button" popovertarget="level-menu">`,
 		`<span class="panel-initials" aria-hidden="true">CH</span>`,

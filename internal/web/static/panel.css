@@ -720,3 +720,15 @@ dialog.pf-v6-c-modal-box::backdrop {
 .pf-v6-c-check + .pf-v6-c-form__helper-text {
   padding-inline-start: calc(1rem + var(--pf-t--global--spacer--gap--text-to-element--default));
 }
+
+/* The search box of the top bar, as wide as drawn where the bar has the room. */
+.panel-top-search {
+  flex: 0 1 30rem;
+}
+
+/* A narrow top bar gives the brand's room to the search box; the mark still leads home. */
+@media (max-width: 62rem) {
+  .panel-brand-name {
+    display: none;
+  }
+}

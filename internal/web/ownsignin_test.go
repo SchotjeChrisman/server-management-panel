@@ -117,7 +117,8 @@ func TestTwoStepPageStates(t *testing.T) {
 
 	codes := inFrame(TwoStepPage{IsOn: true, RecoveryCodes: []string{"abcde-fghij", markup}, DonePath: passwordPath})
 	wantAll(t, codes, "<li><code>abcde-fghij</code></li>", markupEscaped, `href="/user/password"`, "Done</span>")
-	wantNone(t, codes, markup, "<form class")
+	wantNone(t, codes, markup)
+	wantNone(t, contentOf(t, codes), "<form class")
 }
 
 func TestSecondStepWithoutAPendingSignInLeadsBackToSignIn(t *testing.T) {

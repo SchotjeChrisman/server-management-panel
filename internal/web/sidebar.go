@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/signin"
 	"serverpanel/internal/sites"
 )
 
@@ -89,10 +90,12 @@ type groupsKey struct{}
 // groupsRead returns the groups of a level for the request's account.
 type groupsRead func(ctx context.Context, level accounts.Level) ([]LinkGroup, error)
 
-// groupsReader reads an account's groups. At User level the pages of a domain are for the domain
-// the address names, if it is the account's own, else for its first.
-func (site *site) groupsReader(r *http.Request, actor accounts.Account) groupsRead {
+// groupsReader reads the groups of a session's account. At User level the pages of a domain are
+// for the domain the address names, if it is the account's own, else for its first.
+func (site *site) groupsReader(r *http.Request, session signin.Session) groupsRead {
+	actor := session.Account
 	asked := []string{r.PathValue(paramDomain), r.URL.Query().Get(paramDomain)}
+	isActing := session.IsActing()
 	return func(ctx context.Context, level accounts.Level) ([]LinkGroup, error) {
 		switch level {
 		case accounts.LevelAdmin:
@@ -104,7 +107,7 @@ func (site *site) groupsReader(r *http.Request, actor accounts.Account) groupsRe
 		if err != nil {
 			return nil, err
 		}
-		return site.userGroups(actor, domainForGroups(own, asked)), nil
+		return site.userGroups(actor, domainForGroups(own, asked), isActing), nil
 	}
 }
 

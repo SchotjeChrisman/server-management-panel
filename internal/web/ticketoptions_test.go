@@ -33,7 +33,8 @@ func TestTicketsTurnedOff(t *testing.T) {
 	wantStatus(t, off, http.StatusOK)
 	wantAll(t, off.Body.String(), `id="page-title">Create a ticket</h1>`,
 		`<p class="panel-text">Call 555 0100 or read <a href="https://example.com/help?a=1&amp;b=2">the help pages</a>. &lt;b&gt;No&lt;/b&gt; &lt;a href=&#34;javascript:alert(1)&#34;&gt;tickets&lt;/a&gt;.</p>`)
-	wantNone(t, off.Body.String(), "<form class", "<textarea", "<b>No</b>", `href="javascript`, turnedOffText)
+	wantNone(t, off.Body.String(), "<b>No</b>", `href="javascript`, turnedOffText)
+	wantNone(t, contentOf(t, off.Body.String()), "<form class", "<textarea")
 	// People still see the link to the ticket form.
 	wantAll(t, asAlice.get("/user/messages").Body.String(), `href="/user/messages/create"`)
 

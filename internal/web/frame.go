@@ -34,6 +34,9 @@ type Page struct {
 	Level     Link   // the level this page belongs to, named on the level switch
 	// Sidebar is the level's dashboard and pages, under the level switch.
 	Sidebar Sidebar
+	// Searched is the text in the top bar's search box: what the search page looked for; empty
+	// on every other page.
+	Searched string
 	// PrefersDark says that the account chose the dark appearance.
 	PrefersDark bool
 	// ReturnPath is where the user menu's Appearance entry comes back to: this page.

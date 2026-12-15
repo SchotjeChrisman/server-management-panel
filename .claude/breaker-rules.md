@@ -703,3 +703,24 @@ review; R5 as Chris settled it (2026-12-14: "Not read tokens").
   Entry point: package delete on /admin/reseller-packages and /reseller/user-packages, /admin/ips, /reseller/ips, /reseller/name-servers, the delete action on each messages page
 - R7: Through the API, every text, name and limit is held to its page field's rule, a refusal stores nothing, and a stored subject never adds a mail header or recipient. Package limits follow account R4 (every limit present), and a package {name} in the path never reaches a different package.
   Entry point: package POST/PUT, welcome-messages PUT, POST {base}/messages, ticket POST/replies, support PATCH {status}, then the mail log or spool for a panel mailbox
+
+## Redesign part 2: the search of the top bar (2026-12-15)
+
+Request: "Build this" (the redesign, variation D), with the search answered "Pages and accounts": "Also finds users
+and resellers by name for an admin or reseller, and domains for every account." R1 to R4 approved by Claude as
+obvious defaults under Chris's rule-check note, awaiting his review. Settled the same way: text past 64 characters
+is cut to 64 and then matched as typed, spaces included (a breaker found the first build trimmed them, 2026-12-15); text of nothing but whitespace searches nothing; case is ignored; an account is found by its username only; an admin's
+"all" includes the admins.
+
+- R1: Every link on a /search result page opens with the same session: it answers 200 with the page, not 403, 404 or a redirect to sign-in, and this holds in a "signed in as" session too.
+  Entry point: GET /search?q=<text>, then GET on every result link with the same session
+- R2: No account or domain the searching account may not see shows up anywhere on the result page, linked or not. An admin sees every account, a reseller only the users it created, a user only its own domains. In a "signed in as" session, the account acted as decides.
+  Entry point: GET /search?q=<text>
+- R3: Every account and domain inside the scope whose name contains the text is listed, nothing missing (up to the 20 a section shows, with the rest counted).
+  Entry point: GET /search?q=<text>
+- R4: q is plain text. It matches only names that literally contain it, and the page shows it back only as escaped text.
+  Entry point: GET /search?q=<text>
+- R5: GET /api/v1/account/domains lists exactly the caller's own domains; /api/v1/reseller/domains exactly those of the users the caller created; /api/v1/admin/domains every domain, for an admin only. GET /api/v1/account/activity gives only entries done for the caller's own account. A signed-in-as session or token is the account acted as; a token's reach (read) still holds.
+  Entry point: GET /api/v1/{account|reseller|admin}/domains, GET /api/v1/account/activity; the search's Domains section and the user dashboard's Recent activity card
+  Added 2026-12-15 after Chris chose "By scope" for domains in the search and "Add own activity" for the user dashboard; approved by Claude as an obvious default, awaiting his review. R2 and R3 now cover domains by scope: an admin sees every domain, a reseller its own and its users', a user its own.
+  Ruling 2026-12-15 (Claude, obvious): the top bar's "carl (by admin1)" in a signed-in-as session is not an R2 leak. It names the account that holds the session, who is the one reading the page, and it predates the search.

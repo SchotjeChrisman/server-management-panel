@@ -55,8 +55,10 @@ var domainRowsPages = []rowsPage{subdomainsPage, pointersPage, redirectsPage, mi
 // userGroups are the pages of User level, in the groups of the sidebar and the home page. The
 // pages that work on a domain are there for an account that has one, each for the chosen domain;
 // the zone pages only where the account has DNS control over it. The Message system of a reseller
-// or an admin is at its own level. A group left without pages is left out.
-func (site *site) userGroups(actor accounts.Account, chosen sites.Domain) []LinkGroup {
+// or an admin is at its own level. Password and sign-in and API tokens are the account owner's
+// own: a session signed in as the account goes without them. A group left without pages is left
+// out.
+func (site *site) userGroups(actor accounts.Account, chosen sites.Domain, isActing bool) []LinkGroup {
 	domain := chosen.Name
 	hasDomain := domain != ""
 	isZoneOpen := hasDomain && hasDNSControl(actor, chosen)
@@ -107,10 +109,13 @@ func (site *site) userGroups(actor accounts.Account, chosen sites.Domain) []Link
 	if highestLevel(actor) == accounts.LevelUser {
 		account = append(account, site.userMessages().list())
 	}
-	account = append(account, Link{Name: "Password and sign-in", Path: passwordPath})
-	// An admin has its tokens in Settings at Admin level.
-	if highestLevel(actor) != accounts.LevelAdmin {
-		account = append(account, userTokensPage)
+	// The account's own way in, which the API keeps to the account's own sessions. An admin has
+	// its tokens in Settings at Admin level.
+	if !isActing {
+		account = append(account, Link{Name: "Password and sign-in", Path: passwordPath})
+		if highestLevel(actor) != accounts.LevelAdmin {
+			account = append(account, userTokensPage)
+		}
 	}
 
 	groups := []LinkGroup{
@@ -181,7 +186,7 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 		Description: description,
 		Choice:      domainChoice(own, domain),
 		Content: Home{
-			Groups:     site.userGroups(actor, domainNamed(own, domain)),
+			Groups:     site.userGroups(actor, domainNamed(own, domain), sessionOf(r).IsActing()),
 			PanelTitle: "Your account",
 			Figures: []Detail{
 				usageFigure("Disk space", used.Disk, limits.DiskSpaceMB),

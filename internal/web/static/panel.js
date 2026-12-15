@@ -129,3 +129,16 @@ document.addEventListener('click', (event) => {
   const isExpanded = document.getElementById(toggle.getAttribute('aria-controls')).classList.toggle('pf-m-expanded');
   toggle.setAttribute('aria-expanded', String(isExpanded));
 });
+
+// "/" anywhere outside a field puts the cursor in the top bar's search box.
+document.addEventListener('keydown', (event) => {
+  const isTyping = event.target.closest('input, textarea, select, [contenteditable]');
+  if (event.key !== '/' || isTyping || event.ctrlKey || event.metaKey || event.altKey) {
+    return;
+  }
+  const search = document.querySelector('[data-search-shortcut]');
+  if (search) {
+    event.preventDefault();
+    search.focus();
+  }
+});
