@@ -14372,3 +14372,36 @@ then a verifier, then commits and a push.
   field otherwise), so what a client sends reads back the same.
 - The create forms read the address choices from the API: the IP manager's list for "Domain IP", and the caller's
   addresses that no user owns for "IP".
+
+## Redesign: sidebar, search, dashboards and calmer lists (build plan, 2026-12-15)
+
+Chris reviewed four figcraft variations (/home/claude/figcraft/server-panel-variations, `python3 variations.py`,
+exports 01 to 11) and chose D: "I like the user level switch in the sidebar like the last design. Place the
+command/search bar in the topbar not in the sidebar. Keep UI simple and less colorfull, keep in line with the
+design system", then "Make the grid in the content area more rigid", "Lower the radii" and "Build this".
+Exports 09 to 11 are the drawings. Chris's answers (2026-12-15): search finds pages and accounts; start keeping
+a daily bandwidth history so the dashboard can chart it; restyle the lists too; commit and push each part.
+
+### Parts, one commit each
+
+1. Frame. Every page: a top bar with the brand, the search box (a GET form to /search) and the messages,
+   bell and user menu; a PatternFly sidebar with the level switch on top (the account and the level, a menu
+   of the levels it holds) and the level's pages under Dashboard in expandable groups, native `<details>`
+   so no script is needed; the group of the page shown is open and its page marked. The groups are the
+   ones the home pages list today (User level regrouped as Sites, E-mail, Files and data, Developer,
+   Account), built once per level and shared by the sidebar and the search. Radii are halved (cards 8,
+   controls 4; pills stay pills), icons grey, brand blue the only accent, status colours only for state.
+   At User level the pages of a domain follow the domain of the address, else the account's first.
+2. Search. GET /search?q= lists the pages of every level the account holds whose name holds the text, then
+   the accounts and domains the account may see (an admin: all; a reseller: its users; a user: its own
+   domains), read through the API with the session's caller. Nothing the account cannot open is listed.
+3. Bandwidth history. The usage service already keeps each account's bandwidth per day (bandwidth_days,
+   400 days; Claude's question to Chris wrongly said only monthly totals were kept). It gains a read of
+   the last 30 days per account and for the server, the API gives it, and the user dashboard charts the
+   account's days and the admin dashboard the server's.
+4. Dashboards. The three level homes become dashboards on PatternFly's 12-column grid (cards of 3, 6 or 12
+   columns, one height per row): usage tiles, the bandwidth chart, quick actions, domains, recent activity
+   (User); counts, resource donuts, bandwidth, services, what needs attention (Admin); counts, usage,
+   users near their limits, quick actions (Reseller).
+5. Lists. Name cells of accounts and mailboxes get an avatar of initials, cells of used space against a
+   limit a usage bar; status labels as now.
