@@ -103,12 +103,12 @@ func TestHomeMailLinks(t *testing.T) {
 	alice := panel.aliceWithDomains("alice.example.org")
 	const homePage = "/user?domain=alice.example.org"
 	links := []string{
-		`<a href="/user/domains/alice.example.org/mail/accounts">E-mail accounts</a>`,
-		`<a href="/user/domains/alice.example.org/mail/catch-all">Catch-all e-mail</a>`,
-		`<a href="/user/domains/alice.example.org/mail/forwarders">Forwarders</a>`,
-		`<a href="/user/domains/alice.example.org/mail/autoresponders">Autoresponders</a>`,
-		`<a href="/user/domains/alice.example.org/mail/vacations">Vacation messages</a>`,
-		`<a href="/user/domains/alice.example.org/mail/spam">Spam filters</a>`,
+		sidebarLink("/user/domains/alice.example.org/mail/accounts", "E-mail accounts"),
+		sidebarLink("/user/domains/alice.example.org/mail/catch-all", "Catch-all e-mail"),
+		sidebarLink("/user/domains/alice.example.org/mail/forwarders", "Forwarders"),
+		sidebarLink("/user/domains/alice.example.org/mail/autoresponders", "Autoresponders"),
+		sidebarLink("/user/domains/alice.example.org/mail/vacations", "Vacation messages"),
+		sidebarLink("/user/domains/alice.example.org/mail/spam", "Spam filters"),
 	}
 	wantInOrder(t, alice.get(homePage).Body.String(), links...)
 	panel.exec("UPDATE domains SET not_finished = 1 WHERE name = 'alice.example.org'")

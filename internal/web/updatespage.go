@@ -351,6 +351,9 @@ func (site *site) restartServer(w http.ResponseWriter, r *http.Request, actor ac
 	}
 }
 
+// noUpdatesText is the figure of the updates when none waits.
+const noUpdatesText = "None waiting"
+
 // updatesFigure is the admin home's line "5 waiting, 2 for security". The home is shown without
 // it when what waits cannot be read, as on a server without the panel's apt units.
 func (site *site) updatesFigure(r *http.Request) (detail Detail, isKnown bool) {
@@ -362,7 +365,7 @@ func (site *site) updatesFigure(r *http.Request) (detail Detail, isKnown bool) {
 		return Detail{}, false
 	}
 	if len(updates.Waiting) == 0 {
-		return figure("Updates", "None waiting"), true
+		return figure("Updates", noUpdatesText), true
 	}
 	security := 0
 	for _, update := range updates.Waiting {

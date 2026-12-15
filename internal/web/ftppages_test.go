@@ -137,7 +137,7 @@ func TestFTPAccountsLimitAndCounts(t *testing.T) {
 	wantStatus(t, refused, statusRefusedForm)
 	wantAll(t, refused.Body.String(), "This account has as many FTP accounts as its limit allows.")
 
-	wantAll(t, alice.get("/user").Body.String(), `<span class="pf-v6-c-description-list__text">FTP accounts</span>`, ">3 of 3<")
+	wantAll(t, alice.get("/user").Body.String(), "FTP accounts 3 of 3")
 	wantInOrder(t, alice.get(statisticsPath).Body.String(),
 		cellOf("Setting", "Domain pointers"),
 		cellOf("Setting", "FTP accounts"), cellOf("alice.example.org", "3"), cellOf("Whole account", "3"), cellOf("Maximum usage", "3"),
@@ -260,7 +260,7 @@ func TestFTPAccountNamedAfterTheUser(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
 	alice := panel.visitorAs("alice")
-	wantAll(t, alice.get("/user").Body.String(), `<a href="/user/ftp/main">FTP accounts</a>`)
+	wantAll(t, alice.get("/user").Body.String(), sidebarLink("/user/ftp/main", "FTP accounts"))
 	wantInOrder(t, alice.get(mainFTPAccountPath).Body.String(),
 		`<a href="/user" class="pf-v6-c-breadcrumb__link">User level</a>`,
 		`<h1 class="pf-v6-c-title pf-m-2xl" id="page-title">Modify FTP account</h1>`,
@@ -279,7 +279,7 @@ func TestFTPAccountNamedAfterTheUser(t *testing.T) {
 	wantLogged(t, panel, "setting the password", did("Modify FTP account alice", "alice", "alice"))
 
 	withDomain := panel.aliceWithDomains("alice.example.org")
-	wantAll(t, withDomain.get("/user").Body.String(), `<a href="/user/domains/alice.example.org/ftp">FTP accounts</a>`)
+	wantAll(t, withDomain.get("/user").Body.String(), sidebarLink("/user/domains/alice.example.org/ftp", "FTP accounts"))
 	const fromDomain = mainFTPAccountPath + "?domain=alice.example.org"
 	wantInOrder(t, withDomain.get(fromDomain).Body.String(),
 		`<a href="/user/domains/alice.example.org/ftp" class="pf-v6-c-breadcrumb__link">FTP accounts</a>`,

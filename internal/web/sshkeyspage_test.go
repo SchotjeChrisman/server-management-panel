@@ -130,7 +130,7 @@ func TestTheSSHKeysPage(t *testing.T) {
 		t.Errorf("%d keys have a menu, want the panel's one", menus)
 	}
 	wantNone(t, page, addKeyDialogOpen, questionOpen)
-	wantAll(t, boss.get("/admin").Body.String(), `<a href="/admin/ssh-keys">SSH keys</a>`)
+	wantAll(t, boss.get("/admin").Body.String(), sidebarLink("/admin/ssh-keys", "SSH keys"))
 }
 
 // Rule: Add key asks for the current password and checks the key; one that works writes root's

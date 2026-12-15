@@ -221,7 +221,7 @@ func TestThePanelUpdatesPageWithoutAKey(t *testing.T) {
 		t.Error("an update was staged without a key")
 	}
 
-	wantAll(t, boss.get("/admin").Body.String(), `<a href="/admin/panel">Panel updates</a>`)
+	wantAll(t, boss.get("/admin").Body.String(), sidebarLink("/admin/panel", "Panel updates"))
 }
 
 // Rule: a panel built without the name of its repository says so in place of the outcome.

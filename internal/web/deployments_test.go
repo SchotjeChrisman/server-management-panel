@@ -65,7 +65,7 @@ func TestDeploymentsArePutTogetherAndRun(t *testing.T) {
 	wantInOrder(t, alice.get(deploymentsOfAlice).Body.String(),
 		`<a class="pf-v6-c-breadcrumb__link pf-m-current" aria-current="page">Deployments</a>`,
 		"No repository yet.", `href="`+deploymentsOfAlice+`/edit"`, "Set up")
-	wantAll(t, alice.get("/user?domain=alice.example.org").Body.String(), `<a href="`+deploymentsOfAlice+`">Deployments</a>`)
+	wantAll(t, alice.get("/user?domain=alice.example.org").Body.String(), sidebarLink(deploymentsOfAlice, "Deployments"))
 	wantInOrder(t, alice.get(deploymentsOfAlice+"/edit").Body.String(),
 		"Edit repository", `name="repository" value=""`, `placeholder="git@github.com:example/site.git"`, `name="branch" value="main"`, "Save", "Cancel")
 

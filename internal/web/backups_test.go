@@ -150,7 +150,7 @@ func TestBackupsPageAsDrawn(t *testing.T) {
 	wantNone(t, page, "notes.txt", "backup-Dec-1-2026-1.tar.gz", "Last result", "Only the newest 200")
 
 	wantInOrder(t, alice.get("/user?domain=alice.example.org").Body.String(),
-		`<h2 class="pf-v6-c-card__title-text">Files and data</h2>`, "MySQL databases", `<a href="/user/backups">Create / restore backups</a>`)
+		sidebarGroup("Files and data"), "MySQL databases", sidebarLink("/user/backups", "Create / restore backups"))
 }
 
 // Rule: only the newest 200 backups are listed, with a line that says where the others are.

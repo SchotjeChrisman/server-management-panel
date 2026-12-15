@@ -81,7 +81,7 @@ func TestAlertsAndTheBell(t *testing.T) {
 		`<a href="/admin/monitoring/services">Service uptime</a>`, "Trouble",
 		`<a href="/admin/monitoring/resources">Resource history</a>`, "Look at it",
 		`<a href="/admin/updates">Operating system updates</a>`)
-	wantAll(t, boss.get("/admin").Body.String(), "Open alerts", `<a href="/admin/monitoring/rules">Alert rules</a>`)
+	wantAll(t, boss.get("/admin").Body.String(), "Open alerts", sidebarLink("/admin/monitoring/rules", "Alert rules"))
 
 	soFar := len(panel.logged())
 	wantStatus(t, boss.post(acknowledgeAlertsPath, url.Values{TickedField: {"one"}}), http.StatusForbidden)

@@ -251,7 +251,7 @@ func TestMailAccountsLimitAndCounts(t *testing.T) {
 	wantStatus(t, refused, statusRefusedForm)
 	wantAll(t, refused.Body.String(), "This account has as many e-mail accounts as its limit allows.")
 
-	wantAll(t, alice.get("/user").Body.String(), `<span class="pf-v6-c-description-list__text">E-mail accounts</span>`, ">3 of 3<")
+	wantInOrder(t, alice.get("/user").Body.String(), tileFigure("E-mail accounts", "3", "3")...)
 	panel.exec("INSERT INTO mail_forwarders (domain, name, destination) VALUES ('alice.example.org', 'all', 'a@example.net')")
 	wantInOrder(t, alice.get(statisticsPath).Body.String(),
 		cellOf("Setting", "Subdomains"),
@@ -473,7 +473,7 @@ func TestHomeMailAccountsLinkFollowsTheChosenDomainBeingFinished(t *testing.T) {
 	panel := newPopulatedPanel(t)
 	alice := panel.aliceWithDomains("alice.example.org")
 	const homePage = "/user?domain=alice.example.org"
-	link := `<a href="/user/domains/alice.example.org/mail/accounts">E-mail accounts</a>`
+	link := sidebarLink("/user/domains/alice.example.org/mail/accounts", "E-mail accounts")
 	wantAll(t, alice.get(homePage).Body.String(), link)
 	panel.exec("UPDATE domains SET not_finished = 1 WHERE name = 'alice.example.org'")
 	wantNone(t, alice.get(homePage).Body.String(), link)

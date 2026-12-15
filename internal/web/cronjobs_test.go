@@ -41,7 +41,7 @@ func TestCronJobsAreAddedAndDeleted(t *testing.T) {
 	)
 	wantInOrder(t, alice.get(cronJobsOfAlice).Body.String(),
 		`panel-row-form panel-columns-9"`, `name="weekday"`, `panel-span-3`, `name="command"`, `type="submit"`)
-	wantAll(t, alice.get("/user?domain=alice.example.org").Body.String(), `<a href="`+cronJobsOfAlice+`">Cron jobs</a>`)
+	wantAll(t, alice.get("/user?domain=alice.example.org").Body.String(), sidebarLink(cronJobsOfAlice, "Cron jobs"))
 
 	asked := panel.rootService.requests()
 	hostile := `echo "<script>alert(1)</script>" > /dev/null`

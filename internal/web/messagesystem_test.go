@@ -91,18 +91,16 @@ func TestHomePagesLeadToMessagesAndSupport(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
 	asBoss, asHostco, asAlice := panel.visitorAs("boss"), panel.visitorAs("hostco"), panel.visitorAs("alice")
-	link := func(path, name string) string {
-		return `<li class="pf-v6-l-grid__item"><a href="` + path + `">` + name + `</a>`
-	}
+	link := sidebarLink
 
 	adminHome := asBoss.get("/admin").Body.String()
-	wantInOrder(t, adminHome, "Activity and automation", link("/admin/messages", "Message system"), link("/admin/support", "Support requests"))
+	wantInOrder(t, adminHome, sidebarGroup("Activity and automation"), link("/admin/messages", "Message system"), link("/admin/support", "Support requests"))
 	resellerHomeOfAnAdmin := asBoss.get("/reseller").Body.String()
-	wantInOrder(t, resellerHomeOfAnAdmin, ">Messages<", link("/reseller/message-all-users", "Message all users"), link("/reseller/support", "Support requests"))
+	wantInOrder(t, resellerHomeOfAnAdmin, sidebarGroup("Messages"), link("/reseller/message-all-users", "Message all users"), link("/reseller/support", "Support requests"))
 	wantNone(t, resellerHomeOfAnAdmin, link("/reseller/contact-admin", "Contact server admin"), link("/reseller/messages", "Message system"))
 
 	resellerHome := asHostco.get("/reseller").Body.String()
-	wantInOrder(t, resellerHome, ">Messages<", link("/reseller/message-all-users", "Message all users"), link("/reseller/contact-admin", "Contact server admin"),
+	wantInOrder(t, resellerHome, sidebarGroup("Messages"), link("/reseller/message-all-users", "Message all users"), link("/reseller/contact-admin", "Contact server admin"),
 		link("/reseller/messages", "Message system"), link("/reseller/support", "Support requests"))
 
 	wantAll(t, asAlice.get("/user").Body.String(), link("/user/messages", "Message system"))

@@ -1,10 +1,12 @@
 package web
 
 import (
+	"log"
 	"net/http"
 	"strconv"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/alerts"
 	"serverpanel/internal/api"
 )
 
@@ -158,33 +160,69 @@ func (site *site) adminHome(w http.ResponseWriter, r *http.Request, actor accoun
 		fail(w, err)
 		return
 	}
-	figures := []Detail{loadFigure(machine), memoryFigure(machine)}
-	if disk, isKnown := site.diskFigure(r); isKnown {
-		figures = append(figures, disk)
+	bandwidth, err := site.bandwidthChart(r, "/api/v1/admin/bandwidth")
+	if err != nil {
+		fail(w, err)
+		return
 	}
-	figures = append(figures,
-		figure("Bandwidth this month", used.Total().Bandwidth.Text()),
-		figure("Resellers", countText(resellers)),
-		figure("Users", countText(users)),
-		figure("Domains", strconv.Itoa(total(domainCounts))),
-	)
-	if updates, isKnown := site.updatesFigure(r); isKnown {
-		figures = append(figures, updates)
-	}
+	bandwidth.Now += " · " + used.Total().Bandwidth.Text() + " this month"
 	bell, err := site.alerts.Bell(r.Context())
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	figures = append(figures, figure("Open alerts", strconv.Itoa(bell.OpenCount)))
+	resources := []Detail{loadFigure(machine), memoryFigure(machine)}
+	if disk, isKnown := site.diskFigure(r); isKnown {
+		resources = append(resources, disk)
+	}
 	showInFrame(w, r, http.StatusOK, actor, accounts.LevelAdmin, "level-home", Page{
 		Title:       AdminLevel.Name,
 		Description: signedInAs(actor),
 		Posts:       []Link{{Name: "Reboot", Path: restartPath}},
-		Content: Home{
-			Groups:     site.adminGroups(),
-			PanelTitle: "This server",
-			Figures:    figures,
+		Content: Dashboard{
+			Tiles: []Tile{
+				tileOf("users", figure("Resellers", countText(resellers))),
+				tileOf("user", figure("Users", countText(users))),
+				tileOf("globe", figure("Domains", strconv.Itoa(total(domainCounts)))),
+				tileOf("bell", figure("Open alerts", strconv.Itoa(bell.OpenCount))),
+			},
+			Rows: [][]DashboardCard{
+				{
+					{Title: "Resources", More: resourceHistoryPage, Columns: 6, Gauges: resources},
+					{Title: "Bandwidth", More: usageByAccountPage, Columns: 6, Chart: bandwidth},
+				},
+				{
+					{Title: "Services", More: adminServicesPage, Columns: 6, Items: site.serviceItems(r), Empty: "The services cannot be read now."},
+					{Title: "Needs attention", More: alertsPage, Columns: 6, Items: site.attentionItems(r, bell), Empty: "Nothing needs attention."},
+				},
+			},
 		},
 	})
+}
+
+// serviceItems are the services of the server with their state; none when they cannot be read,
+// which the services page then explains.
+func (site *site) serviceItems(r *http.Request) []Item {
+	units, err := site.services.Units(r.Context())
+	if err != nil {
+		log.Printf("the admin dashboard shows no services: %v", err)
+		return nil
+	}
+	items := make([]Item, len(units))
+	for index, unit := range units {
+		items[index] = Item{Link: Link{Name: unit.Name}, Text: unit.Purpose, Status: Status(unit.Status)}
+	}
+	return items
+}
+
+// attentionItems are the newest open alerts and the updates waiting.
+func (site *site) attentionItems(r *http.Request, bell alerts.Bell) []Item {
+	var items []Item
+	for _, alert := range alertsBellOf(bell, site.now()).Items {
+		items = append(items, Item{Icon: "exclamation-triangle", Link: Link{Name: alert.Title, Path: alert.Path}, Text: alert.Line, Status: Open})
+	}
+	if updates, isKnown := site.updatesFigure(r); isKnown && updates.Value.Text != noUpdatesText {
+		items = append(items, Item{Icon: "download", Link: Link{Name: updates.Value.Text, Path: updatesPage.Path}, Text: updatesPage.Name})
+	}
+	return items
 }

@@ -238,9 +238,9 @@ func TestTheHomesShowTheMachineAndLeadToTheServices(t *testing.T) {
 	panel := newPopulatedPanel(t)
 	home := panel.visitorAs("boss").get("/admin").Body.String()
 	wantAll(t, home,
-		"1.31 on 4 cores", `<progress class="panel-figure-bar" max="100" value="32" aria-label="Load">`,
-		"3.1 GB of 8 GB", `<progress class="panel-figure-bar" max="100" value="38" aria-label="Memory">`,
-		`<a href="/admin/services">System / services info</a>`)
-	wantAll(t, panel.visitorAs("hostco").get("/reseller").Body.String(), `<a href="/reseller/services">System / services info</a>`)
-	wantAll(t, panel.visitorAs("alice").get("/user").Body.String(), `<a href="/user/services">System / services info</a>`)
+		`<div class="panel-description">Load 1.31 on 4 cores</div>`, `stroke-dasharray="32 100"`,
+		`<div class="panel-description">Memory 3.1 GB of 8 GB</div>`, `stroke-dasharray="38 100"`,
+		sidebarLink("/admin/services", "System / services info"))
+	wantAll(t, panel.visitorAs("hostco").get("/reseller").Body.String(), sidebarLink("/reseller/services", "System / services info"))
+	wantAll(t, panel.visitorAs("alice").get("/user").Body.String(), sidebarLink("/user/services", "System / services info"))
 }

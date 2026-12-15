@@ -614,13 +614,13 @@ func TestDomainCounts(t *testing.T) {
 		return []string{`<span class="pf-v6-c-description-list__text">Domains</span>`, `<div class="pf-v6-c-description-list__text">` + text + `</div>`}
 	}
 
-	wantInOrder(t, alice.get("/user").Body.String(), append([]string{`<a href="/user/domains">Domain setup</a>`, `<a href="/user/password">`}, domainsFigure("2 of Unlimited")...)...)
+	wantInOrder(t, alice.get("/user").Body.String(), append([]string{sidebarLink("/user/domains", "Domain setup"), sidebarLink("/user/password", "Password and sign-in")}, "Domains 2 of Unlimited")...)
 	hostco := panel.visitorAs("hostco")
-	wantInOrder(t, hostco.get("/reseller").Body.String(), domainsFigure("3 of Unlimited")...)
-	wantInOrder(t, hostco.get("/user").Body.String(), domainsFigure("1 of Unlimited")...)
+	wantInOrder(t, hostco.get("/reseller").Body.String(), tileFigure("Domains", "3", "Unlimited")...)
+	wantAll(t, hostco.get("/user").Body.String(), "Domains 1 of Unlimited")
 	boss := panel.visitorAs("boss")
-	wantInOrder(t, boss.get("/admin").Body.String(), domainsFigure("3")...)
-	wantInOrder(t, boss.get("/reseller").Body.String(), domainsFigure("0 of Unlimited")...)
+	wantInOrder(t, boss.get("/admin").Body.String(), tileFigure("Domains", "3", "")...)
+	wantInOrder(t, boss.get("/reseller").Body.String(), tileFigure("Domains", "0", "Unlimited")...)
 
 	users := hostco.get("/reseller/users").Body.String()
 	wantInOrder(t, users, `<span class="pf-v6-c-table__text">Package</span>`, `<span class="pf-v6-c-table__text">Domains</span>`, `<span class="pf-v6-c-table__text">Status</span>`,

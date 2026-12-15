@@ -102,12 +102,12 @@ func TestStoredValueComesOutEscaped(t *testing.T) {
 	}
 }
 
-// Every link of the two home pages leads to a page that is there.
+// Every link of the sidebar on the two home pages leads to a page that is there.
 func TestHomePagesLeadToPagesThatExist(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
 	asBoss := panel.visitorAs("boss")
-	linkToAPage := regexp.MustCompile(`<li class="pf-v6-l-grid__item"><a href="([^"]+)">`)
+	linkToAPage := regexp.MustCompile(`<a class="pf-v6-c-nav__link" href="([^"]+)"><span class="pf-v6-c-nav__link-text">`)
 	// An admin at Reseller level has neither Contact server admin nor a Message system there.
 	wantLinks := map[string]int{"/admin": 39, "/reseller": 11}
 	for home, want := range wantLinks {

@@ -581,9 +581,9 @@ func TestFileNamesAreShownEscaped(t *testing.T) {
 func TestLinksToTheFileManager(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
-	wantAll(t, panel.visitorAs("bobby").get("/user").Body.String(), `<a href="/user/files"`)
+	wantAll(t, panel.visitorAs("bobby").get("/user").Body.String(), sidebarLink("/user/files", "File manager"))
 	alice := panel.aliceWithSiteFiles()
-	wantAll(t, alice.get("/user").Body.String(), `href="`+alicesSitePage+`"`)
+	wantAll(t, alice.get("/user").Body.String(), sidebarLink(alicesSitePage, "File manager"))
 	panel.rootService.foldersIn = map[string]rootapi.FolderList{"alice.example.org/": {Exists: true, Folders: []rootapi.Folder{{Name: "beta", Mode: 0o755}}}}
 	wantAll(t, alice.get(findDirectory).Body.String(), `<a href="`+alicesSiteRename+`beta">Rename</a>`)
 }

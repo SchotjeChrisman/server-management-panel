@@ -50,9 +50,9 @@ func TestPHPVersionsPage(t *testing.T) {
 	}
 
 	wantInOrder(t, boss.get("/admin").Body.String(),
-		`<h2 class="pf-v6-c-card__title-text">Server</h2>`, `<a href="/admin/ips">IP manager</a>`,
-		`<h2 class="pf-v6-c-card__title-text">Server care</h2>`, `<a href="`+phpVersionsPath+`">PHP versions</a>`,
-		`<h2 class="pf-v6-c-card__title-text">Activity and automation</h2>`,
+		sidebarGroup("Server"), sidebarLink("/admin/ips", "IP manager"),
+		sidebarGroup("Server care"), sidebarLink(phpVersionsPath, "PHP versions"),
+		sidebarGroup("Activity and automation"),
 	)
 }
 

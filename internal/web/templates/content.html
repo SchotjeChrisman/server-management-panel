@@ -23,7 +23,12 @@
   <div class="pf-v6-c-card__title">
     <h2 class="pf-v6-c-card__title-text">{{.Title}}</h2>
   </div>
-  <div class="pf-v6-c-card__body">
+  <div class="pf-v6-c-card__body">{{template "chart" .}}  </div>
+</div>
+{{end}}
+
+{{/* "chart" takes a ChartCard: the inside of a card of a chart. */}}
+{{define "chart"}}
     {{if .Now}}<p class="panel-chart-figure">{{.Now}}</p>{{end}}
     {{if .IsEmpty}}
     <p class="panel-description">Nothing was measured in this period.</p>
@@ -37,8 +42,6 @@
     </div>
     <p class="panel-chart-peak">{{.Peak}}</p>
     {{end}}
-  </div>
-</div>
 {{end}}
 
 {{/* "last-result" takes a BackupResultCard: how the account's last long job ended, with its
@@ -69,29 +72,6 @@
   </div>
   {{end}}
 </dl>
-{{end}}
-
-{{/* "home" takes a Home: the groups of links of a level, and beside them
-     the panel with figures. */}}
-{{define "home"}}
-<div class="panel-home">
-  <div class="pf-v6-l-stack pf-m-gutter">
-    {{range .Groups}}
-    <div class="pf-v6-l-stack__item">
-      {{template "card-start" .Title}}
-      <ul class="pf-v6-l-grid pf-m-all-6-col pf-m-all-4-col-on-md pf-m-gutter" role="list">
-        {{range .Links}}<li class="pf-v6-l-grid__item"><a href="{{.Path}}">{{.Name}}</a></li>{{end}}
-      </ul>
-      {{template "card-end"}}
-    </div>
-    {{end}}
-  </div>
-  <div>
-    {{template "card-start" .PanelTitle}}
-    {{template "description-list" .Figures}}
-    {{template "card-end"}}
-  </div>
-</div>
 {{end}}
 
 {{/* "entry" takes an EntryCard: one text of a ticket, or a message, with who wrote it and

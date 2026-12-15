@@ -102,7 +102,7 @@ func TestTheFirewallPage(t *testing.T) {
 		t.Errorf("%d rules have a menu, want the 5 stored ones", menus)
 	}
 	wantNone(t, page, firewallDialogOpen)
-	wantAll(t, panel.visitorAs("boss").get("/admin").Body.String(), `<a href="/admin/firewall">Firewall</a>`)
+	wantAll(t, panel.visitorAs("boss").get("/admin").Body.String(), sidebarLink("/admin/firewall", "Firewall"))
 }
 
 // Rule: the switch turns the firewall on and off as Activity entries; turning it on while SSH

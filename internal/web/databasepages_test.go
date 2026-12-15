@@ -211,10 +211,9 @@ func TestDatabasesLimitAndCounts(t *testing.T) {
 		t.Errorf("a database beyond the limit changed what is stored or asked the root service %q", panel.askedSince(asked))
 	}
 
-	const databasesFigure = `<span class="pf-v6-c-description-list__text">Databases</span>`
-	wantInOrder(t, alice.get("/user").Body.String(),
-		`<a href="/user/domains/alice.example.org/subdomains">Subdomains</a>`, `<a href="/user/databases">MySQL databases</a>`,
-		databasesFigure, `<div class="pf-v6-c-description-list__text">2 of 2</div>`)
+	wantInOrder(t, alice.get("/user").Body.String(), append([]string{
+		sidebarLink("/user/domains/alice.example.org/subdomains", "Subdomains"), sidebarLink("/user/databases", "MySQL databases")},
+		tileFigure("Databases", "2", "2")...)...)
 	wantInOrder(t, alice.get(statisticsPath).Body.String(),
 		cellOf("Setting", "Subdomains"),
 		cellOf("Setting", "MySQL databases"), cellOf("alice.example.org", "-"), cellOf("Whole account", "2"), cellOf("Maximum usage", "2"),
@@ -222,7 +221,7 @@ func TestDatabasesLimitAndCounts(t *testing.T) {
 	)
 
 	panel.setDatabasesLimit("")
-	wantInOrder(t, alice.get("/user").Body.String(), databasesFigure, `<div class="pf-v6-c-description-list__text">2</div>`)
+	wantInOrder(t, alice.get("/user").Body.String(), tileFigure("Databases", "2", "")...)
 	wantInOrder(t, alice.get(statisticsPath).Body.String(), cellOf("Setting", "MySQL databases"), cellOf("Whole account", "2"), cellOf("Maximum usage", "Unlimited"))
 }
 

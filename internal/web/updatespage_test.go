@@ -123,7 +123,7 @@ func TestTheUpdatesPage(t *testing.T) {
 	}
 
 	home := boss.get("/admin").Body.String()
-	wantAll(t, home, `<a href="/admin/updates">Operating system updates</a>`, "3 waiting, 2 for security",
+	wantAll(t, home, sidebarLink("/admin/updates", "Operating system updates"), "3 waiting, 2 for security",
 		`<form class="pf-v6-c-action-list__item" method="post" action="/admin/restart">`, "Reboot")
 }
 

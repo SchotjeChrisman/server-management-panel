@@ -27,7 +27,7 @@ func TestSourceControl(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
 	boss := panel.visitorAs("boss")
-	wantAll(t, boss.get("/admin").Body.String(), `<a href="/admin/source-control">Source control</a>`)
+	wantAll(t, boss.get("/admin").Body.String(), sidebarLink("/admin/source-control", "Source control"))
 	wantInOrder(t, boss.get(sourceControlPage.Path+"/add").Body.String(),
 		"Add a git server", `name="host"`, `placeholder="github.com"`, `name="port"`, "Empty for 22.", `name="keys"`, "ssh-keyscan", "Add", "Cancel")
 

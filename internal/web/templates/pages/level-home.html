@@ -1,3 +1,94 @@
-{{/* The home page of a level. Takes a Page whose Content is a Home. */}}
+{{/* The dashboard of a level. Takes a Page whose Content is a Dashboard. */}}
 {{template "frame" .}}
-{{define "content"}}{{template "home" .Content}}{{end}}
+{{define "content"}}{{with .Content}}
+<div class="pf-v6-l-stack pf-m-gutter">
+  <div class="pf-v6-l-stack__item">
+    <ul class="pf-v6-l-grid pf-m-gutter" role="list">
+      {{$columns := .TileColumns}}
+      {{range .Tiles}}
+      <li class="pf-v6-l-grid__item pf-m-6-col pf-m-{{$columns}}-col-on-lg">
+        <div class="pf-v6-c-card pf-m-full-height panel-tile">
+          <div class="pf-v6-c-card__body">
+            <div class="pf-v6-l-flex pf-m-justify-content-space-between">
+              <span class="panel-tile-icon"><i class="fas fa-{{.Icon}}" aria-hidden="true"></i></span>
+              {{if .HasBar}}<span class="panel-description">{{.BarPercent}}%</span>{{end}}
+            </div>
+            <div class="panel-tile-term">{{.Term}}</div>
+            <div><span class="panel-tile-value">{{.Value}}</span> {{if .Of}}<span class="panel-description">{{.Of}}</span>{{end}}</div>
+            {{if .HasBar}}<progress class="panel-figure-bar" max="100" value="{{.BarPercent}}" aria-label="{{.Term}}">{{.BarPercent}} %</progress>{{end}}
+          </div>
+        </div>
+      </li>
+      {{end}}
+    </ul>
+  </div>
+  {{range .Rows}}
+  <div class="pf-v6-l-stack__item">
+    <div class="pf-v6-l-grid pf-m-gutter">
+      {{range .}}
+      <div class="pf-v6-l-grid__item pf-m-12-col pf-m-{{.Columns}}-col-on-lg">
+        <section class="pf-v6-c-card pf-m-full-height panel-dashboard-card" aria-label="{{.Title}}">
+          <div class="pf-v6-c-card__header">
+            {{if .More.Path}}<div class="pf-v6-c-card__actions"><a href="{{.More.Path}}">{{.More.Name}}</a></div>{{end}}
+            <div class="pf-v6-c-card__title"><h2 class="pf-v6-c-card__title-text">{{.Title}}</h2></div>
+          </div>
+          <div class="pf-v6-c-card__body">
+            {{if .Note}}<p class="panel-description panel-card-note">{{.Note}}</p>{{end}}
+            {{with .Chart}}{{template "chart" .}}{{end}}
+            {{if .Gauges}}{{template "dashboard-gauges" .Gauges}}{{end}}
+            {{if .Actions}}{{template "dashboard-actions" .Actions}}{{end}}
+            {{if .Items}}{{template "dashboard-items" .Items}}{{else if .Empty}}<p class="panel-description">{{.Empty}}</p>{{end}}
+          </div>
+        </section>
+      </div>
+      {{end}}
+    </div>
+  </div>
+  {{end}}
+</div>
+{{end}}{{end}}
+
+{{define "dashboard-gauges"}}
+<ul class="pf-v6-l-flex pf-m-justify-content-space-around panel-gauges" role="list">
+  {{range .}}
+  <li class="panel-gauge">
+    <svg viewBox="0 0 36 36" role="img" aria-label="{{.Term}}: {{.BarPercent}}%">
+      <circle class="panel-gauge-track" cx="18" cy="18" r="15.9155"/>
+      <circle class="panel-gauge-fill" cx="18" cy="18" r="15.9155" stroke-dasharray="{{.BarPercent}} 100"/>
+      <text x="18" y="18" dominant-baseline="central" text-anchor="middle">{{.BarPercent}}%</text>
+    </svg>
+    <div class="panel-description">{{.Term}} {{.Value.Text}}</div>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{define "dashboard-actions"}}
+<ul class="pf-v6-l-grid pf-m-gutter pf-m-all-6-col pf-m-all-4-col-on-md" role="list">
+  {{range .}}
+  <li class="pf-v6-l-grid__item">
+    <a class="pf-v6-c-card pf-m-compact pf-m-full-height panel-action" href="{{.Path}}">
+      <span class="pf-v6-c-card__body">
+        <span class="panel-tile-icon"><i class="fas fa-{{.Icon}}" aria-hidden="true"></i></span>
+        <span class="panel-action-name">{{.Name}}</span>
+      </span>
+    </a>
+  </li>
+  {{end}}
+</ul>
+{{end}}
+
+{{define "dashboard-items"}}
+<ul class="panel-items" role="list">
+  {{range .}}
+  <li class="pf-v6-l-flex pf-m-nowrap pf-m-align-items-center">
+    {{if .Icon}}<span class="panel-tile-icon"><i class="fas fa-{{.Icon}}" aria-hidden="true"></i></span>{{end}}
+    <div class="pf-v6-l-flex__item pf-m-grow">
+      <div class="panel-item-name">{{if .Link.Path}}<a href="{{.Link.Path}}">{{.Link.Name}}</a>{{else}}{{.Link.Name}}{{end}}</div>
+      {{if .Text}}<div class="panel-description">{{.Text}}</div>{{end}}
+    </div>
+    {{if .Status}}{{template "status-label" .Status}}{{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}

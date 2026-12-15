@@ -405,14 +405,6 @@ type Detail struct {
 	BarPercent int
 }
 
-// Home is the data of the template "home": groups of links, and beside them
-// a panel with figures.
-type Home struct {
-	Groups     []LinkGroup
-	PanelTitle string
-	Figures    []Detail
-}
-
 // LinkGroup is one titled group of the pages of a level, in the sidebar and on a home page.
 type LinkGroup struct {
 	Title string

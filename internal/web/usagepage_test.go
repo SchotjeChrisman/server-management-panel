@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"sync"
 	"testing"
 	"time"
@@ -225,17 +226,19 @@ func TestTheAccountPagesAndHomesShowTheFigures(t *testing.T) {
 		detailOf("Bandwidth", "4 GB"), detailOf("Disk usage", "at least 2 GB of 4.8 GB"))
 
 	wantInOrder(t, boss.get("/admin").Body.String(),
-		`<a href="/admin/usage">Complete usage statistics</a>`,
-		detailOf("Disk", "11.2 GB of 41 GB"), `<progress class="panel-figure-bar" max="100" value="27" aria-label="Disk">`,
-		detailOf("Bandwidth this month", "10 GB"))
-	wantInOrder(t, panel.visitorAs("hostco").get("/reseller").Body.String(),
-		`<a href="/reseller/statistics">Reseller statistics</a>`,
-		detailOf("Bandwidth", "5 GB"),
-		detailOf("Disk space", "at least 4 GB of 97.6 GB"), `<progress class="panel-figure-bar" max="100" value="4" aria-label="Disk space">`)
-	wantInOrder(t, alice.get("/user").Body.String(),
-		detailOf("Disk space", "at least 2 GB of 4.8 GB"), `<progress class="panel-figure-bar" max="100" value="40" aria-label="Disk space">`,
-		detailOf("Bandwidth", "4 GB"))
-	wantNone(t, alice.get("/user").Body.String(), `aria-label="Bandwidth"`)
+		sidebarLink("/admin/usage", "Complete usage statistics"),
+		`stroke-dasharray="27 100"`, `<div class="panel-description">Disk 11.2 GB of 41 GB</div>`,
+		"· 10 GB this month")
+	wantInOrder(t, panel.visitorAs("hostco").get("/reseller").Body.String(), append(append([]string{
+		sidebarLink("/reseller/statistics", "Reseller statistics")},
+		tileFigure("Bandwidth", "5 GB", "")...),
+		append(tileFigure("Disk space", "at least 4 GB", "97.6 GB"), `<progress class="panel-figure-bar" max="100" value="4" aria-label="Disk space">`)...)...)
+	userHome := alice.get("/user").Body.String()
+	wantInOrder(t, userHome, append(append(tileFigure("Disk space", "at least 2 GB", "4.8 GB"), `<progress class="panel-figure-bar" max="100" value="40" aria-label="Disk space">`),
+		tileFigure("Bandwidth", "4 GB", "")...)...)
+	if regexp.MustCompile(`<progress[^>]*aria-label="Bandwidth"`).MatchString(userHome) {
+		t.Error("the user home draws a bar for an unlimited bandwidth")
+	}
 
 	wantInOrder(t, alice.get("/user/domains").Body.String(),
 		sortableTitle("Domain"), sortableTitle("Bandwidth"), sortableTitle("Disk"), sortableTitle("Subdomains"),
@@ -245,7 +248,7 @@ func TestTheAccountPagesAndHomesShowTheFigures(t *testing.T) {
 	panel.usageRoot.set(func(fake *fakeUsageRoot) { fake.err = errors.New("the root service is not reached") })
 	home := boss.get("/admin")
 	wantStatus(t, home, http.StatusOK)
-	wantNone(t, home.Body.String(), `aria-label="Disk"`)
+	wantNone(t, home.Body.String(), `aria-label="Disk:`)
 }
 
 // Statistics / logs shows the chosen domain's figure, the account's and the limit.

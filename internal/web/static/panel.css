@@ -114,13 +114,7 @@
 /* A home page: the groups of links, and beside them the panel with figures, as wide as
    drawn. PatternFly's grid has no column of that width. Below PatternFly's lg width the
    panel goes under the groups. */
-.panel-home {
-  display: grid;
-  gap: var(--pf-t--global--spacer--md);
-  align-items: start;
-}
-
-/* The bar under a figure of a home page: PatternFly's colours on the browser's own element,
+/* The bar under a figure of a dashboard: PatternFly's colours on the browser's own element,
    which needs no style attribute for its width. */
 .panel-figure-bar {
   display: block;
@@ -147,12 +141,6 @@
 .panel-figure-bar::-moz-progress-bar {
   border-radius: inherit;
   background-color: var(--pf-t--global--color--brand--default);
-}
-
-@media (min-width: 62rem) {
-  .panel-home {
-    grid-template-columns: 1fr 18.75rem;
-  }
 }
 
 /* The choice of a period and the buttons beside it, above the charts of monitoring. */
@@ -731,4 +719,103 @@ dialog.pf-v6-c-modal-box::backdrop {
   .panel-brand-name {
     display: none;
   }
+}
+
+/* A dashboard: tiles of figures, then cards. Icons sit grey on a quiet square; only bars, charts
+   and gauges carry the brand colour. */
+.panel-tile-icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  inline-size: 2.5rem;
+  block-size: 2.5rem;
+  border-radius: var(--pf-t--global--border--radius--small);
+  background-color: var(--pf-t--global--background--color--secondary--default);
+  color: var(--pf-t--global--icon--color--subtle);
+}
+
+.panel-tile-term {
+  margin-block-start: var(--pf-t--global--spacer--md);
+  color: var(--pf-t--global--text--color--subtle);
+}
+
+.panel-tile-value {
+  font-family: var(--pf-t--global--font--family--heading);
+  font-size: var(--pf-t--global--font--size--heading--xl);
+}
+
+.panel-action .pf-v6-c-card__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--pf-t--global--spacer--sm);
+  text-align: center;
+}
+
+.panel-action-name {
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+  color: var(--pf-t--global--text--color--regular);
+}
+
+.panel-items {
+  display: grid;
+  gap: var(--pf-t--global--spacer--md);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.panel-items > li {
+  gap: var(--pf-t--global--spacer--md);
+}
+
+.panel-item-name {
+  font-weight: var(--pf-t--global--font--weight--body--bold);
+}
+
+.panel-gauges {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  gap: var(--pf-t--global--spacer--lg);
+}
+
+.panel-gauge {
+  text-align: center;
+}
+
+.panel-gauge svg {
+  inline-size: 8rem;
+  block-size: 8rem;
+  transform: rotate(-90deg);
+}
+
+.panel-gauge circle {
+  fill: none;
+  stroke-width: 3.5;
+}
+
+.panel-gauge-track {
+  stroke: var(--pf-t--global--border--color--default);
+}
+
+.panel-gauge-fill {
+  stroke: var(--pf-t--global--color--brand--default);
+}
+
+.panel-gauge text {
+  transform: rotate(90deg);
+  transform-origin: center;
+  font-size: 0.5rem;
+  fill: var(--pf-t--global--text--color--regular);
+}
+
+/* The link to the page a dashboard card is a glimpse of stands on the title's line. */
+.panel-dashboard-card .pf-v6-c-card__actions {
+  align-self: center;
+  margin-block: 0;
+}
+
+.panel-card-note {
+  margin-block-end: var(--pf-t--global--spacer--md);
 }

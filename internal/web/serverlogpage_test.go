@@ -72,7 +72,7 @@ func TestTheServerLogPage(t *testing.T) {
 		t.Errorf("read_log was asked %+v, want web-errors over every line", reads)
 	}
 
-	wantInOrder(t, boss.get("/admin").Body.String(), "Server care", `<a href="/admin/backups">Backups</a>`, `<a href="/admin/logs">Logs</a>`)
+	wantInOrder(t, boss.get("/admin").Body.String(), sidebarGroup("Server care"), sidebarLink("/admin/backups", "Backups"), sidebarLink("/admin/logs", "Logs"))
 }
 
 // Rule: the request carries the log's key, the time choice and the text and nothing else, and

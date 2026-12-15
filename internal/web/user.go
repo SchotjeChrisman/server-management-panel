@@ -2,11 +2,15 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 
 	"serverpanel/internal/accounts"
+	"serverpanel/internal/activity"
+	"serverpanel/internal/api"
 	"serverpanel/internal/sites"
+	"serverpanel/internal/usage"
 )
 
 // userMessages is the Message system of User level. A user's tickets go to the account that
@@ -175,39 +179,111 @@ func (site *site) userHome(w http.ResponseWriter, r *http.Request, actor account
 		fail(w, err)
 		return
 	}
+	domainFigures, err := site.usage.DomainFigures(r.Context(), actor.Username)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	bandwidth, err := site.bandwidthChart(r, "/api/v1/account/bandwidth")
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	var recent api.RecentActivity
+	if err := site.callAPI(r, http.MethodGet, "/api/v1/account/activity", nil, &recent); err != nil {
+		fail(w, err)
+		return
+	}
 	used := figures.Of(actor.Username)
 	description := signedInAs(actor)
 	if domain != "" {
-		description += " · the pages below work on the chosen domain"
+		description += " · the pages work on the chosen domain"
 	}
 	limits := actor.Limits
+	groups := site.userGroups(actor, domainNamed(own, domain), sessionOf(r).IsActing())
 	showInFrame(w, r, http.StatusOK, actor, accounts.LevelUser, "level-home", Page{
 		Title:       UserLevel.Name,
 		Description: description,
 		Choice:      domainChoice(own, domain),
-		Content: Home{
-			Groups:     site.userGroups(actor, domainNamed(own, domain), sessionOf(r).IsActing()),
-			PanelTitle: "Your account",
-			Figures: []Detail{
-				usageFigure("Disk space", used.Disk, limits.DiskSpaceMB),
-				usageFigure("Bandwidth", used.Bandwidth, limits.BandwidthMB),
-				figure("E-mail accounts", usedOfLimit(mailCounts.Mailboxes.Whole(), limits.EmailAccounts)),
-				figure("FTP accounts", usedOfLimit(ftpCounts.Whole(), limits.FTPAccounts)),
-				figure("Databases", countAgainstLimit(databaseCount, limits.MySQLDatabases)),
-				figure("Subdomains", usedOfLimit(total(subdomainCounts), limits.Subdomains)),
-				figure("Domains", usedOfLimit(len(own), limits.Domains)),
+		Content: Dashboard{
+			Tiles: []Tile{
+				tileOf("hdd", usageFigure("Disk space", used.Disk, limits.DiskSpaceMB)),
+				tileOf("exchange-alt", usageFigure("Bandwidth", used.Bandwidth, limits.BandwidthMB)),
+				tileOf("envelope", countFigure("E-mail accounts", mailCounts.Mailboxes.Whole(), limits.EmailAccounts)),
+				tileOf("database", databasesFigure(databaseCount, limits.MySQLDatabases)),
+			},
+			Rows: [][]DashboardCard{
+				{
+					{Title: "Bandwidth", More: resourceUsagePage, Columns: 6, Chart: bandwidth},
+					{Title: "Quick actions", Columns: 6, Actions: actionsAmong(groups, userActions)},
+				},
+				{
+					{Title: "Domains", More: domainSetupPage, Columns: 6, Items: domainItems(own, subdomainCounts, domainFigures), Empty: "No domain yet.",
+						Note: "Domains " + usedOfLimit(len(own), limits.Domains) + " · subdomains " + usedOfLimit(total(subdomainCounts), limits.Subdomains) +
+							" · FTP accounts " + usedOfLimit(ftpCounts.Whole(), limits.FTPAccounts)},
+					{Title: "Recent activity", Columns: 6, Items: activityItems(recent), Empty: "Nothing was done for your account yet."},
+				},
 			},
 		},
 	})
 }
 
-// countAgainstLimit is how much of a limit is used, "2 of 5", and the count alone where there is
-// no number to stay under, as the plan of milestone 6 has the figure of databases.
-func countAgainstLimit(used int, limit accounts.Limit) string {
-	if limit.Unlimited {
-		return strconv.Itoa(used)
+// userActions are the pages the user dashboard offers as quick actions.
+var userActions = []offeredAction{
+	{name: mailAccountsPage.name, icon: "envelope"}, {name: databasesPage.Name, icon: "database"},
+	{name: fileManagerTitle, icon: "folder-open"}, {name: sslTitle, icon: "lock"},
+	{name: backupsTitle, icon: "archive"}, {name: deploymentsTitle, icon: "code"},
+}
+
+// domainItems are the account's domains, each leading to the dashboard working on it, with its
+// subdomains and disk space.
+func domainItems(own []sites.Domain, subdomainCounts map[string]int, figures map[string]usage.Usage) []Item {
+	items := make([]Item, len(own))
+	for index, domain := range own {
+		item := Item{
+			Icon: "globe",
+			Link: Link{Name: domain.Name, Path: chosenDomainPath(url.QueryEscape(domain.Name))},
+			Text: countWithNoun(subdomainCounts[domain.Name], "subdomain", "subdomains") + " · " + figures[domain.Name].Disk.Text(),
+		}
+		switch {
+		case domain.NotFinished:
+			item.Status = NotFinished
+		case domain.Suspended:
+			item.Status = Suspended
+		}
+		items[index] = item
 	}
-	return usedOfLimit(used, limit)
+	return items
+}
+
+// activityItems are the entries of the Activity log done for the account: what, who started it
+// and when, and how it ended.
+func activityItems(recent api.RecentActivity) []Item {
+	items := make([]Item, len(recent.Entries))
+	for index, entry := range recent.Entries {
+		items[index] = Item{
+			Icon: "history", Link: Link{Name: entry.What}, Text: entry.StartedBy + " · " + momentText(entry.Started),
+			Status: resultStatus(activity.Result(entry.Result)),
+		}
+	}
+	return items
+}
+
+// countFigure is a count of a limit, "3 of 10" with a bar, or "3 of Unlimited".
+func countFigure(term string, used int, limit accounts.Limit) Detail {
+	if limit.Unlimited {
+		return figure(term, usedOfLimit(used, limit))
+	}
+	return barFigure(term, usedOfLimit(used, limit), float64(used), float64(limit.Value))
+}
+
+// databasesFigure is countFigure without the word Unlimited, as the plan of milestone 6 has the
+// figure of databases.
+func databasesFigure(count int, limit accounts.Limit) Detail {
+	if limit.Unlimited {
+		return figure("Databases", strconv.Itoa(count))
+	}
+	return countFigure("Databases", count, limit)
 }
 
 // domainChoice is the list beside the title of the home page that chooses the domain its

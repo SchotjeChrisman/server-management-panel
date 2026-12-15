@@ -108,10 +108,10 @@ func TestProtectedDirectoriesPage(t *testing.T) {
 	)
 
 	wantInOrder(t, alice.get("/user").Body.String(),
-		`<a href="/user/domains/alice.example.org/subdomains">Subdomains</a>`,
-		`<a href="/user/domains/alice.example.org/error-pages">Error pages</a>`,
-		`<a href="`+protectedList+`">Directory password protection</a>`,
-		`<a href="/user/password">`,
+		sidebarLink("/user/domains/alice.example.org/subdomains", "Subdomains"),
+		sidebarLink("/user/domains/alice.example.org/error-pages", "Error pages"),
+		sidebarLink(protectedList, "Directory password protection"),
+		sidebarLink("/user/password", "Password and sign-in"),
 	)
 }
 

@@ -21,7 +21,7 @@ func TestBackupStorage(t *testing.T) {
 	panel := newPopulatedPanel(t)
 	boss := panel.visitorAs("boss")
 	wantInOrder(t, boss.get("/admin").Body.String(),
-		`<a href="/admin/api-tokens">API tokens</a>`, `<a href="/admin/backup-storage">Backup storage</a>`, `<a href="/admin/source-control">Source control</a>`)
+		sidebarLink("/admin/api-tokens", "API tokens"), sidebarLink("/admin/backup-storage", "Backup storage"), sidebarLink("/admin/source-control", "Source control"))
 	wantInOrder(t, boss.get(backupStoragePage.Path).Body.String(),
 		"Backup storage", "Places backups can be sent to. The panel signs in there with a key of its own; the private half stays on this server and is never shown.",
 		`href="/admin/backup-storage/add"`, "Add storage", "1 - 1 of 1",

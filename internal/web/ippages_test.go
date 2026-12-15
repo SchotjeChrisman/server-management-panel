@@ -393,7 +393,8 @@ func TestHomePagesShowTheAddresses(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
 	panel.giveHostcoThreeIPs(true)
-	wantAll(t, panel.visitorAs("boss").get("/admin").Body.String(), `<a href="/admin/ips">IP manager</a>`)
+	wantAll(t, panel.visitorAs("boss").get("/admin").Body.String(), sidebarLink("/admin/ips", "IP manager"))
 	home := panel.visitorAs("hostco").get("/reseller").Body.String()
-	wantAll(t, home, "Your reseller account", `<a href="/reseller/ips">IP assignment</a>`, `<div class="pf-v6-c-description-list__text">1 of 3</div>`)
+	wantAll(t, home, sidebarGroup("Your reseller account"), sidebarLink("/reseller/ips", "IP assignment"))
+	wantInOrder(t, home, tileFigure("IP addresses", "1", "3")...)
 }

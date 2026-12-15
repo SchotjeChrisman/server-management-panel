@@ -2,11 +2,14 @@ package web
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
 
 	"serverpanel/internal/accounts"
 	"serverpanel/internal/api"
 	"serverpanel/internal/ips"
+	"serverpanel/internal/usage"
 )
 
 // The pages of Reseller level that the home page leads to.
@@ -107,16 +110,49 @@ func (site *site) resellerHome(w http.ResponseWriter, r *http.Request, actor acc
 	showInFrame(w, r, http.StatusOK, actor, accounts.LevelReseller, "level-home", Page{
 		Title:       ResellerLevel.Name,
 		Description: signedInAs(actor),
-		Content: Home{
-			Groups:     site.resellerGroups(actor),
-			PanelTitle: "Your reseller account",
-			Figures: []Detail{
-				usageFigure("Bandwidth", used.Bandwidth, actor.Limits.BandwidthMB),
-				usageFigure("Disk space", used.Disk, actor.Limits.DiskSpaceMB),
-				figure("Users", countText(users)),
-				figure("Domains", usedOfLimit(domainCount, actor.Limits.Domains)),
-				figure("IP addresses", usedOfLimit(len(ownAddresses), actor.Limits.IPs)),
+		Content: Dashboard{
+			Tiles: []Tile{
+				tileOf("exchange-alt", usageFigure("Bandwidth", used.Bandwidth, actor.Limits.BandwidthMB)),
+				tileOf("hdd", usageFigure("Disk space", used.Disk, actor.Limits.DiskSpaceMB)),
+				tileOf("globe", countFigure("Domains", domainCount, actor.Limits.Domains)),
+				tileOf("network-wired", countFigure("IP addresses", len(ownAddresses), actor.Limits.IPs)),
 			},
+			Rows: [][]DashboardCard{{
+				{Title: "Users near their limits", More: Link{Name: "All " + countWithNoun(len(users), "user", "users"), Path: usersPage.Path}, Columns: 6,
+					Items: usersNearLimits(users, figures), Empty: "No user has used " + strconv.Itoa(nearLimitPercent) + "% of its bandwidth or disk space."},
+				{Title: "Quick actions", Columns: 6, Actions: actionsAmong(site.resellerGroups(actor), resellerActions)},
+			}},
 		},
 	})
+}
+
+// nearLimitPercent is how much of its bandwidth or disk space limit a user has used before the
+// reseller dashboard names it.
+const nearLimitPercent = 80
+
+// resellerActions are the pages the reseller dashboard offers as quick actions.
+var resellerActions = []offeredAction{
+	{name: createUserPage.Name, icon: "user-plus"}, {name: usersPage.Name, icon: "users"},
+	{name: userPackagesPage.Name, icon: "box"}, {name: userPasswordsPage.Name, icon: "key"},
+}
+
+// usersNearLimits are the users that used nearLimitPercent or more of their bandwidth or disk
+// space, each with the figure nearest its limit.
+func usersNearLimits(users []accounts.Account, figures usage.Figures) []Item {
+	var items []Item
+	for _, user := range users {
+		used := figures.Of(user.Username)
+		nearest := usageFigure("Bandwidth", used.Bandwidth, user.Limits.BandwidthMB)
+		if disk := usageFigure("Disk space", used.Disk, user.Limits.DiskSpaceMB); disk.BarPercent > nearest.BarPercent {
+			nearest = disk
+		}
+		if nearest.BarPercent < nearLimitPercent {
+			continue
+		}
+		items = append(items, Item{
+			Icon: "user", Link: Link{Name: user.Username, Path: usersPage.Path + "/" + url.PathEscape(user.Username)},
+			Text: nearest.Term + " " + nearest.Value.Text + " (" + strconv.Itoa(nearest.BarPercent) + "%)",
+		})
+	}
+	return items
 }

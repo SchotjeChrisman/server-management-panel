@@ -81,7 +81,7 @@ func TestCertificatesPage(t *testing.T) {
 	for _, address := range []string{"?state=gone", "?state=valid&state=expired"} {
 		wantStatus(t, boss.get(certificatesPage.Path+address), http.StatusNotFound)
 	}
-	wantAll(t, boss.get("/admin").Body.String(), `<a href="`+certificatesPage.Path+`">Certificates</a>`)
+	wantAll(t, boss.get("/admin").Body.String(), sidebarLink(certificatesPage.Path, "Certificates"))
 	wantInOrder(t, boss.get(monitoringPage.Path).Body.String(), "Service uptime",
 		`<a href="`+certificatesPage.Path+`">Certificates</a>`, "Look at it", "3 of 4 are fine. alice.example.org has 12 days left and its renewal failed.",
 		"Disk usage")

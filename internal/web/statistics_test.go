@@ -126,12 +126,12 @@ func TestStatisticsPageSavesTheOwnEmailAddress(t *testing.T) {
 	wantLogged(t, panel, "saving the own e-mail address")
 }
 
-// Every link of the home page of User level leads to a page that exists, for an account with a
+// Every link of the sidebar on the home page of User level leads to a page that exists, for an account with a
 // domain and for one without.
 func TestUserHomeLeadsToPagesThatExist(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
-	linkToAPage := regexp.MustCompile(`<li class="pf-v6-l-grid__item"><a href="([^"]+)">`)
+	linkToAPage := regexp.MustCompile(`<a class="pf-v6-c-nav__link" href="([^"]+)"><span class="pf-v6-c-nav__link-text">`)
 	follow := func(visitor *visitor, want int) {
 		t.Helper()
 		links := linkToAPage.FindAllStringSubmatch(visitor.get("/user").Body.String(), -1)

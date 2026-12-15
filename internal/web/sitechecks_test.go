@@ -183,7 +183,7 @@ func TestSiteMonitoringOfAUser(t *testing.T) {
 		"Checks", `href="`+aliceChecksPath+`/add"`, "No check yet.",
 		`action="`+monitoringOfAlice+`/mail"`, `name="mail" checked`, "Mail me when a check fails", "The mail goes to alice@example.com.",
 		"The check runs on the server your site is on.")
-	wantAll(t, alice.get("/user?domain=alice.example.org").Body.String(), `<a href="`+monitoringOfAlice+`">Site monitoring</a>`)
+	wantAll(t, alice.get("/user?domain=alice.example.org").Body.String(), sidebarLink(monitoringOfAlice, "Site monitoring"))
 	wantNone(t, alice.get(aliceChecksPath+"/add").Body.String(), `aria-label="Kind"`)
 	wantStatus(t, alice.get(aliceChecksPath+"/add?kind=port"), http.StatusNotFound)
 

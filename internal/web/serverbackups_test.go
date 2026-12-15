@@ -18,7 +18,7 @@ func TestServerBackups(t *testing.T) {
 	t.Parallel()
 	panel := newPopulatedPanel(t)
 	boss := panel.visitorAs("boss")
-	wantInOrder(t, boss.get("/admin").Body.String(), "Server care", `<a href="/admin/php">PHP versions</a>`, `<a href="/admin/backups">Backups</a>`)
+	wantInOrder(t, boss.get("/admin").Body.String(), sidebarGroup("Server care"), sidebarLink("/admin/php", "PHP versions"), sidebarLink("/admin/backups", "Backups"))
 	wantInOrder(t, boss.get(backupsPage.Path).Body.String(),
 		"Backups", "Schedule", `href="/admin/backups/schedule"`, "Edit schedule",
 		"Backs up", "All sites and all databases", "Runs", "Off", "Keeps", "14 daily and 8 weekly backups", "Stores them at", "This server",

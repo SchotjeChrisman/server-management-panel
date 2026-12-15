@@ -1845,10 +1845,9 @@ func TestHomePages(t *testing.T) {
 	adminHome := asBoss.get("/admin").Body.String()
 	wantAll(t, adminHome, adminLink, resellerLink, userLink, "Signed in as boss",
 		`href="/admin/admins"`, `href="/admin/resellers/create"`, `href="/admin/resellers"`,
-		`href="/admin/reseller-packages"`, `href="/admin/users"`, `href="/admin/passwords"`,
-		`<span class="pf-v6-c-description-list__text">Resellers</span>`,
-		`<div class="pf-v6-c-description-list__text">1</div>`)
-	wantAll(t, asBoss.get("/reseller").Body.String(), `<div class="pf-v6-c-description-list__text">0</div>`, "Unlimited")
+		`href="/admin/reseller-packages"`, `href="/admin/users"`, `href="/admin/passwords"`)
+	wantInOrder(t, adminHome, tileFigure("Resellers", "1", "")...)
+	wantInOrder(t, asBoss.get("/reseller").Body.String(), tileFigure("Domains", "0", "Unlimited")...)
 
 	asHostco := panel.newVisitor()
 	asHostco.signIn("hostco")
@@ -1856,15 +1855,19 @@ func TestHomePages(t *testing.T) {
 	resellerHome := asHostco.get("/reseller").Body.String()
 	wantAll(t, resellerHome, resellerLink, userLink, "Signed in as hostco · package "+resellerPackage,
 		`href="/reseller/users/create"`, `href="/reseller/users"`, `href="/reseller/user-packages"`, `href="/reseller/passwords"`,
-		`<div class="pf-v6-c-description-list__text">1</div>`, "0 MB of 97.6 GB", "Unlimited")
+	)
+	wantInOrder(t, resellerHome, tileFigure("Disk space", "0 MB", "97.6 GB")...)
+	wantAll(t, resellerHome, ">All 1 user</a>", "Unlimited")
 	wantNone(t, resellerHome, adminLink)
 
 	asAlice := panel.newVisitor()
 	asAlice.signIn("alice")
 	wantRedirect(t, asAlice.get("/"), "/user")
 	userHome := asAlice.get("/user").Body.String()
-	wantAll(t, userHome, userLink, "Signed in as alice · package "+userPackage, `href="/user/password"`,
-		"0 MB of 4.8 GB", `<div class="pf-v6-c-description-list__text">0 of 25</div>`, "Unlimited")
+	wantAll(t, userHome, userLink, "Signed in as alice · package "+userPackage, `href="/user/password"`)
+	wantInOrder(t, userHome, tileFigure("Disk space", "0 MB", "4.8 GB")...)
+	wantInOrder(t, userHome, tileFigure("E-mail accounts", "0", "25")...)
+	wantAll(t, userHome, "Domains 0 of Unlimited")
 	wantNone(t, userHome, adminLink, resellerLink)
 }
 

@@ -26,6 +26,26 @@ func renderPage(t *testing.T, name string, data any) string {
 	return html.String()
 }
 
+// sidebarLink is how the sidebar writes a link to a page other than the one shown.
+func sidebarLink(path, name string) string {
+	return `<a class="pf-v6-c-nav__link" href="` + path + `"><span class="pf-v6-c-nav__link-text">` + name + `</span></a>`
+}
+
+// sidebarGroup is the title of a group of links in the sidebar.
+func sidebarGroup(title string) string {
+	return `<span class="pf-v6-c-nav__link-text">` + title + `</span>`
+}
+
+// tileFigure is a figure of a dashboard tile, in the order the tile writes it: the term, the
+// value, and the limit it is of when it has one.
+func tileFigure(term, value, limit string) []string {
+	pieces := []string{`<div class="panel-tile-term">` + term + `</div>`, `<span class="panel-tile-value">` + value + `</span>`}
+	if limit != "" {
+		pieces = append(pieces, `<span class="panel-description">of `+limit+`</span>`)
+	}
+	return pieces
+}
+
 func renderPart(t *testing.T, name string, data any) string {
 	t.Helper()
 	var html bytes.Buffer
@@ -538,28 +558,29 @@ func TestCard(t *testing.T) {
 	}
 }
 
-func TestHome(t *testing.T) {
-	html := renderPart(t, "home", Home{
-		Groups: []LinkGroup{
-			{Title: "Accounts", Links: []Link{{Name: "Create reseller", Path: "/admin/resellers/new"}, {Name: "Show all users", Path: "/admin/users"}}},
-			{Title: markup, Links: []Link{{Name: markup, Path: "/" + markup}}},
-		},
-		PanelTitle: "This server",
-		Figures:    []Detail{{Term: "Resellers", Value: Cell{Text: "3"}}},
-	})
+// A dashboard: its tiles share one row, its cards their row, and every text is escaped.
+func TestDashboard(t *testing.T) {
+	html := renderPage(t, "level-home", Page{Content: Dashboard{
+		Tiles: []Tile{tileOf("hdd", barFigure("Disk space", "1.3 GB of 5 GB", 13, 50)), tileOf("user", figure(markup, "3"))},
+		Rows: [][]DashboardCard{{
+			{Title: "Domains", More: Link{Name: "Domain setup", Path: "/user/domains"}, Columns: 6,
+				Items: []Item{{Icon: "globe", Link: Link{Name: markup, Path: "/user?domain=a"}, Text: markup, Status: Suspended}}},
+			{Title: "Quick actions", Columns: 6, Actions: []Action{{Link: Link{Name: "Databases", Path: "/user/databases"}, Icon: "database"}}},
+			{Title: "Resources", Columns: 12, Gauges: []Detail{barFigure("Memory", "3 GB of 8 GB", 3, 8)}},
+			{Title: "Activity", Columns: 12, Empty: "Nothing yet."},
+		}},
+	}})
 	wantAll(t, html,
-		`class="panel-home"`,
-		// Two links beside each other on a narrow window, three from PatternFly's md width on.
-		`<ul class="pf-v6-l-grid pf-m-all-6-col pf-m-all-4-col-on-md pf-m-gutter" role="list">`,
-		`<h2 class="pf-v6-c-card__title-text">Accounts</h2>`,
-		`<a href="/admin/resellers/new">Create reseller</a>`,
-		`<a href="/admin/users">Show all users</a>`,
-		`<h2 class="pf-v6-c-card__title-text">This server</h2>`,
-		`<span class="pf-v6-c-description-list__text">Resellers</span>`,
-		`<div class="pf-v6-c-description-list__text">3</div>`,
-		markupEscaped,
+		`<li class="pf-v6-l-grid__item pf-m-6-col pf-m-6-col-on-lg">`,
+		`<span class="panel-tile-value">1.3 GB</span> <span class="panel-description">of 5 GB</span>`, `value="26"`,
+		`<div class="pf-v6-l-grid__item pf-m-12-col pf-m-6-col-on-lg">`,
+		`<div class="pf-v6-c-card__actions"><a href="/user/domains">Domain setup</a></div>`,
+		`<a href="/user?domain=a">`+markupEscaped, `<span class="pf-v6-c-label pf-m-filled pf-m-yellow">`,
+		`<a class="pf-v6-c-card pf-m-compact pf-m-full-height panel-action" href="/user/databases">`,
+		`stroke-dasharray="37 100"`, "Memory 3 GB of 8 GB",
+		`<p class="panel-description">Nothing yet.</p>`,
 	)
-	wantNone(t, html, markup)
+	wantNone(t, contentOf(t, html), markup)
 }
 
 func TestStaticFiles(t *testing.T) {
