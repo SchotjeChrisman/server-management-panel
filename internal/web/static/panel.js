@@ -142,3 +142,131 @@ document.addEventListener('keydown', (event) => {
     search.focus();
   }
 });
+
+// The top bar's search box shows what it finds while it is typed in: a few results of each kind
+// and a link to all of them. Down and Up walk through the results, Escape closes them. Without
+// script Enter opens the search page.
+const liveSearchDelay = 150;
+const liveShownPerSection = 5;
+
+function liveSearchItem(name, path, where) {
+  const item = document.createElement('li');
+  item.className = 'pf-v6-c-menu__list-item';
+  item.setAttribute('role', 'none');
+  const link = document.createElement('a');
+  link.className = 'pf-v6-c-menu__item';
+  link.href = path;
+  link.setAttribute('role', 'option');
+  const main = document.createElement('span');
+  main.className = 'pf-v6-c-menu__item-main';
+  main.append(textElement('span', 'pf-v6-c-menu__item-text', name));
+  link.append(main);
+  if (where) {
+    link.append(textElement('span', 'pf-v6-c-menu__item-description', where));
+  }
+  item.append(link);
+  return item;
+}
+
+function liveSearchGroup(title, items) {
+  const group = document.createElement('section');
+  group.className = 'pf-v6-c-menu__group';
+  group.setAttribute('role', 'group');
+  const list = document.createElement('ul');
+  list.className = 'pf-v6-c-menu__list';
+  list.setAttribute('role', 'none');
+  list.append(...items);
+  if (title) {
+    group.setAttribute('aria-label', title);
+    group.append(textElement('h2', 'pf-v6-c-menu__group-title', title));
+  }
+  group.append(list);
+  return group;
+}
+
+function liveSearchGroups(results, allResultsPath) {
+  const groups = (results.Sections ?? []).map((section) => {
+    const items = section.Found.slice(0, liveShownPerSection).map((found) => liveSearchItem(found.Name, found.Path, found.Where));
+    return liveSearchGroup(section.Title, items);
+  });
+  const allText = groups.length ? `All results for “${results.Query}”` : `Nothing has “${results.Query}” in its name`;
+  groups.push(liveSearchGroup('', [liveSearchItem(allText, allResultsPath, '')]));
+  return groups;
+}
+
+for (const box of document.querySelectorAll('[data-live-search]')) {
+  const form = box.querySelector('form');
+  const field = form.querySelector('input[name="q"]');
+  const menu = box.querySelector('.panel-live-search');
+  const content = menu.querySelector('.pf-v6-c-menu__content');
+  content.id = `${menu.id}-list`;
+  field.setAttribute('role', 'combobox');
+  field.setAttribute('aria-autocomplete', 'list');
+  field.setAttribute('aria-expanded', 'false');
+  field.setAttribute('aria-controls', content.id);
+  let waiting;
+  let asked;
+
+  const show = (isShown) => {
+    menu.hidden = !isShown;
+    field.setAttribute('aria-expanded', String(isShown));
+  };
+
+  const search = async () => {
+    asked?.abort();
+    if (field.value.trim() === '') {
+      show(false);
+      return;
+    }
+    asked = new AbortController();
+    const query = new URLSearchParams({ q: field.value });
+    try {
+      const answer = await fetch(`${box.dataset.liveSearch}?${query}`, { signal: asked.signal });
+      // A session that ended answers with the sign-in page: Enter still opens the search page.
+      if (!answer.ok || answer.headers.get('Content-Type') !== 'application/json') {
+        show(false);
+        return;
+      }
+      content.replaceChildren(...liveSearchGroups(await answer.json(), `${form.action}?${query}`));
+      show(true);
+    } catch (error) {
+      if (error.name !== 'AbortError') {
+        show(false);
+        throw error;
+      }
+    }
+  };
+
+  field.addEventListener('input', () => {
+    asked?.abort();
+    clearTimeout(waiting);
+    waiting = setTimeout(search, liveSearchDelay);
+  });
+  field.addEventListener('focus', () => {
+    if (field.value.trim() !== '' && content.childElementCount) {
+      show(true);
+    }
+  });
+  // Safari and Firefox on macOS do not focus a link that is pressed, so the field would lose
+  // focus to nothing and close the results before the click lands.
+  menu.addEventListener('mousedown', (event) => event.preventDefault());
+  box.addEventListener('focusout', (event) => {
+    if (!box.contains(event.relatedTarget)) {
+      show(false);
+    }
+  });
+  box.addEventListener('keydown', (event) => {
+    const options = Array.from(menu.querySelectorAll('[role="option"]'));
+    const at = options.indexOf(document.activeElement);
+    if (event.key === 'Escape') {
+      show(false);
+      field.focus();
+    } else if (event.key === 'ArrowDown' && !menu.hidden) {
+      event.preventDefault();
+      options[Math.min(at + 1, options.length - 1)]?.focus();
+    } else if (event.key === 'ArrowUp' && at >= 0) {
+      event.preventDefault();
+      (at === 0 ? field : options[at - 1]).focus();
+    }
+  });
+}

@@ -1,9 +1,12 @@
 package web
 
 import (
+	"encoding/json"
 	"html"
 	"net/http"
 	"net/url"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -140,7 +143,49 @@ func TestSearchSectionCountsWhatItLeavesOut(t *testing.T) {
 func TestTopBarSearchBox(t *testing.T) {
 	html := renderFrame(t, Page{Searched: "hostco"})
 	wantAll(t, html, `<form class="pf-v6-c-text-input-group" method="get" action="/search" role="search">`,
-		`type="search" name="q" value="hostco" maxlength="64"`, `aria-keyshortcuts="/" data-search-shortcut>`)
+		`type="search" name="q" value="hostco" maxlength="64"`, `aria-keyshortcuts="/" autocomplete="off" data-search-shortcut>`,
+		`<div class="pf-v6-c-menu panel-live-search" id="live-search-results" hidden>`)
+}
+
+func liveSearched(t *testing.T, who *visitor, text string) SearchResults {
+	t.Helper()
+	answer := who.get(liveSearchPath + "?" + url.Values{paramSearch: {text}}.Encode())
+	wantStatus(t, answer, http.StatusOK)
+	if kind := answer.Header().Get("Content-Type"); kind != "application/json" {
+		t.Fatalf("the live search answers %q", kind)
+	}
+	var results SearchResults
+	if err := json.Unmarshal(answer.Body.Bytes(), &results); err != nil {
+		t.Fatal(err)
+	}
+	return results
+}
+
+// While the search box is typed in it gets the search page's results as JSON, for the account
+// searching and no further, and nothing for spaces; a visitor without a session gets none.
+func TestLiveSearch(t *testing.T) {
+	t.Parallel()
+	panel := newPopulatedPanel(t)
+	asAlice := panel.aliceWithDomains("shop.example.org")
+	found := liveSearched(t, asAlice, "shop")
+	want := SearchSection{Title: "Domains", Found: []Found{{Link: Link{Name: "shop.example.org", Path: "/user?domain=shop.example.org"}, Where: "Your domain"}}}
+	if found.Query != "shop" || len(found.Sections) != 1 || !reflect.DeepEqual(found.Sections[0], want) {
+		t.Errorf("alice finds %+v, want %+v", found, want)
+	}
+	if found := liveSearched(t, asAlice, "bobby"); len(found.Sections) != 0 {
+		t.Errorf("alice finds %+v of another account", found.Sections)
+	}
+	if found := liveSearched(t, panel.visitorAs("hostco"), "alice"); !slices.ContainsFunc(found.Sections, func(section SearchSection) bool {
+		return section.Title == "Accounts" && section.Found[0].Path == "/reseller/users/alice"
+	}) {
+		t.Errorf("hostco does not find its user alice: %+v", found.Sections)
+	}
+	if found := liveSearched(t, asAlice, "   "); found.Query != "" || len(found.Sections) != 0 {
+		t.Errorf("spaces find %+v", found)
+	}
+	if answer := panel.newVisitor().get(liveSearchPath + "?q=shop"); answer.Code == http.StatusOK || strings.Contains(answer.Body.String(), "shop.example.org") {
+		t.Errorf("a visitor without a session gets %d: %s", answer.Code, answer.Body.String())
+	}
 }
 
 // An admin's own domain is among every domain too, and the search names it once, as its own.

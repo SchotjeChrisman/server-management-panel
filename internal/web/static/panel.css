@@ -819,3 +819,17 @@ dialog.pf-v6-c-modal-box::backdrop {
 .panel-card-note {
   margin-block-end: var(--pf-t--global--spacer--md);
 }
+
+/* What the search box finds while it is typed in hangs under it, over the page. */
+.panel-top-search {
+  position: relative;
+}
+
+.panel-live-search {
+  position: absolute;
+  inset-block-start: calc(100% + var(--pf-t--global--spacer--xs));
+  inset-inline: 0;
+  z-index: var(--pf-t--global--z-index--md);
+  max-block-size: 70vh;
+  overflow-y: auto;
+}

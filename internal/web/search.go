@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -16,6 +17,10 @@ import (
 // account could not list itself.
 
 const searchPath = "/search"
+
+// liveSearchPath answers the search box while it is typed in: the results of the search page as
+// JSON.
+const liveSearchPath = searchPath + "/live"
 
 // shownPerSection is how many results a section shows; it counts the rest.
 const shownPerSection = 20
@@ -70,19 +75,15 @@ func accountsManagedAt(level accounts.Level) []searchedAccounts {
 
 func (site *site) addSearchRoutes(mux *http.ServeMux) {
 	mux.Handle("GET "+searchPath, site.through(accounts.LevelUser, site.showSearch))
+	mux.Handle("GET "+liveSearchPath, site.through(accounts.LevelUser, site.answerLiveSearch))
 }
 
 func (site *site) showSearch(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
 	query := searchedText(r.URL.Query().Get(paramSearch))
-	var results SearchResults
-	if strings.TrimSpace(query) != "" {
-		results.Query = query
-		sections, err := site.searchFor(r, actor, query)
-		if err != nil {
-			answerSearchError(w, err)
-			return
-		}
-		results.Sections = sections
+	results, err := site.resultsFor(r, actor, query)
+	if err != nil {
+		answerSearchError(w, err)
+		return
 	}
 	level := highestLevel(actor)
 	showInFrame(w, r, http.StatusOK, actor, level, "search", Page{
@@ -91,6 +92,27 @@ func (site *site) showSearch(w http.ResponseWriter, r *http.Request, actor accou
 		Searched:   query,
 		Content:    results,
 	})
+}
+
+func (site *site) answerLiveSearch(w http.ResponseWriter, r *http.Request, actor accounts.Account) {
+	results, err := site.resultsFor(r, actor, searchedText(r.URL.Query().Get(paramSearch)))
+	if err != nil {
+		answerSearchError(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(results); err != nil {
+		fail(w, err)
+	}
+}
+
+// resultsFor searches for query, unless it is nothing but spaces.
+func (site *site) resultsFor(r *http.Request, actor accounts.Account, query string) (SearchResults, error) {
+	if strings.TrimSpace(query) == "" {
+		return SearchResults{}, nil
+	}
+	sections, err := site.searchFor(r, actor, query)
+	return SearchResults{Query: query, Sections: sections}, err
 }
 
 // searchedText is the typed text cut to the length a search box takes. It is matched as typed,

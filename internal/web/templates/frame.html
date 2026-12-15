@@ -27,15 +27,18 @@
       <div class="pf-v6-c-toolbar pf-m-static">
         <div class="pf-v6-c-toolbar__content">
           <div class="pf-v6-c-toolbar__content-section">
-            <div class="pf-v6-c-toolbar__item panel-top-search">
+            <div class="pf-v6-c-toolbar__item panel-top-search" data-live-search="/search/live">
               <form class="pf-v6-c-text-input-group" method="get" action="/search" role="search">
                 <div class="pf-v6-c-text-input-group__main pf-m-icon">
                   <span class="pf-v6-c-text-input-group__text">
                     <span class="pf-v6-c-text-input-group__icon">{{template "icon-search"}}</span>
-                    <input class="pf-v6-c-text-input-group__text-input" type="search" name="q" value="{{.Searched}}" maxlength="64" placeholder="Search pages, accounts and domains" aria-label="Search pages, accounts and domains" aria-keyshortcuts="/" data-search-shortcut>
+                    <input class="pf-v6-c-text-input-group__text-input" type="search" name="q" value="{{.Searched}}" maxlength="64" placeholder="Search pages, accounts and domains" aria-label="Search pages, accounts and domains" aria-keyshortcuts="/" autocomplete="off" data-search-shortcut>
                   </span>
                 </div>
               </form>
+              <div class="pf-v6-c-menu panel-live-search" id="live-search-results" hidden>
+                <div class="pf-v6-c-menu__content" role="listbox" aria-label="Found while typing"></div>
+              </div>
             </div>
             <div class="pf-v6-c-toolbar__group pf-m-align-end">
               {{if .MessagesPath}}
