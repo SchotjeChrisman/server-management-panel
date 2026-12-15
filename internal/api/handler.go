@@ -26,6 +26,9 @@
 //	messages.go      the Message system: messages, tickets and their answers
 //	packages.go      the caller's own packages
 //	limits.go        an account's limits and usage
+//	bandwidth.go     the bandwidth per day
+//	domains.go       the lists of domains
+//	recentactivity.go  what the Activity log says was done for the caller's account
 //	deployments.go   deployments
 package api
 
@@ -126,6 +129,9 @@ func NewHandler(parts Parts) http.Handler {
 	api.addMessageRoutes()
 	api.addIPRoutes()
 	api.addDeploymentRoutes()
+	api.addBandwidthRoutes()
+	api.addDomainRoutes()
+	api.addRecentActivityRoutes()
 	api.addDescriptionRoute()
 	api.routes.HandleFunc(PathPrefix, api.answerNoRoute)
 	return api

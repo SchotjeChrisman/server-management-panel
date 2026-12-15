@@ -116,6 +116,11 @@ func (log *Log) Entries(ctx context.Context) ([]Entry, error) {
 	return log.entriesWhere(ctx, "1")
 }
 
+// NewestFor returns the newest count entries done for an account, newest first.
+func (log *Log) NewestFor(ctx context.Context, account string, count int) ([]Entry, error) {
+	return log.entriesWhere(ctx, "id IN (SELECT id FROM activity WHERE done_for = ? ORDER BY started DESC, id DESC LIMIT ?)", account, count)
+}
+
 // Entry returns the entry with this number, if the log has it.
 func (log *Log) Entry(ctx context.Context, number int64) (entry Entry, found bool, err error) {
 	entries, err := log.entriesWhere(ctx, "id = ?", number)
