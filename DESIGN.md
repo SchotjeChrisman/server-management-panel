@@ -14405,3 +14405,18 @@ a daily bandwidth history so the dashboard can chart it; restyle the lists too; 
    users near their limits, quick actions (Reseller).
 5. Lists. Name cells of accounts and mailboxes get an avatar of initials, cells of used space against a
    limit a usage bar; status labels as now.
+
+### Settled while building (2026-12-15)
+
+- Search, Chris: "By scope". The Domains section lists the account's own domains and those of the accounts
+  its highest level manages: an admin every domain, a reseller its users'. New API routes give them:
+  GET /api/v1/account/domains, /api/v1/reseller/domains and /api/v1/admin/domains.
+- User dashboard, Chris: "Add own activity". GET /api/v1/account/activity gives the 5 newest Activity log
+  entries done for the caller's own account, naming who started each; the card shows them. The domain,
+  subdomain and FTP account counts are a line under the Domains card's title.
+- Search text is matched as typed, spaces included, cut to 64 characters; text of only whitespace searches
+  nothing (a breaker found the first build trimmed spaces).
+- A session signed in as an account is not offered Password and sign-in or API tokens, pages only the
+  owner may open (breakers found both offered and refused).
+- Reseller dashboard tiles: bandwidth, disk space, domains, IP addresses; the user count is the link of the
+  card "Users near their limits" (80% or more of bandwidth or disk space).
