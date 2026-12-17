@@ -184,14 +184,23 @@ const staticPath = "/static/"
 // framed by nobody. The templates have no inline script or style to break under it.
 const contentSecurityPolicy = "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 
+// permissionsPolicy denies the panel every browser feature it never uses, so a compromised page
+// cannot reach the camera, microphone, location or the like.
+const permissionsPolicy = "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+
 // withHeaders gives every answer the headers that say what a browser may do with it. A static
 // file may be kept by the browser; nothing else may, because every page is somebody's own.
 func withHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := w.Header()
 		header.Set("Content-Security-Policy", contentSecurityPolicy)
+		header.Set("Permissions-Policy", permissionsPolicy)
 		header.Set("X-Content-Type-Options", "nosniff")
 		header.Set("Referrer-Policy", "same-origin")
+		// Isolate the page from anything another origin opens or embeds, so a cross-origin window
+		// cannot reach it and no other site can load its answers as a resource.
+		header.Set("Cross-Origin-Opener-Policy", "same-origin")
+		header.Set("Cross-Origin-Resource-Policy", "same-origin")
 		if !strings.HasPrefix(r.URL.Path, staticPath) {
 			header.Set("Cache-Control", "no-store")
 		}

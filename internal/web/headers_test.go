@@ -47,9 +47,12 @@ func TestEveryAnswerCarriesTheHeaders(t *testing.T) {
 		wantStatus(t, test.answer, test.status)
 		header := test.answer.Header()
 		wanted := map[string]string{
-			"Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-			"X-Content-Type-Options":  "nosniff",
-			"Referrer-Policy":         "same-origin",
+			"Content-Security-Policy":      "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+			"Permissions-Policy":           "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()",
+			"X-Content-Type-Options":       "nosniff",
+			"Referrer-Policy":              "same-origin",
+			"Cross-Origin-Opener-Policy":   "same-origin",
+			"Cross-Origin-Resource-Policy": "same-origin",
 			// It would bind every port of the hostname, and what Apache answers there is not the panel's to say.
 			"Strict-Transport-Security": "",
 			"Cache-Control":             "no-store",
